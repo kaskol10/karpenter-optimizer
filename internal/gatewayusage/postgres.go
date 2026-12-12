@@ -81,7 +81,7 @@ func (p *PostgresStore) Add(deltas []Delta) error {
 	batch := &pgx.Batch{}
 	for _, d := range deltas {
 		day := DayOf(d.TS)
-		if !d.Counters.isZero() {
+		if !d.isZero() {
 			batch.Queue(`
                 INSERT INTO gateway_usage_daily
                     (day, team, api_key, model, input, cached, output, requests, failed, spend, spend_no_cache)

@@ -45,7 +45,7 @@ func (m *MemStore) Add(deltas []Delta) error {
 			r = &Row{Day: day, Key: d.Key}
 			keys[d.Key] = r
 		}
-		r.Counters.add(d.Counters)
+		r.add(d.Counters)
 		if len(d.TTFT) > 0 {
 			if r.TTFT == nil {
 				r.TTFT = Buckets{}
