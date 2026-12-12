@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -64,6 +65,7 @@ func (s *Server) sampleGateway() {
 		s.gwMu.Lock()
 		s.lastGateway = nil
 		s.gwMu.Unlock()
+		s.gatewayUsage.forget()
 		s.recordGatewayMetrics(nil) // clear the /metrics gateway section
 		return
 	}
@@ -75,6 +77,11 @@ func (s *Server) sampleGateway() {
 	h := litellmProber.ProbeAll(ctx, refs)
 	// Publish the same probe to the /metrics snapshot (no-op when disabled).
 	s.recordGatewayMetrics(&h)
+	replicas := make([]string, 0, len(refs))
+	for _, r := range refs {
+		replicas = append(replicas, fmt.Sprintf("%s:%d", r.IP, r.Port))
+	}
+	s.recordGatewayUsage(ctx, replicas, h.Usage)
 	snap := gatewaySnapshot(&h)
 
 	s.gwMu.Lock()

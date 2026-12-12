@@ -115,6 +115,8 @@ spec:
                   key: password
             - name: GATEWAY_HISTORY_RETENTION_HOURS
               value: {{ .Values.database.cluster.retentionHours | quote }}
+            - name: GATEWAY_USAGE_RETENTION_DAYS
+              value: {{ .Values.database.cluster.usageRetentionDays | default 400 | quote }}
             {{- if .Values.servingHistory.durable }}
             - name: SERVING_HISTORY_RETENTION_HOURS
               value: {{ .Values.servingHistory.retentionHours | quote }}

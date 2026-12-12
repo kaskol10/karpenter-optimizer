@@ -221,6 +221,9 @@ database:
     # Retention for per-day cost history (hours). The app purges rows older
     # than this. 720 = 30 days.
     retentionHours: 720
+    # Retention for usage per team, API key and model (days). 400 keeps a
+    # month comparable with the same month a year before.
+    usageRetentionDays: 400
     storage:
       size: 10Gi
       storageClass: ""  # e.g. gp3 / standard; empty = cluster default
@@ -300,9 +303,10 @@ usage:
 # The LiteLLM proxy config, for the Gateway page's fallback map: which model
 # groups exist, their aliases, the fallbacks between them and the retry and
 # cooldown settings. Name the ConfigMap that holds the proxy's config.yaml;
-# it may live in another namespace. Only the routing is read: API keys and
-# prices never leave the ConfigMap. The chart adds a Role in that namespace
-# allowing get on that one ConfigMap, nothing else.
+# it may live in another namespace. Only the routing and the per-token prices
+# (for the gateway usage endpoint) are read: API keys never leave the
+# ConfigMap. The chart adds a Role in that namespace allowing get on that one
+# ConfigMap, nothing else.
 litellmConfig:
   namespace: ""
   configMapName: ""
