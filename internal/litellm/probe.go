@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/karpenter-optimizer/internal/gatewayusage"
 	"github.com/karpenter-optimizer/internal/llmhealth"
 )
 
@@ -93,6 +94,11 @@ type GatewayHealth struct {
 	Apps    []SplitStat `json:"apps,omitempty"`    // per calling-app (metadata_trace_name) usage
 	APIKeys []SplitStat `json:"apiKeys,omitempty"` // per API-key-alias (api_key_alias) usage
 	Teams   []SplitStat `json:"teams,omitempty"`   // per team-alias (team_alias) usage
+
+	// Usage is each reachable replica's cumulative usage per (team, API key,
+	// requested model), keyed by replica address. It feeds the usage history
+	// sampler and is not part of the API response.
+	Usage map[string]gatewayusage.Snapshot `json:"-"`
 }
 
 // splitDim identifies one breakdown dimension: which label the counters are
@@ -200,6 +206,10 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 			unreach++
 			continue
 		}
+		if h.Usage == nil {
+			h.Usage = map[string]gatewayusage.Snapshot{}
+		}
+		h.Usage[replicaKey] = gatewayusage.Extract(m)
 
 		if v, ok := m.Gauge("litellm_in_flight_requests"); ok {
 			h.InFlightRequests += int(v)

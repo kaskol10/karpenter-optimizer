@@ -209,6 +209,7 @@ The following table lists the configurable parameters and their default values:
 | `database.cluster.database` | Database name | `karpenter_optimizer` |
 | `database.cluster.user` | Owner user | `gateway_history` |
 | `database.cluster.retentionHours` | Cost-history retention in hours (`GATEWAY_HISTORY_RETENTION_HOURS`) | `720` |
+| `database.cluster.usageRetentionDays` | Retention in days of usage per team, API key and model (`GATEWAY_USAGE_RETENTION_DAYS`) | `400` |
 | `database.cluster.storage.size` | Data volume size | `10Gi` |
 | `database.cluster.storage.storageClass` | Storage class (empty = cluster default) | `""` |
 | `resources.limits.cpu` | CPU limit | `500m` |

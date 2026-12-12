@@ -92,11 +92,14 @@ type Server struct {
 	gatewayHistoryStore     gatewayhistory.Store
 	gatewayHistoryStoreName string
 	lastGateway             map[string]gwCounter // last cumulative snapshot (for counter diffs)
-	gwMu                    sync.Mutex
-	alertsManager           *alerts.Manager
-	metricsMu               sync.RWMutex
-	metricsSnap             *metricsSnapState
-	metricsHandler          http.Handler
+	// gatewayUsage is the per-day usage per (team, API key, model) behind
+	// /serving/gateway/usage, with the sampler state that feeds it.
+	gatewayUsage   gatewayUsageState
+	gwMu           sync.Mutex
+	alertsManager  *alerts.Manager
+	metricsMu      sync.RWMutex
+	metricsSnap    *metricsSnapState
+	metricsHandler http.Handler
 	// sharedLearningAgent is a process singleton for the cost-optimization
 	// learning state. Constructing a new LearningAgent per request (the old
 	// behavior) re-read the history file, leaked an initial learn goroutine,
@@ -237,6 +240,7 @@ func NewServer(cfg *config.Config) *Server {
 		servingDurableStore:     servStore,
 		gatewayHistoryStore:     gwStore,
 		gatewayHistoryStoreName: gwStoreName,
+		gatewayUsage:            newGatewayUsageState(cfg),
 		alertsManager:           newAlertsManager(cfg),
 		hostedPrices:            hostedprices.New(hostedprices.DefaultURL),
 		usage:                   newUsageCollector(cfg, k8sClient),
@@ -296,6 +300,11 @@ func (s *Server) Close() {
 	if s.placementDurable != nil {
 		if err := s.placementDurable.Close(); err != nil {
 			log.Printf("warning: close placement durable store: %v", err)
+		}
+	}
+	if s.gatewayUsage.store != nil {
+		if err := s.gatewayUsage.store.Close(); err != nil {
+			log.Printf("warning: close gateway usage store: %v", err)
 		}
 	}
 	if s.gatewayHistoryStore != nil {
@@ -468,6 +477,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/serving", s.getServing)
 		protected.GET("/serving/gateway", s.getServingGateway)
 		protected.GET("/serving/gateway/history", s.getServingGatewayHistory)
+		protected.GET("/serving/gateway/usage", s.getGatewayUsage)
 		protected.GET("/serving/gateway/dashboard", s.getGatewayDashboard)
 		protected.GET("/serving/gateway/routing", s.getGatewayRouting)
 		protected.GET("/serving/history", s.getServingHistory)

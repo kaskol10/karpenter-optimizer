@@ -271,6 +271,8 @@ Discovers in-cluster LLM serving pods (vLLM/sglang, matched by image or command)
       "online": true,
       "model": "meta-llama/Llama-3-8B",
       "kvCachePercent": 42.5,
+      "prefixCacheHitPercent": 61.3,
+      "promptTokensCached": 1840000,
       "running": 3,
       "waiting": 0,
       "preemptions": 0,
@@ -459,6 +461,77 @@ updates live as intervals are sampled.
   control, spend/tokens toggle, optional daily-total line) plus a per-day
   table (day / spend / tokens / top consumer), with a 7/14/30-day window
   selector.
+
+### Gateway Usage
+
+```http
+GET /api/v1/serving/gateway/usage?month=2026-12&team=acme
+```
+
+LiteLLM usage per team, API key and model, per UTC day: input, cached input and
+output tokens, requests, failures, spend and time to first token. It is read
+from the store only; neither LiteLLM nor Prometheus is queried when it is
+called, so Prometheus retention does not limit how far back it goes.
+
+The 60s gateway sampler diffs each LiteLLM replica's cumulative counters
+(`litellm_input_tokens_metric`, `litellm_input_cached_tokens_metric`,
+`litellm_output_tokens_metric`, `litellm_proxy_total_requests_metric`,
+`litellm_proxy_failed_requests_metric`, `litellm_spend_metric` and the
+`litellm_llm_api_time_to_first_token_metric` histogram) and adds the difference
+to the day. A replica that restarts counts from zero again; a replica that
+starts between two samples counts in full.
+
+- `month` — `YYYY-MM`, a whole UTC month. Or `from` / `to` — `YYYY-MM-DD`,
+  both inclusive. Default: this month to date. At most 400 days.
+- `team` — only this team alias.
+- `model` — only this model, as callers name it (`requested_model`).
+- `key` — only this API key alias. Repeat it for several.
+- `keyPrefix` — only API key aliases that start with this. With `key`, a key
+  matching either is included.
+- Storage: tables `gateway_usage_daily` and `gateway_usage_ttft` in the same
+  Postgres as the cost history (`GATEWAY_HISTORY_DSN` or the
+  `GATEWAY_HISTORY_DB_*` parts), kept `GATEWAY_USAGE_RETENTION_DAYS` days
+  (default 400, so a month can be compared with the same month a year before).
+  Without a DSN it is held in memory and lost on restart.
+- History starts on `firstDay`, the day this version was first deployed.
+  Earlier days cannot be rebuilt.
+- `spend` is what LiteLLM charged, with its prices. `spendNoCache` is the same
+  usage with cached input charged at the full input price: `spend` plus cached
+  tokens times the difference between the input and the cache-read price of
+  the model, read from the LiteLLM ConfigMap (`LITELLM_CONFIGMAP_*`) on the day
+  of the usage. Without the ConfigMap, or for a model with no price, both are
+  equal.
+- `ttftP50Seconds` and `ttftP95Seconds` are estimated from the histogram
+  buckets, as Prometheus does; `ttftWithin2sPct` is the share of streamed
+  requests whose first token came within 2 seconds. All three are `null` when
+  nothing was streamed.
+- A label LiteLLM has no value for is an empty `name`.
+
+**Response**:
+```json
+{
+  "from": "2026-12-01",
+  "to": "2026-12-12",
+  "store": "postgres",
+  "firstDay": "2026-12-12",
+  "totals": {
+    "input": 1200000, "cachedInput": 800000, "uncachedInput": 400000,
+    "output": 90000, "requests": 420, "failed": 3,
+    "spend": 0.0588, "spendNoCache": 0.1044,
+    "ttftP50Seconds": 0.42, "ttftP95Seconds": 1.8, "ttftWithin2sPct": 96.2
+  },
+  "byKey":   [ { "name": "agentic:ana@acme.com:laptop", "input": 900000, "...": "same fields as totals" } ],
+  "byModel": [ { "name": "eu/chat", "...": "same fields as totals" } ],
+  "byDay":   [ { "name": "2026-12-12", "...": "same fields as totals" } ],
+  "prices": {
+    "eu/chat": { "inputPerMTok": 0.06, "cachedInputPerMTok": 0.003, "outputPerMTok": 0.36 }
+  }
+}
+```
+
+`byKey` and `byModel` are ordered by spend, then tokens; `byDay` oldest first,
+with only the days that have usage. `prices` are today's, in USD per million
+tokens, for the models in the answer.
 
 ### Analyze Workloads
 

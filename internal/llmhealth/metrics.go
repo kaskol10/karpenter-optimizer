@@ -264,3 +264,84 @@ func sumByLabel(vs []namedValue, labelKey, labelValue string) (float64, bool) {
 	}
 	return total, found
 }
+
+// LabelGroupStat is one combination of label values and the summed value of a
+// metric across every other label on its series.
+type LabelGroupStat struct {
+	Labels []string // one value per requested key, "" when the series lacks it
+	Value  float64
+}
+
+// LabelGroupValues returns the summed value of counter or gauge `name` for
+// every distinct combination of the given label keys, in first-seen order. A
+// series without one of the keys counts under "" for that key, so the groups
+// always add up to the metric's total.
+func (m *Metrics) LabelGroupValues(name string, keys ...string) []LabelGroupStat {
+	sums := map[string]*LabelGroupStat{}
+	var order []string
+	for _, s := range m.samples {
+		if !matchesMetricBase(s.name, name) || isHistogramAgg(s.name) {
+			continue
+		}
+		vals := make([]string, len(keys))
+		for i, k := range keys {
+			vals[i] = s.labels[k]
+		}
+		id := strings.Join(vals, "\x00")
+		g, ok := sums[id]
+		if !ok {
+			g = &LabelGroupStat{Labels: vals}
+			sums[id] = g
+			order = append(order, id)
+		}
+		g.Value += s.value
+	}
+	out := make([]LabelGroupStat, 0, len(order))
+	for _, id := range order {
+		out = append(out, *sums[id])
+	}
+	return out
+}
+
+// BucketGroupStat is one cumulative histogram bucket (`le`) of one combination
+// of label values.
+type BucketGroupStat struct {
+	Labels []string
+	Le     float64 // 1e308 stands for +Inf, as everywhere in this package
+	Count  float64
+}
+
+// BucketGroupValues returns the cumulative `_bucket` counts of histogram
+// `name` for every distinct combination of the given label keys and `le`,
+// summed across every other label. Buckets whose `le` does not parse are
+// skipped.
+func (m *Metrics) BucketGroupValues(name string, keys ...string) []BucketGroupStat {
+	sums := map[string]*BucketGroupStat{}
+	var order []string
+	for _, s := range m.samples {
+		if s.name != name+"_bucket" {
+			continue
+		}
+		le, ok := leFromLabels(s.labels)
+		if !ok {
+			continue
+		}
+		vals := make([]string, len(keys))
+		for i, k := range keys {
+			vals[i] = s.labels[k]
+		}
+		id := strings.Join(vals, "\x00") + "\x00" + s.labels["le"]
+		g, found := sums[id]
+		if !found {
+			g = &BucketGroupStat{Labels: vals, Le: le}
+			sums[id] = g
+			order = append(order, id)
+		}
+		g.Count += s.value
+	}
+	out := make([]BucketGroupStat, 0, len(order))
+	for _, id := range order {
+		out = append(out, *sums[id])
+	}
+	return out
+}

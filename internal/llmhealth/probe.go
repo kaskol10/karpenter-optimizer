@@ -41,13 +41,19 @@ type PodHealth struct {
 	Error     string `json:"error,omitempty"`
 
 	KVCachePercent *float64 `json:"kvCachePercent,omitempty"` // 0-100, nil when unknown
-	Running        int      `json:"running"`
-	Waiting        int      `json:"waiting"`
-	TTFTSeconds    *float64 `json:"ttftSeconds,omitempty"`    // mean time-to-first-token
-	TTFTP95Seconds *float64 `json:"ttftP95Seconds,omitempty"` // p95 from histogram
-	E2ESeconds     *float64 `json:"e2eSeconds,omitempty"`     // mean end-to-end request latency
-	E2EP95Seconds  *float64 `json:"e2eP95Seconds,omitempty"`  // p95 end-to-end request latency
-	Preemptions    int64    `json:"preemptions"`              // lifetime counter since the server started
+	// PrefixCacheHitPercent is the share (0-100) of prompt tokens vLLM found
+	// in its prefix cache since the server started, and PromptTokensCached
+	// how many prompt tokens it served from it. nil when the server does not
+	// expose the counters or has seen no prompt yet.
+	PrefixCacheHitPercent *float64 `json:"prefixCacheHitPercent,omitempty"`
+	PromptTokensCached    *int64   `json:"promptTokensCached,omitempty"`
+	Running               int      `json:"running"`
+	Waiting               int      `json:"waiting"`
+	TTFTSeconds           *float64 `json:"ttftSeconds,omitempty"`    // mean time-to-first-token
+	TTFTP95Seconds        *float64 `json:"ttftP95Seconds,omitempty"` // p95 from histogram
+	E2ESeconds            *float64 `json:"e2eSeconds,omitempty"`     // mean end-to-end request latency
+	E2EP95Seconds         *float64 `json:"e2eP95Seconds,omitempty"`  // p95 end-to-end request latency
+	Preemptions           int64    `json:"preemptions"`              // lifetime counter since the server started
 	// PreemptionsRecent is how many preemptions happened in roughly the last
 	// PreemptionWindow (the increase of the lifetime counter). nil until the
 	// pod has been probed twice. Use this, not Preemptions, to judge whether
@@ -305,6 +311,19 @@ func (p *Prober) applyVLLMMetrics(h *PodHealth, samples []promSample) {
 	} else if v, ok := gaugeValue(gauges, "gpu_cache_usage_perc"); ok {
 		pct := v * 100
 		h.KVCachePercent = &pct
+	}
+	// Prefix cache: vllm:prefix_cache_queries / _hits count prompt tokens
+	// looked up and found. vllm:prompt_tokens_cached is the same hits figure
+	// on servers that export it.
+	if q, ok := counterValue(counters, "prefix_cache_queries_total"); ok && q > 0 {
+		if hits, ok := counterValue(counters, "prefix_cache_hits_total"); ok {
+			pct := hits / q * 100
+			h.PrefixCacheHitPercent = &pct
+		}
+	}
+	if v, ok := counterValue(counters, "prompt_tokens_cached_total"); ok {
+		n := int64(v)
+		h.PromptTokensCached = &n
 	}
 	if v, ok := gaugeValue(gauges, "num_requests_running"); ok {
 		h.Running = int(v)
