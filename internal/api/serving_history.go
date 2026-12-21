@@ -54,6 +54,9 @@ func (s *Server) sampleServing() {
 	s.recordServingMetrics(health)
 	// Append the same samples to the durable store (no-op when not configured).
 	s.appendServingDurable(health)
+	// Fold the GPU each model holds into the footprint split (no-op unless a
+	// footprint provider is configured).
+	s.recordFootprintShares(ctx, health, historyIntervalFromEnv(), time.Now())
 	for _, h := range health {
 		s.servingHistoryStore.Add(h.Namespace, h.Name, servinghistory.Point{
 			T:              time.Now().Format(time.RFC3339),

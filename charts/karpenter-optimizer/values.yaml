@@ -288,6 +288,27 @@ serviceMonitor:
 metrics:
   enabled: false
 
+# Environmental footprint as the cloud provider reports it: carbon (kg CO2e)
+# and water (m3) per day and product, shown on the Overview. Nothing is
+# estimated by this project, so it is off unless a provider that publishes
+# these figures is configured. History is kept in the database above when
+# database.enabled is true, in memory otherwise.
+footprint:
+  # Scaleway Environmental Footprint API. Needs an API key whose only
+  # permission set is EnvironmentalImpactReadOnly (organization scope).
+  scaleway:
+    # Name of an existing Secret holding the API secret key. Empty = off.
+    secretName: ""
+    secretKey: secret-key
+    # The Scaleway organization ID the key belongs to.
+    organizationId: ""
+    # Limit to these project IDs; empty = every project of the organization.
+    projectIds: []
+  # Days of history to keep.
+  retentionDays: 400
+  # How far back the first collection reaches.
+  backfillDays: 90
+
 # Actual usage for the Topology tab (display only; recommendations never use
 # it). metrics-server is read automatically when installed (live CPU and
 # memory per pod). Set prometheusUrl to an in-cluster Prometheus to show the

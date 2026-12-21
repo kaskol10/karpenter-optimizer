@@ -7,6 +7,7 @@ import { Badge } from './components/ui/badge';
 import { Loader2, Settings, Info, X, Sun, Moon, Server, BrainCircuit, Sparkles, FileText, Search } from 'lucide-react';
 import NodePoolCard from './components/NodePoolCard';
 import GlobalClusterSummary from './components/GlobalClusterSummary';
+import FootprintCard from './components/FootprintCard';
 import { LogDrawer } from './components/LogDrawer';
 import { SkeletonRows } from './components/ui/skeleton';
 import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
@@ -502,6 +503,7 @@ function App() {
                 onRecommendationsGenerated={setRecommendations}
                 onClusterCostUpdate={setClusterCost}
               />
+              <FootprintCard />
               {recommendations.length > 0 && clusterCost && (
                 <Card>
                   <CardHeader>

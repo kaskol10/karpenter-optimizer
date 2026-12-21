@@ -212,6 +212,12 @@ The following table lists the configurable parameters and their default values:
 | `database.cluster.usageRetentionDays` | Retention in days of usage per team, API key and model (`GATEWAY_USAGE_RETENTION_DAYS`) | `400` |
 | `database.cluster.storage.size` | Data volume size | `10Gi` |
 | `database.cluster.storage.storageClass` | Storage class (empty = cluster default) | `""` |
+| `footprint.scaleway.secretName` | Existing Secret with a Scaleway API secret key (permission set `EnvironmentalImpactReadOnly`). Empty = the provider footprint is off | `""` |
+| `footprint.scaleway.secretKey` | Key of that Secret holding the secret key | `secret-key` |
+| `footprint.scaleway.organizationId` | Scaleway organization ID the key belongs to | `""` |
+| `footprint.scaleway.projectIds` | Limit the footprint to these project IDs (empty = every project) | `[]` |
+| `footprint.retentionDays` | Days of footprint history to keep (`FOOTPRINT_RETENTION_DAYS`) | `400` |
+| `footprint.backfillDays` | How far back the first collection reaches (`FOOTPRINT_BACKFILL_DAYS`) | `90` |
 | `resources.limits.cpu` | CPU limit | `500m` |
 | `resources.limits.memory` | Memory limit | `512Mi` |
 | `resources.requests.cpu` | CPU request | `100m` |
