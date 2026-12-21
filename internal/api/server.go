@@ -94,7 +94,11 @@ type Server struct {
 	lastGateway             map[string]gwCounter // last cumulative snapshot (for counter diffs)
 	// gatewayUsage is the per-day usage per (team, API key, model) behind
 	// /serving/gateway/usage, with the sampler state that feeds it.
-	gatewayUsage   gatewayUsageState
+	gatewayUsage gatewayUsageState
+	// footprint is the environmental footprint the cloud provider reports
+	// (carbon, water) behind /footprint. Its provider is nil when none is
+	// configured.
+	footprint      *footprintState
 	gwMu           sync.Mutex
 	alertsManager  *alerts.Manager
 	metricsMu      sync.RWMutex
@@ -241,6 +245,7 @@ func NewServer(cfg *config.Config) *Server {
 		gatewayHistoryStore:     gwStore,
 		gatewayHistoryStoreName: gwStoreName,
 		gatewayUsage:            newGatewayUsageState(cfg),
+		footprint:               newFootprintState(cfg),
 		alertsManager:           newAlertsManager(cfg),
 		hostedPrices:            hostedprices.New(hostedprices.DefaultURL),
 		usage:                   newUsageCollector(cfg, k8sClient),
@@ -280,6 +285,9 @@ func NewServer(cfg *config.Config) *Server {
 		server.startAlertsSampler(rootCtx)
 		server.startPlacementSampler(rootCtx)
 	}
+	// The provider footprint needs no cluster access: a no-op unless a
+	// provider is configured.
+	server.startFootprintCollector(rootCtx)
 
 	return server
 }
@@ -305,6 +313,11 @@ func (s *Server) Close() {
 	if s.gatewayUsage.store != nil {
 		if err := s.gatewayUsage.store.Close(); err != nil {
 			log.Printf("warning: close gateway usage store: %v", err)
+		}
+	}
+	if s.footprint != nil && s.footprint.store != nil {
+		if err := s.footprint.store.Close(); err != nil {
+			log.Printf("warning: close footprint store: %v", err)
 		}
 	}
 	if s.gatewayHistoryStore != nil {
@@ -474,6 +487,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/topology/events", s.getTopologyEvents)
 		protected.GET("/cluster/summary", s.getClusterSummary)
 		protected.GET("/history", s.getHistory)
+		protected.GET("/footprint", s.getFootprint)
 		protected.GET("/serving", s.getServing)
 		protected.GET("/serving/gateway", s.getServingGateway)
 		protected.GET("/serving/gateway/history", s.getServingGatewayHistory)

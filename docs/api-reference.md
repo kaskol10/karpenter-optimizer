@@ -533,6 +533,55 @@ starts between two samples counts in full.
 with only the days that have usage. `prices` are today's, in USD per million
 tokens, for the models in the answer.
 
+### Provider Footprint
+
+```http
+GET /api/v1/footprint?month=2026-03
+```
+
+Carbon emissions and water use as the cloud provider reports them for the
+account, for a range of UTC days. Karpenter Optimizer estimates none of these
+figures: it stores what the provider publishes and adds it up.
+
+- `month` — a calendar month, `YYYY-MM`. Or:
+- `from` / `to` — first and last UTC day, `YYYY-MM-DD`, both inclusive.
+  Default: this month to date. At most 400 days.
+
+```json
+{
+  "enabled": true,
+  "provider": "scaleway",
+  "from": "2026-03-01",
+  "to": "2026-03-15",
+  "store": "postgres",
+  "firstDay": "2025-12-16",
+  "lastDay": "2026-03-14",
+  "collectedAt": "2026-03-15T06:00:02Z",
+  "totals": { "kgCO2e": 14.2, "m3Water": 0.011 },
+  "byDay": [{ "day": "2026-03-01", "kgCO2e": 1.1, "m3Water": 0.0008 }],
+  "byCategory": [{ "name": "instances", "kgCO2e": 9.4, "m3Water": 0.009 }],
+  "bySku": [{ "name": "/instance/server/<type>/<zone>", "category": "instances", "kgCO2e": 8.7, "m3Water": 0.008 }]
+}
+```
+
+- `enabled` is `false`, with empty lists, when no provider is configured. Set
+  `FOOTPRINT_SCALEWAY_SECRET_KEY` and `FOOTPRINT_SCALEWAY_ORGANIZATION_ID` to
+  read Scaleway's Environmental Footprint API. The key needs only the
+  `EnvironmentalImpactReadOnly` permission set.
+- `kgCO2e` is kilograms of CO₂ equivalent and `m3Water` cubic metres, with the
+  provider's own method. Scaleway calculates them (manufacturing, data centre
+  overhead and the country's daily energy mix); for GPU Instances the
+  electricity part is an average per offer, not the measured load.
+- `lastDay` is the newest day held. Providers publish a day late, so it is
+  normally yesterday or the day before. `firstDay` is the oldest.
+- A collector reads the provider at start and every six hours: 90 days back
+  the first time (`FOOTPRINT_BACKFILL_DAYS`), then the new days and the last
+  week again, because providers revise their figures. `collectedAt` is the
+  last read and `error` what went wrong then, if anything.
+- Storage: table `footprint_daily` in `FOOTPRINT_DSN` (default: the gateway
+  history database), kept `FOOTPRINT_RETENTION_DAYS` days (default 400).
+  Without a database it is held in memory and read again on start.
+
 ### Analyze Workloads
 
 ```http

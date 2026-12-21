@@ -146,6 +146,25 @@ spec:
             - name: ALERTS_STATE_FILE
               value: {{ .Values.alerts.stateFile | quote }}
             {{- end }}
+            {{- if and .Values.footprint.scaleway.secretName .Values.footprint.scaleway.organizationId }}
+            # Environmental footprint reported by Scaleway (opt-in).
+            - name: FOOTPRINT_SCALEWAY_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.footprint.scaleway.secretName }}
+                  key: {{ .Values.footprint.scaleway.secretKey | default "secret-key" }}
+                  optional: true
+            - name: FOOTPRINT_SCALEWAY_ORGANIZATION_ID
+              value: {{ .Values.footprint.scaleway.organizationId | quote }}
+            {{- with .Values.footprint.scaleway.projectIds }}
+            - name: FOOTPRINT_SCALEWAY_PROJECT_IDS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            - name: FOOTPRINT_RETENTION_DAYS
+              value: {{ .Values.footprint.retentionDays | default 400 | quote }}
+            - name: FOOTPRINT_BACKFILL_DAYS
+              value: {{ .Values.footprint.backfillDays | default 90 | quote }}
+            {{- end }}
             {{- with .Values.usage.prometheusUrl }}
             # Prometheus to read actual usage from (display only).
             - name: PROMETHEUS_URL

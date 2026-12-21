@@ -36,6 +36,21 @@ type Config struct {
 	// memory only. PLACEMENT_HISTORY_DSN wins; otherwise the serving (and so
 	// gateway) DSN is reused, one CNPG instance for every history.
 	PlacementHistoryDSN string
+	// Environmental footprint as the cloud provider reports it (carbon and
+	// water per day and product). Off unless a provider is configured; this
+	// project estimates none of it. FootprintDSN is the Postgres DSN that
+	// keeps the history: FOOTPRINT_DSN wins, otherwise the gateway DSN is
+	// reused; empty keeps it in memory and re-reads the provider on start.
+	FootprintDSN string
+	// Scaleway Environmental Footprint API: a secret key with the
+	// EnvironmentalImpactReadOnly permission set, the organization it
+	// belongs to and, optionally, the projects to keep (comma-separated in
+	// FOOTPRINT_SCALEWAY_PROJECT_IDS; empty = every project).
+	FootprintScalewaySecretKey      string
+	FootprintScalewayOrganizationID string
+	FootprintScalewayProjectIDs     []string
+	FootprintRetentionDays          int // default 400
+	FootprintBackfillDays           int // default 90
 	// PrometheusURL, when set, is read (display only) for p95 pod usage over
 	// 24h and DCGM GPU memory; metrics-server is tried otherwise. Never used
 	// for recommendations.
@@ -131,8 +146,15 @@ func Load() *Config {
 		GatewayHistoryDSN:    resolveGatewayHistoryDSN(),
 		ServingHistoryDSN:    resolveServingHistoryDSN(),
 		PlacementHistoryDSN:  resolvePlacementHistoryDSN(),
+		FootprintDSN:         resolveFootprintDSN(),
 		PrometheusURL:        getEnv("PROMETHEUS_URL", ""),
 		PrometheusTenant:     getEnv("PROMETHEUS_TENANT", ""),
+
+		FootprintScalewaySecretKey:      getEnv("FOOTPRINT_SCALEWAY_SECRET_KEY", ""),
+		FootprintScalewayOrganizationID: getEnv("FOOTPRINT_SCALEWAY_ORGANIZATION_ID", ""),
+		FootprintScalewayProjectIDs:     splitList(getEnv("FOOTPRINT_SCALEWAY_PROJECT_IDS", "")),
+		FootprintRetentionDays:          getEnvInt("FOOTPRINT_RETENTION_DAYS", 400),
+		FootprintBackfillDays:           getEnvInt("FOOTPRINT_BACKFILL_DAYS", 90),
 
 		LiteLLMConfigMapNamespace: getEnv("LITELLM_CONFIGMAP_NAMESPACE", ""),
 		LiteLLMConfigMapName:      getEnv("LITELLM_CONFIGMAP_NAME", ""),
@@ -226,6 +248,27 @@ func resolvePlacementHistoryDSN() string {
 		return dsn
 	}
 	return resolveServingHistoryDSN()
+}
+
+// resolveFootprintDSN returns the Postgres DSN for the provider footprint
+// history: FOOTPRINT_DSN, else the gateway history DSN. "" keeps it in
+// memory only.
+func resolveFootprintDSN() string {
+	if dsn := os.Getenv("FOOTPRINT_DSN"); dsn != "" {
+		return dsn
+	}
+	return resolveGatewayHistoryDSN()
+}
+
+// splitList splits a comma-separated value, dropping blanks.
+func splitList(v string) []string {
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 // netHost joins host and port, leaving a bare host when port is empty.

@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Team usage panels empty with real LiteLLM metrics**: LiteLLM's Prometheus client exports its counters with a `_total` suffix (`litellm_spend_metric_total`, `litellm_proxy_total_requests_metric_total`, the token counters), but the dashboard queried the bare names. Spend, requests, errors, 429s, API keys, spend and tokens per day and the filter choices were empty while output speed and deployments (a histogram and a gauge) worked. Every counter query now matches the name with or without the suffix. Checked against LiteLLM chart 1.109.0.
 
 ### Added
+- **Provider footprint on the Overview**: carbon (kg CO₂e) and water (m³) as the cloud provider reports them for the account, per day and per product.
+  - **Reported, not estimated:** every figure is the provider's own, with the provider's method. Karpenter Optimizer adds no model of its own, so the card is hidden unless a provider that publishes a footprint is configured.
+  - **Scaleway:** the first provider, through its Environmental Footprint API. Set `FOOTPRINT_SCALEWAY_SECRET_KEY` and `FOOTPRINT_SCALEWAY_ORGANIZATION_ID` (chart values `footprint.scaleway.secretName` / `organizationId`); the key needs only the `EnvironmentalImpactReadOnly` permission set. `FOOTPRINT_SCALEWAY_PROJECT_IDS` limits it to some projects.
+  - **The card:** totals for this month, last month or the last 90 days, one bar per UTC day, the split by product category and the heaviest products. It names the latest day reported, because providers publish a day late.
+  - **How:** a collector reads the provider at start and every six hours: the last 90 days the first time (`FOOTPRINT_BACKFILL_DAYS`), then the new days plus the last week again, because providers revise their figures.
+  - **Storage:** table `footprint_daily` in `FOOTPRINT_DSN` (default: the `GATEWAY_HISTORY_DSN` database), kept 400 days (`FOOTPRINT_RETENTION_DAYS`). In memory without a database, refilled from the provider on start.
+  - **API:** `GET /api/v1/footprint?month=YYYY-MM` or `from` / `to`.
 - **Gateway usage per team, API key and model, kept in Postgres**: `GET /api/v1/serving/gateway/usage` answers what a team used in a month, by API key, by model and by day, without asking LiteLLM or Prometheus, so Prometheus retention no longer limits the history.
   - **What is kept:** per UTC day, team, API key and model: input, cached input and output tokens, requests, failed requests, spend, and the time-to-first-token histogram. Prompts and responses are never read.
   - **How:** the 60s gateway sampler diffs each LiteLLM replica's counters and adds the difference to the day. A restarted replica counts from zero; a new replica counts in full.
