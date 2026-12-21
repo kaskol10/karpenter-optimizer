@@ -38,6 +38,10 @@ type Row struct {
 type Provider interface {
 	// Name identifies the provider ("scaleway").
 	Name() string
+	// InstanceSKU is the SKU the provider reports an instance type in a
+	// zone under, so a cluster's GPU nodes can be matched to their rows.
+	// "" when the provider has no such SKU.
+	InstanceSKU(instanceType, zone string) string
 	// Day returns the rows of one UTC day. ok is false when the provider has
 	// not published that day yet: nothing is stored and the day is asked for
 	// again later.
@@ -52,6 +56,11 @@ type Store interface {
 	Rows(from, to string) ([]Row, error)
 	// Bounds returns the oldest and newest day held ("" when empty).
 	Bounds() (first, last string, err error)
+	// AddShares adds GPU time to its day, instance type, zone and model.
+	AddShares(rows []ShareRow) error
+	// Shares returns the GPU time of the days from..to, both inclusive, and
+	// the first day any is held for ("" when none).
+	Shares(from, to string) (rows []ShareRow, firstDay string, err error)
 	Close() error
 }
 

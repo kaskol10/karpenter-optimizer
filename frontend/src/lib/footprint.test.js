@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries } from './footprint';
+import { periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
 
 describe('footprint helpers', () => {
   test('periodParams answers in UTC days', () => {
@@ -33,6 +33,33 @@ describe('footprint helpers', () => {
     expect(categoryLabel('')).toBe('Other');
     expect(providerLabel('scaleway')).toBe('Scaleway');
     expect(providerLabel('')).toBe('the cloud provider');
+  });
+
+  test('gpuModelSegments lists models, then idle, then what could not be split', () => {
+    expect(gpuModelSegments(null)).toEqual([]);
+    const segs = gpuModelSegments({
+      total: { kgCO2e: 10, m3Water: 0.01 },
+      byModel: [
+        { model: 'chat', kgCO2e: 6, m3Water: 0.006, gpuShare: 0.75 },
+        { model: 'embed', kgCO2e: 1, m3Water: 0.001, gpuShare: 0.125 },
+      ],
+      idle: { kgCO2e: 1, m3Water: 0.001 },
+      unattributed: { kgCO2e: 2, m3Water: 0.002 },
+    });
+    expect(segs.map((s) => s.kind)).toEqual(['model', 'model', 'idle', 'unattributed']);
+    expect(segs[0]).toMatchObject({ label: 'chat', share: 0.6, gpuShare: 0.75 });
+    expect(segs[2]).toMatchObject({ label: 'Idle GPU capacity', share: 0.1, color: GPU_IDLE_COLOR, gpuShare: null });
+    expect(segs.reduce((t, s) => t + s.share, 0)).toBeCloseTo(1);
+    // Nothing idle and nothing unsplit: only the models.
+    const only = gpuModelSegments({ total: { kgCO2e: 1 }, byModel: [{ model: 'chat', kgCO2e: 1, m3Water: 0, gpuShare: 1 }], idle: { kgCO2e: 0 }, unattributed: { kgCO2e: 0 } });
+    expect(only).toHaveLength(1);
+  });
+
+  test('formatShare', () => {
+    expect(formatShare(0)).toBe('0%');
+    expect(formatShare(0.004)).toBe('<1%');
+    expect(formatShare(0.756)).toBe('76%');
+    expect(formatShare(NaN)).toBe('0%');
   });
 
   test('dailySeries fills unreported days as gaps', () => {

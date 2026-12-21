@@ -15,6 +15,7 @@ const DefaultRetention = 400 * 24 * time.Hour
 type MemStore struct {
 	mu        sync.RWMutex
 	days      map[string][]Row
+	shares    map[string]map[ShareKey]float64
 	retention time.Duration
 	now       func() time.Time
 }
@@ -24,7 +25,7 @@ func NewMemStore(retention time.Duration) *MemStore {
 	if retention <= 0 {
 		retention = DefaultRetention
 	}
-	return &MemStore{days: map[string][]Row{}, retention: retention, now: time.Now}
+	return &MemStore{days: map[string][]Row{}, shares: map[string]map[ShareKey]float64{}, retention: retention, now: time.Now}
 }
 
 func (m *MemStore) ReplaceDay(day string, rows []Row) error {
@@ -70,6 +71,43 @@ func (m *MemStore) Bounds() (string, string, error) {
 		}
 	}
 	return first, last, nil
+}
+
+func (m *MemStore) AddShares(rows []ShareRow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range rows {
+		if m.shares[r.Day] == nil {
+			m.shares[r.Day] = map[ShareKey]float64{}
+		}
+		m.shares[r.Day][r.ShareKey] += r.Seconds
+	}
+	cutoff := m.now().UTC().Add(-m.retention).Format(DayLayout)
+	for d := range m.shares {
+		if d < cutoff {
+			delete(m.shares, d)
+		}
+	}
+	return nil
+}
+
+func (m *MemStore) Shares(from, to string) ([]ShareRow, string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []ShareRow
+	first := ""
+	for d, keys := range m.shares {
+		if first == "" || d < first {
+			first = d
+		}
+		if d < from || d > to {
+			continue
+		}
+		for k, sec := range keys {
+			out = append(out, ShareRow{Day: d, ShareKey: k, Seconds: sec})
+		}
+	}
+	return out, first, nil
 }
 
 func (m *MemStore) Close() error { return nil }

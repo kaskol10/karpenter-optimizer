@@ -141,6 +141,8 @@ type fakeProvider struct {
 
 func (f *fakeProvider) Name() string { return "fake" }
 
+func (f *fakeProvider) InstanceSKU(string, string) string { return "" }
+
 func (f *fakeProvider) Day(_ context.Context, day time.Time) ([]Row, bool, error) {
 	d := day.Format(DayLayout)
 	f.asked = append(f.asked, d)

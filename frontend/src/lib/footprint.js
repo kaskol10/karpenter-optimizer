@@ -71,3 +71,45 @@ export function dailySeries(byDay) {
   }
   return out;
 }
+
+// GPU_MODEL_COLORS is one teal ramp, darkest for the model holding most.
+// Idle capacity and days without placement are greys, so they never read as
+// a model.
+export const GPU_MODEL_COLORS = ['#134e4a', '#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4'];
+export const GPU_IDLE_COLOR = '#cbd5e1';
+export const GPU_UNATTRIBUTED_COLOR = '#e2e8f0';
+
+// gpuModelSegments turns the per-model split of the GPU footprint into the
+// rows the card draws: the models (largest first, as the API sends them),
+// then idle capacity, then what could not be split. Each carries its share
+// of the provider's GPU figure, and every row with nothing in it is dropped.
+export function gpuModelSegments(gpuModels) {
+  if (!gpuModels) return [];
+  const total = gpuModels.total?.kgCO2e || 0;
+  const share = (kg) => (total > 0 ? kg / total : 0);
+  const out = (gpuModels.byModel || []).map((m, i) => ({
+    key: `model:${m.model}`,
+    kind: 'model',
+    label: m.model,
+    kgCO2e: m.kgCO2e,
+    m3Water: m.m3Water,
+    gpuShare: m.gpuShare,
+    share: share(m.kgCO2e),
+    color: GPU_MODEL_COLORS[Math.min(i, GPU_MODEL_COLORS.length - 1)],
+  }));
+  const extra = (kind, label, impact, color) => {
+    if (impact && impact.kgCO2e > 0) {
+      out.push({ key: kind, kind, label, kgCO2e: impact.kgCO2e, m3Water: impact.m3Water, gpuShare: null, share: share(impact.kgCO2e), color });
+    }
+  };
+  extra('idle', 'Idle GPU capacity', gpuModels.idle, GPU_IDLE_COLOR);
+  extra('unattributed', 'Before placement was recorded', gpuModels.unattributed, GPU_UNATTRIBUTED_COLOR);
+  return out;
+}
+
+// formatShare writes a 0..1 fraction as a percentage.
+export function formatShare(fraction) {
+  if (!Number.isFinite(fraction) || fraction <= 0) return '0%';
+  const pct = fraction * 100;
+  return pct < 1 ? '<1%' : `${pct.toFixed(0)}%`;
+}

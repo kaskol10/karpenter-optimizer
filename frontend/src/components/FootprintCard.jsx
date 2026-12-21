@@ -3,7 +3,7 @@ import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
 import { useFootprint } from '../hooks/useFootprint';
-import { FOOTPRINT_PERIODS, categoryLabel, dailySeries, formatCarbon, formatWater, providerLabel } from '../lib/footprint';
+import { FOOTPRINT_PERIODS, categoryLabel, dailySeries, formatCarbon, formatShare, formatWater, gpuModelSegments, providerLabel } from '../lib/footprint';
 
 const BAR = '#0f766e'; // teal-700: one hue, the day is on the axis
 const BAR_GAP = '#99f6e4';
@@ -21,6 +21,67 @@ function DayTooltip({ active, payload }) {
       ) : (
         <div className="text-muted-foreground">Nothing reported for this day</div>
       )}
+    </div>
+  );
+}
+
+// GpuModels splits the provider's figure for the GPU instance types between
+// the models that held the GPUs: one stacked bar, then a row per model with
+// the share of the GPU it held. The split is ours and the caption says so;
+// idle capacity is its own row, never spread over the models.
+function GpuModels({ gpuModels, provider }) {
+  const segments = gpuModelSegments(gpuModels);
+  if (segments.length === 0) {
+    return (
+      <div>
+        <p className="mb-1 text-sm font-medium">GPU footprint per model</p>
+        <p className="text-sm text-muted-foreground">
+          GPU placement is recorded since {gpuModels.firstDay}. {provider} has not reported a GPU day since then yet.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <p className="text-sm font-medium">GPU footprint per model</p>
+        <p className="font-mono text-sm text-muted-foreground">{formatCarbon(gpuModels.total.kgCO2e)} CO₂e</p>
+      </div>
+      <div className="flex h-3 w-full overflow-hidden rounded" role="img" aria-label="GPU footprint split between models">
+        {segments.map((s) => (
+          <div key={s.key} title={`${s.label}: ${formatCarbon(s.kgCO2e)}`} style={{ width: `${s.share * 100}%`, backgroundColor: s.color }} />
+        ))}
+      </div>
+      <table className="mt-3 w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th className="pb-1 font-normal">Model</th>
+            <th className="pb-1 text-right font-normal" title="Share of the GPU memory the scheduler gave the model, over time">GPU held</th>
+            <th className="pb-1 text-right font-normal">Carbon</th>
+            <th className="pb-1 text-right font-normal">Water</th>
+          </tr>
+        </thead>
+        <tbody>
+          {segments.map((s) => (
+            <tr key={s.key} className="border-t">
+              <td className="py-1">
+                <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ backgroundColor: s.color }} />
+                <span className={s.kind === 'model' ? 'font-mono text-xs' : 'text-muted-foreground'}>{s.label}</span>
+              </td>
+              <td className="py-1 text-right font-mono text-muted-foreground">{s.gpuShare == null ? '' : formatShare(s.gpuShare)}</td>
+              <td className="py-1 text-right font-mono">
+                {formatCarbon(s.kgCO2e)}
+                <span className="text-muted-foreground"> · {formatShare(s.share)}</span>
+              </td>
+              <td className="py-1 text-right font-mono">{formatWater(s.m3Water)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-muted-foreground">
+        The total is what {provider} reported for {(gpuModels.skus || []).join(', ') || 'the GPU instance types'}. Karpenter Optimizer splits it by the GPU
+        memory the scheduler (HAMi) gave each model over time; {provider} does not report per model. Placement is recorded since {gpuModels.firstDay}.
+      </p>
     </div>
   );
 }
@@ -157,6 +218,7 @@ export default function FootprintCard() {
                 </table>
               </div>
             </div>
+            {data.gpuModels && <GpuModels gpuModels={data.gpuModels} provider={provider} />}
           </>
         )}
       </CardContent>

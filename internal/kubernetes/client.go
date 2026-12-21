@@ -2684,6 +2684,7 @@ type NodePlacement struct {
 	NodeName     string `json:"nodeName"`
 	Hostname     string `json:"hostname,omitempty"` // kubernetes.io/hostname label (falls back to node name)
 	InstanceType string `json:"instanceType,omitempty"`
+	Zone         string `json:"zone,omitempty"` // topology.kubernetes.io/zone
 	GPUModel     string `json:"gpuModel,omitempty"`
 	GPUCapacity  int    `json:"gpuCapacity,omitempty"`
 	// CapacityType is "spot" or "on-demand" (karpenter.sh/capacity-type, else
@@ -2749,31 +2750,53 @@ func (c *Client) GetNodePlacement(ctx context.Context, nodeNames []string) (map[
 		if !want[node.Name] {
 			continue
 		}
-		placement := NodePlacement{
-			NodeName:     node.Name,
-			InstanceType: node.Labels["node.kubernetes.io/instance-type"],
-			GPUModel:     node.Labels["nvidia.com/gpu.product"],
-			Hostname:     node.Labels["kubernetes.io/hostname"],
+		out[node.Name] = nodePlacementOf(&node)
+	}
+	return out, nil
+}
+
+// nodePlacementOf reads a node's hardware from its labels and capacity.
+func nodePlacementOf(node *corev1.Node) NodePlacement {
+	placement := NodePlacement{
+		NodeName:     node.Name,
+		InstanceType: node.Labels["node.kubernetes.io/instance-type"],
+		Zone:         node.Labels["topology.kubernetes.io/zone"],
+		GPUModel:     node.Labels["nvidia.com/gpu.product"],
+		Hostname:     node.Labels["kubernetes.io/hostname"],
+	}
+	// Fall back to the node name when the hostname label is unset (the
+	// label is standard on AWS nodes; bare-metal/homelab nodes may lack it).
+	if placement.Hostname == "" {
+		placement.Hostname = node.Name
+	}
+	// nvidia.com/gpu.count label wins (MIG/time-slicing inflates Status.Capacity).
+	if v, ok := node.Labels["nvidia.com/gpu.count"]; ok {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			placement.GPUCapacity = n
 		}
-		// Fall back to the node name when the hostname label is unset (the
-		// label is standard on AWS nodes; bare-metal/homelab nodes may lack it).
-		if placement.Hostname == "" {
-			placement.Hostname = node.Name
+	}
+	if placement.GPUCapacity == 0 {
+		if gpu, ok := node.Status.Capacity[corev1.ResourceName("nvidia.com/gpu")]; ok {
+			placement.GPUCapacity = int(gpu.Value())
 		}
-		// nvidia.com/gpu.count label wins (MIG/time-slicing inflates Status.Capacity).
-		if v, ok := node.Labels["nvidia.com/gpu.count"]; ok {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				placement.GPUCapacity = n
-			}
+	}
+	placement.CapacityType = placementCapacityType(node.Labels)
+	placement.GPUMemTotalMiB = nodeGPUMemTotalMiB(node, placement.GPUCapacity)
+	return placement
+}
+
+// ListGPUNodes returns the placement of every node that has GPUs, whether or
+// not anything runs on them.
+func (c *Client) ListGPUNodes(ctx context.Context) ([]NodePlacement, error) {
+	nodes, err := c.clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list GPU nodes: %w", err)
+	}
+	var out []NodePlacement
+	for i := range nodes.Items {
+		if p := nodePlacementOf(&nodes.Items[i]); p.GPUCapacity > 0 {
+			out = append(out, p)
 		}
-		if placement.GPUCapacity == 0 {
-			if gpu, ok := node.Status.Capacity[corev1.ResourceName("nvidia.com/gpu")]; ok {
-				placement.GPUCapacity = int(gpu.Value())
-			}
-		}
-		placement.CapacityType = placementCapacityType(node.Labels)
-		placement.GPUMemTotalMiB = nodeGPUMemTotalMiB(&node, placement.GPUCapacity)
-		out[node.Name] = placement
 	}
 	return out, nil
 }

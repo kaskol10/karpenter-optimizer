@@ -578,6 +578,36 @@ figures: it stores what the provider publishes and adds it up.
   the first time (`FOOTPRINT_BACKFILL_DAYS`), then the new days and the last
   week again, because providers revise their figures. `collectedAt` is the
   last read and `error` what went wrong then, if anything.
+- `gpuModels` splits what the provider reported for the cluster's GPU instance
+  types between the models that held the GPUs. It is absent until GPU
+  placement has been recorded.
+
+  ```json
+  "gpuModels": {
+    "total": { "kgCO2e": 8.7, "m3Water": 0.008 },
+    "byModel": [{ "model": "<model id>", "kgCO2e": 6.1, "m3Water": 0.0056, "gpuShare": 0.7 }],
+    "idle": { "kgCO2e": 1.7, "m3Water": 0.0016 },
+    "unattributed": { "kgCO2e": 0.9, "m3Water": 0.0008 },
+    "firstDay": "2026-03-04",
+    "skus": ["/instance/server/<type>/<zone>"]
+  }
+  ```
+
+  - The provider does not report per model. This split is Karpenter
+    Optimizer's: each model gets the fraction of its node's GPU memory that
+    HAMi allocated to it (the `hami.io/vgpu-devices-allocated` annotation;
+    without HAMi, the whole GPUs it requested over the node's GPUs), weighted
+    by the time it held it. `gpuShare` is that fraction over the period.
+  - `idle` is capacity no model held. It is never spread over the models.
+  - `unattributed` is days the provider reported but for which no placement
+    was recorded: before `firstDay`, or while the optimizer was down.
+  - `byModel`, `idle` and `unattributed` add up to `total`, which is the sum
+    of the provider's rows for `skus`. If other clusters or projects run the
+    same instance type in the same zone, their footprint is in `total` too:
+    limit the projects with `FOOTPRINT_SCALEWAY_PROJECT_IDS`.
+  - Placement is sampled with the serving sampler (`HISTORY_INTERVAL_SECS`)
+    into `footprint_gpu_share_daily`. Without a database it is lost on
+    restart and cannot be rebuilt.
 - Storage: table `footprint_daily` in `FOOTPRINT_DSN` (default: the gateway
   history database), kept `FOOTPRINT_RETENTION_DAYS` days (default 400).
   Without a database it is held in memory and read again on start.

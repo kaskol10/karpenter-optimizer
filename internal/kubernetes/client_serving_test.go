@@ -336,3 +336,36 @@ func TestRawGetWithoutTransport(t *testing.T) {
 		t.Errorf("RawGet() on a fake clientset = %v, want ErrNoRawAPI", err)
 	}
 }
+
+func TestListGPUNodes(t *testing.T) {
+	t.Parallel()
+
+	// #given: a GPU node with its zone, and a node without GPUs
+	objects := []runtime.Object{
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "gpu-a", Labels: map[string]string{
+			"node.kubernetes.io/instance-type": "GPU-LARGE-2",
+			"topology.kubernetes.io/zone":      "zone-2",
+			"nvidia.com/gpu.count":             "2",
+			"nvidia.com/gpu.memory":            "81559",
+		}}},
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "cpu-a", Labels: map[string]string{
+			"node.kubernetes.io/instance-type": "SMALL",
+		}}},
+	}
+	c := &Client{clientset: fake.NewClientset(objects...), debug: false}
+
+	// #when
+	nodes, err := c.ListGPUNodes(context.Background())
+	if err != nil {
+		t.Fatalf("ListGPUNodes() error = %v", err)
+	}
+
+	// #then: only the GPU node, with what the footprint split needs
+	if len(nodes) != 1 {
+		t.Fatalf("nodes = %+v", nodes)
+	}
+	n := nodes[0]
+	if n.NodeName != "gpu-a" || n.InstanceType != "GPU-LARGE-2" || n.Zone != "zone-2" || n.GPUCapacity != 2 || n.GPUMemTotalMiB != 163118 {
+		t.Fatalf("node = %+v", n)
+	}
+}

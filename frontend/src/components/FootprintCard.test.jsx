@@ -37,6 +37,34 @@ describe('FootprintCard', () => {
     expect(screen.getByText('2026-03-14')).toBeInTheDocument();
   });
 
+  test('splits the GPU footprint between models, with idle capacity apart', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        enabled: true, provider: 'scaleway', from: '2026-03-01', to: '2026-03-15', lastDay: '2026-03-14',
+        totals: { kgCO2e: 20, m3Water: 0.02 },
+        byDay: [{ day: '2026-03-14', kgCO2e: 20, m3Water: 0.02 }],
+        byCategory: [{ name: 'instances', kgCO2e: 20, m3Water: 0.02 }],
+        bySku: [{ name: '/instance/server/gpu_large/zone-2', category: 'instances', kgCO2e: 10, m3Water: 0.01 }],
+        gpuModels: {
+          total: { kgCO2e: 10, m3Water: 0.01 },
+          byModel: [{ model: 'org/chat-model', kgCO2e: 7.5, m3Water: 0.0075, gpuShare: 0.75 }],
+          idle: { kgCO2e: 2.5, m3Water: 0.0025 },
+          unattributed: { kgCO2e: 0, m3Water: 0 },
+          firstDay: '2026-03-10',
+          skus: ['/instance/server/gpu_large/zone-2'],
+        },
+      },
+    });
+    render(<FootprintCard />);
+    expect(await screen.findByText('GPU footprint per model')).toBeInTheDocument();
+    expect(screen.getByText('org/chat-model')).toBeInTheDocument();
+    expect(screen.getByText('Idle GPU capacity')).toBeInTheDocument();
+    expect(screen.queryByText('Before placement was recorded')).not.toBeInTheDocument();
+    expect(screen.getByText('7.50 kg')).toBeInTheDocument();
+    expect(screen.getByText(/Scaleway does not report per model/)).toBeInTheDocument();
+    expect(screen.getByText(/Placement is recorded since 2026-03-10/)).toBeInTheDocument();
+  });
+
   test('says so when the last read of the provider failed', async () => {
     axios.get.mockResolvedValue({
       data: { enabled: true, provider: 'scaleway', from: '2026-03-01', to: '2026-03-15', error: 'footprint: scaleway: HTTP 403', totals: { kgCO2e: 0, m3Water: 0 }, byDay: [], byCategory: [], bySku: [] },

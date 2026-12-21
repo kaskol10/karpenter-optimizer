@@ -35,6 +35,16 @@ type Scaleway struct {
 
 func (s *Scaleway) Name() string { return "scaleway" }
 
+// InstanceSKU is how Scaleway names an Instance type in a zone: the type in
+// lower case with underscores ("GPU-TYPE-2-80G" in "fr-par-2" is
+// "/instance/server/gpu_type_2_80g/fr-par-2").
+func (s *Scaleway) InstanceSKU(instanceType, zone string) string {
+	if instanceType == "" || zone == "" {
+		return ""
+	}
+	return "/instance/server/" + strings.ToLower(strings.ReplaceAll(instanceType, "-", "_")) + "/" + zone
+}
+
 type scalewayImpact struct {
 	KgCO2e  float64 `json:"kg_co2_equivalent"`
 	M3Water float64 `json:"m3_water_usage"`
