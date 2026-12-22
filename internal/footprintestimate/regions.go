@@ -2,8 +2,8 @@ package footprintestimate
 
 // awsRegion is what the estimate needs to know about a region.
 type awsRegion struct {
-	// Country is the grid's code at Energy-Charts; "" when there is no daily
-	// source for it, which leaves the region's nodes out of the estimate.
+	// Country is the grid's code at Energy-Charts; "" when there is no usable
+	// daily source for it, which leaves the region's nodes out of the estimate.
 	Country string
 	PUE     float64
 }
@@ -13,13 +13,15 @@ type awsRegion struct {
 // PUE and WUE" CSV). A region AWS publishes none for has its geography's
 // average, marked "average".
 var awsRegions = map[string]awsRegion{
-	"eu-central-1":   {Country: "de", PUE: 1.24},
-	"eu-central-2":   {Country: "ch", PUE: 1.11}, // average
-	"eu-north-1":     {Country: "se", PUE: 1.09},
-	"eu-south-1":     {Country: "it", PUE: 1.11}, // average
-	"eu-south-2":     {Country: "es", PUE: 1.06},
-	"eu-west-1":      {Country: "ie", PUE: 1.10},
-	"eu-west-2":      {Country: "uk", PUE: 1.23},
+	"eu-central-1": {Country: "de", PUE: 1.24},
+	"eu-central-2": {Country: "ch", PUE: 1.11}, // average
+	"eu-north-1":   {Country: "se", PUE: 1.09},
+	"eu-south-1":   {Country: "it", PUE: 1.11}, // average
+	"eu-south-2":   {Country: "es", PUE: 1.06},
+	"eu-west-1":    {Country: "ie", PUE: 1.10},
+	// No country: Energy-Charts has no nuclear, solar or biomass for the UK,
+	// so an average of the rest would be wrong and look right.
+	"eu-west-2":      {PUE: 1.23},
 	"eu-west-3":      {Country: "fr", PUE: 1.35},
 	"eusc-de-east-1": {Country: "de", PUE: 1.11}, // average
 

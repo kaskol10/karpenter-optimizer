@@ -220,7 +220,7 @@ The following table lists the configurable parameters and their default values:
 | `footprint.backfillDays` | How far back the first collection reaches (`FOOTPRINT_BACKFILL_DAYS`) | `90` |
 | `footprint.estimate.enabled` | Estimate the carbon of the AWS nodes, on its own card. Needs `usage.prometheusUrl` | `false` |
 | `footprint.estimate.lifetimeYears` | Years the hardware's manufacturing footprint is spread over | `6` |
-| `footprint.estimate.gridUrl` | Energy-Charts API with the daily grid carbon intensity (empty = the public one) | `""` |
+| `footprint.estimate.gridUrl` | Energy-Charts API with the electricity generated per source (empty = the public one) | `""` |
 | `footprint.estimate.boavizta.url` | BoaviztAPI server to use (empty = run one as a sidecar) | `""` |
 | `footprint.estimate.boavizta.image.repository` / `.tag` | Image of the BoaviztAPI sidecar | `ghcr.io/boavizta/boaviztapi` / `3.0.0` |
 | `footprint.estimate.boavizta.resources` | Resources of the BoaviztAPI sidecar | 10m / 160Mi, limit 384Mi |

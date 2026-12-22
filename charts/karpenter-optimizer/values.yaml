@@ -318,8 +318,9 @@ footprint:
     enabled: false
     # Years the hardware's manufacturing footprint is spread over.
     lifetimeYears: 6
-    # Daily grid carbon intensity (European regions only). Empty = the public
-    # Energy-Charts API: only a country code and dates are sent.
+    # Electricity generated per source, for the daily grid carbon intensity
+    # (European regions except London). Empty = the public Energy-Charts API:
+    # only a country code and dates are sent.
     gridUrl: ""
     # BoaviztAPI (hardware footprint and power model), run as a sidecar. Set
     # url to use a server of your own instead.

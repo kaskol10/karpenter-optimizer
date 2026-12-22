@@ -13,9 +13,14 @@ import (
 	"time"
 )
 
-// DefaultEnergyChartsURL is Fraunhofer ISE's Energy-Charts API: the carbon
-// intensity of European grids, without a key. Only a country and a day are
-// sent.
+// DefaultEnergyChartsURL is Fraunhofer ISE's Energy-Charts API: how each
+// European country generated its electricity, without a key. Only a country
+// and dates are sent.
+//
+// The generation data is CC BY 4.0 (attribution: energy-charts.info), stated
+// in every answer. The API also has a ready-made CO2 intensity (/co2eq): it
+// is not used on purpose, because it states no licence and the site's own
+// terms forbid commercial use.
 const DefaultEnergyChartsURL = "https://api.energy-charts.info"
 
 // minGridCoverage is how much of the day must be published for its average
@@ -29,7 +34,8 @@ const (
 	gridCacheTTL  = time.Hour
 )
 
-// EnergyCharts is a GridSource.
+// EnergyCharts is a GridSource: the emissions of what the country generated
+// that day over the electricity generated. Imports are not counted.
 type EnergyCharts struct {
 	URL    string // DefaultEnergyChartsURL when empty
 	Client *http.Client
@@ -84,7 +90,7 @@ func (e *EnergyCharts) fetch(ctx context.Context, country string, from, to time.
 		"start":   {strconv.FormatInt(from.Unix(), 10)},
 		"end":     {strconv.FormatInt(to.Unix()-1, 10)},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/co2eq?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v2/public_power?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -101,38 +107,52 @@ func (e *EnergyCharts) fetch(ctx context.Context, country string, from, to time.
 		return nil, fmt.Errorf("energy-charts: %s: HTTP %d", country, resp.StatusCode)
 	}
 	var out struct {
-		Unix  []int64    `json:"unix_seconds"`
-		Grams []*float64 `json:"co2eq"` // g CO2e per kWh; null = not published
+		Data []struct {
+			Timestamp time.Time           `json:"timestamp"`
+			Values    map[string]*float64 `json:"values"` // MW per source; null = not published
+		} `json:"data"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&out); err != nil {
 		return nil, fmt.Errorf("energy-charts: %s: decode: %w", country, err)
 	}
 	// Coverage is counted in hours: the resolution differs per country, and
 	// slots not published yet are left out or null.
 	type acc struct {
-		sum   float64
-		n     int
-		hours map[int64]bool
+		known, unknown, grams float64
+		hours                 map[int64]bool
 	}
 	accs := map[string]*acc{}
-	for i, t := range out.Unix {
-		if i >= len(out.Grams) || out.Grams[i] == nil {
+	for _, slot := range out.Data {
+		var known, unknown, grams float64
+		for id, mw := range slot.Values {
+			if mw == nil || *mw <= 0 || notGeneration(id) {
+				continue
+			}
+			if factor, ok := gridFactors[id]; ok {
+				known += *mw
+				grams += *mw * factor
+			} else {
+				unknown += *mw
+			}
+		}
+		if known == 0 {
 			continue
 		}
-		d := time.Unix(t, 0).UTC().Format(DayLayout)
+		d := slot.Timestamp.UTC().Format(DayLayout)
 		a := accs[d]
 		if a == nil {
 			a = &acc{hours: map[int64]bool{}}
 			accs[d] = a
 		}
-		a.sum += *out.Grams[i]
-		a.n++
-		a.hours[t/3600] = true
+		a.known += known
+		a.unknown += unknown
+		a.grams += grams
+		a.hours[slot.Timestamp.Unix()/3600] = true
 	}
 	days := map[string]float64{}
 	for d, a := range accs {
-		if float64(len(a.hours)) >= 24*minGridCoverage {
-			days[d] = a.sum / float64(a.n) / 1000
+		if float64(len(a.hours)) >= 24*minGridCoverage && a.unknown <= maxUnknownShare*(a.known+a.unknown) {
+			days[d] = a.grams / a.known / 1000
 		}
 	}
 	return days, nil

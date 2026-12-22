@@ -194,34 +194,49 @@ func TestEnergyCharts(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if r.URL.Path != "/v2/public_power" || r.URL.Query().Get("country") != "ie" {
+			t.Errorf("asked %s", r.URL)
+		}
 		start, _ := strconv.ParseInt(r.URL.Query().Get("start"), 10, 64)
 		end, _ := strconv.ParseInt(r.URL.Query().Get("end"), 10, 64)
-		var ts []int64
-		var vs []*float64
-		for x := start; x <= end; x += 1800 {
-			d := time.Unix(x, 0).UTC()
-			v := f(100)
-			if d.Hour() >= 12 {
-				v = f(300)
-			}
-			if d.Day() == 12 && d.Hour() >= 10 {
-				v = nil // mostly not published
-			}
-			ts, vs = append(ts, x), append(vs, v)
+		type slot struct {
+			Timestamp string              `json:"timestamp"`
+			Values    map[string]*float64 `json:"values"`
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"unix_seconds": ts, "co2eq": vs})
+		var data []slot
+		for x := start; x <= end; x += 1800 {
+			at := time.Unix(x, 0).UTC()
+			v := map[string]*float64{
+				"fossil_gas": f(100), "wind_onshore": f(300), "others": f(20),
+				// None of these is electricity being generated.
+				"load": f(900), "cross_border_electricity_trading": f(500), "hydro_pumped_storage": f(50),
+				"hydro_pumped_storage_consumption": f(-60), "battery": f(5), "renewable_share_of_load": f(75), "nuclear": nil,
+			}
+			switch {
+			case at.Day() == 11:
+				v["others"] = f(200) // a third of it has no factor
+			case at.Day() == 12 && at.Hour() >= 10:
+				v = map[string]*float64{"fossil_gas": nil} // not published
+			}
+			// A local offset, as the API sends it.
+			data = append(data, slot{at.In(time.FixedZone("", 3600)).Format(time.RFC3339), v})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
 	defer srv.Close()
 	e := &EnergyCharts{URL: srv.URL, Now: func() time.Time { return testDay.AddDate(0, 0, 5) }}
-	for _, back := range []int{0, 1} {
-		v, ok, err := e.Day(context.Background(), "ie", testDay.AddDate(0, 0, back))
+	want := (100*490.0 + 300*11.0) / 400 / 1000
+	for _, ahead := range []int{0, 3} {
+		v, ok, err := e.Day(context.Background(), "ie", testDay.AddDate(0, 0, ahead))
 		if err != nil || !ok {
 			t.Fatal(ok, err)
 		}
-		near(t, "kg/kWh", v, 0.2)
+		near(t, "kg/kWh", v, want)
 	}
-	if _, ok, err := e.Day(context.Background(), "ie", testDay.AddDate(0, 0, 2)); ok || err != nil {
-		t.Errorf("a partial day must not count: ok=%v err=%v", ok, err)
+	for name, ahead := range map[string]int{"mostly unknown sources": 1, "partial": 2} {
+		if _, ok, err := e.Day(context.Background(), "ie", testDay.AddDate(0, 0, ahead)); ok || err != nil {
+			t.Errorf("%s: ok=%v err=%v", name, ok, err)
+		}
 	}
 	if calls != 1 {
 		t.Errorf("calls = %d, want one for the whole range", calls)

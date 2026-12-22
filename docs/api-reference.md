@@ -652,8 +652,15 @@ the day)`.
 | Manufacturing and power | BoaviztAPI, for the instance type at that load. Manufacturing is spread over `lifetimeYears` |
 | GPU power | Prometheus: DCGM exporter, when it covers at least half of the node's hours (`measuredGpuHours`). Otherwise Boavizta's fixed figure per card |
 | PUE | AWS's published figure for the region (2025), or its geography's average |
-| Grid intensity | Energy-Charts (Fraunhofer ISE), average of the UTC day. Its figures are higher than some grid operators' own |
+| Grid intensity | Calculated: what each source generated that UTC day ([energy-charts.info](https://www.energy-charts.info), CC BY 4.0) times its emission factor, over the electricity generated |
 
+- Emission factors, in g CO₂e/kWh: the median lifecycle emissions of IPCC AR5
+  WGIII Annex III, Table A.III.2 (hard coal 820, gas 490, biomass 230, solar 48,
+  geothermal 38, hydro 24, nuclear 12, offshore wind 12, onshore wind 11).
+  Lignite (957) and oil (733) are not in that table: they are the fuel's IPCC
+  2006 combustion factor at an assumed plant efficiency of 38%. Peat is counted
+  as lignite. Sources without a factor ("others", waste) are left out of the
+  average. Imports and storage are not counted.
 - `enabled` is `false` unless `FOOTPRINT_ESTIMATE_BOAVIZTA_URL` and
   `PROMETHEUS_URL` are set.
 - It covers nodes only: no EBS, load balancers, network, control plane or
@@ -662,8 +669,10 @@ the day)`.
   `unknown_instance_type` (kube-state-metrics does not export the node labels:
   allow `node.kubernetes.io/instance-type` and `topology.kubernetes.io/region`
   in its `metricLabelsAllowlist`), `no_hardware_profile`,
-  `no_daily_grid_data` (regions outside Europe) or `grid_data_missing` (the
-  source has less than 18 hours of a day, three days after it ended).
+  `no_daily_grid_data` (regions outside Europe, and London: the source
+  lacks most of the UK's generation) or `grid_data_missing` (the
+  source has less than 18 hours of a day, or no factor for over 15% of its
+  generation, three days after it ended).
 - A day is estimated once it is over, its grid data is published and
   Prometheus still holds it from its first hour, so Prometheus must keep at
   least two days. The last week is estimated again on every pass, at start and
