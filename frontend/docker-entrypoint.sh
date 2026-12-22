@@ -29,8 +29,6 @@ cp "$VOLUME_CONFIG" "$FINAL_CONFIG" || {
 echo "Generated config.js with REACT_APP_API_URL='${API_URL}'"
 echo "API token configured: $([ -n "${API_TOKEN}" ] && echo yes || echo no)"
 echo "Config.js location: $FINAL_CONFIG"
-echo "Config.js contents:"
-cat "$FINAL_CONFIG"
 
 # Execute the main command
 exec "$@"

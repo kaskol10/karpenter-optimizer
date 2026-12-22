@@ -39,8 +39,9 @@ func corsAllowedOrigin() string {
 // bearerAuthMiddleware requires Authorization: Bearer <token> on every route
 // it is applied to. The comparison is constant-time to avoid leaking which
 // prefix of the token was correct. Pass an empty token to disable (the
-// middleware is simply not applied).
-func bearerAuthMiddleware(token string) gin.HandlerFunc {
+// middleware is simply not applied). setting is the variable the token comes
+// from, for the error.
+func bearerAuthMiddleware(token, setting string) gin.HandlerFunc {
 	expected := []byte(token)
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
@@ -59,7 +60,7 @@ func bearerAuthMiddleware(token string) gin.HandlerFunc {
 		}
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 			"error": "unauthorized",
-			"hint":  "set Authorization: Bearer <token> (API_AUTH_TOKEN)",
+			"hint":  "set Authorization: Bearer <token> (" + setting + ")",
 		})
 	}
 }

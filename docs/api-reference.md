@@ -17,7 +17,9 @@ The API includes interactive Swagger/OpenAPI documentation:
 
 ## Authentication
 
-Currently, the API does not require authentication (assumes internal network access). Future versions may add authentication.
+Off by default (assumes internal network access). With `API_AUTH_TOKEN` set, every endpoint except `/api/v1/health` asks for `Authorization: Bearer <token>`.
+
+The MCP server at `/mcp` has its own token, `MCP_AUTH_TOKEN`, and answers 404 without one. Its tools are described in the [README](../README.md#connect-an-ai-assistant-mcp).
 
 ## Endpoints
 

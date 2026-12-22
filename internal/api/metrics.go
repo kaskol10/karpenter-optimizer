@@ -294,7 +294,7 @@ func (s *Server) initMetrics() {
 	// Gate /metrics behind the same bearer token as the API when auth is
 	// enabled; otherwise it is registered directly on the router.
 	if s.config.APIAuthToken != "" {
-		s.router.GET("/metrics", bearerAuthMiddleware(s.config.APIAuthToken), func(c *gin.Context) {
+		s.router.GET("/metrics", bearerAuthMiddleware(s.config.APIAuthToken, "API_AUTH_TOKEN"), func(c *gin.Context) {
 			s.metricsHandler.ServeHTTP(c.Writer, c.Request)
 		})
 	} else {

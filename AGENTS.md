@@ -178,6 +178,12 @@ type NodeInfo struct {
 - `GET /api/v1/disruptions?hours=N` - Live node disruptions (FailedDraining events + nodes marked for deletion). Each item includes `capacityType`, `eventCount` (real FailedDraining event count), `costPerHour`/`costSource` (spot-aware, from cached pricing), plus a top-level `summary` (`blockedCount`, `activeCount`, `totalCostPerHour`, `totalCostPerDay`, `byNodePool`). Backend fetches pods (one paginated list) and PDBs (one list) per request, not per node/pod.
 - `GET /api/v1/disruptions/recent?hours=N` - Recently deleted (completed) disruption nodes
 
+### MCP server
+- `/mcp` (Streamable HTTP, stateless, `internal/api/mcp.go`) - **only registered when `MCP_AUTH_TOKEN` is set** (404 otherwise), with its own bearer token: `API_AUTH_TOKEN` reaches every browser through `config.js`, so it must not open `/mcp`. `PUBLIC_URL` makes the links in the answers absolute.
+- Six tools, one per question: `whats_wrong` (the same `attentionReport` as the Overview), `explain_node`, `find_savings` (`savingsWait`), `can_it_fit` (`fit.go`, the Go side of `frontend/src/lib/gpuFit.js`: keep the two in step), `what_changed`, `inference_status`. Add to a tool before adding a tool; do not mirror REST endpoints one to one.
+- Rules: read-only; text of a few lines (lists cut at `mcpMaxLines`); say measured or estimated; link to the page; no API keys, team names or logs in an answer. The text is built by pure `...Text` functions, tested without a cluster.
+- A new proxy in front of the app must pass `/mcp` to the backend, or the UI's `index.html` answers it (`frontend/nginx.conf`, the chart's nginx config and ingress, `vite.config.mjs`).
+
 ### Karpenter Log Analysis Endpoints
 - `POST /api/v1/karpenter/logs/analyze` - Analyze Karpenter error logs and provide explanations
 

@@ -76,6 +76,10 @@ helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer \
 
 ## Configuration
 
+### MCP server
+
+`mcp.authTokenSecret` names a Secret with the key `mcp-auth-token` and turns on the read-only MCP server at `/mcp`. `mcp.publicUrl` is the address of the app, for the links in the answers. See [Connect an AI assistant](../../README.md#connect-an-ai-assistant-mcp).
+
 ### LLM Provider Configuration
 
 Karpenter Optimizer supports multiple LLM providers for AI-enhanced explanations:
