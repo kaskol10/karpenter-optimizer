@@ -1,7 +1,7 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { GpuSummaryBadge, MetaLine, PricingSourceLabel, gpuSummaryText } from './NodeBits';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { GpuSummaryBadge, MetaLine, NotReadyBadge, NotReadyNodes, PricingSourceLabel, gpuSummaryText, notReadyText } from './NodeBits';
 import { topologyNodes } from '../test/fixtures';
 
 describe('gpuSummaryText', () => {
@@ -16,6 +16,32 @@ describe('gpuSummaryText', () => {
 
   test('unknown model and memory fall back to plain counts', () => {
     expect(gpuSummaryText({ gpuCapacity: 1, gpuAllocated: 1 })).toBe('1x GPU (1/1)');
+  });
+});
+
+describe('nodes that are not ready', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z');
+
+  test('says for how long', () => {
+    expect(notReadyText({ since: '2026-01-01T11:59:30Z' }, now)).toBe('Not ready for under 1m');
+    expect(notReadyText({ since: '2026-01-01T11:35:00Z' }, now)).toBe('Not ready for 25m');
+    expect(notReadyText({ since: '2026-01-01T08:00:00Z' }, now)).toBe('Not ready for 4h');
+    expect(notReadyText({ since: '2025-12-29T12:00:00Z' }, now)).toBe('Not ready for 3d');
+    expect(notReadyText({ reason: 'KubeletNotReady' }, now)).toBe('Not ready');
+  });
+
+  test('nothing is shown while every node is ready', () => {
+    const { container } = render(<><NotReadyBadge node={{ name: 'a' }} /><NotReadyNodes nodes={undefined} /></>);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  test('the warning names each node and opens it', () => {
+    const onOpenNode = vi.fn();
+    render(<NotReadyNodes nodes={[{ name: 'node-a', nodePool: 'default', reason: 'NodeStatusUnknown' }, { name: 'node-b' }]} onOpenNode={onOpenNode} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('2 nodes are not ready');
+    expect(screen.getByRole('alert')).toHaveTextContent('The node stopped reporting to Kubernetes.');
+    fireEvent.click(screen.getByRole('button', { name: 'node-a' }));
+    expect(onOpenNode).toHaveBeenCalledWith('node-a');
   });
 });
 

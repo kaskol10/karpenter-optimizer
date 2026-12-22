@@ -12,11 +12,17 @@ import (
 )
 
 type fakePricingProvider struct {
-	instanceTypes []string
-	listErr       error
-	prices        map[string]float64
-	priceErrors   map[string]error
+	instanceTypes   []string
+	listErr         error
+	prices          map[string]float64
+	priceErrors     map[string]error
 	defaultPriceErr error
+	specs           map[string]awspricing.InstanceSpec
+}
+
+func (f *fakePricingProvider) InstanceSpec(instanceType string) (awspricing.InstanceSpec, bool) {
+	spec, ok := f.specs[instanceType]
+	return spec, ok
 }
 
 func (f *fakePricingProvider) GetAvailableEC2InstanceTypes(context.Context, string) ([]string, error) {
@@ -138,7 +144,7 @@ func TestEstimateInstanceCapacity(t *testing.T) {
 
 func TestChinaHardcodedCandidatesExcludeUnavailableFamilies(t *testing.T) {
 	rec := &Recommender{
-		config:     &config.Config{AWSRegion: "cn-north-1"},
+		config: &config.Config{AWSRegion: "cn-north-1"},
 		awsPricing: &fakePricingProvider{
 			listErr:         errors.New("pricing index unavailable"),
 			defaultPriceErr: errors.New("pricing API unavailable"),
@@ -289,3 +295,32 @@ func TestChinaOptimizationSkipsUnpricedCandidate(t *testing.T) {
 	assert.Equal(t, 0.2, cost)
 }
 
+func TestDiscoveredCandidatesAreInterchangeableSizes(t *testing.T) {
+	specs := map[string]awspricing.InstanceSpec{
+		"c7g.medium":   {VCPU: 1, MemoryGiB: 2},
+		"c7g.xlarge":   {VCPU: 4, MemoryGiB: 8},
+		"c7g.4xlarge":  {VCPU: 16, MemoryGiB: 32},
+		"c7g.12xlarge": {VCPU: 48, MemoryGiB: 96},
+		"t4g.xlarge":   {VCPU: 4, MemoryGiB: 8},
+		"i4g.xlarge":   {VCPU: 4, MemoryGiB: 8},
+		"im4gn.xlarge": {VCPU: 4, MemoryGiB: 8},
+	}
+	fake := &fakePricingProvider{specs: specs, prices: map[string]float64{}}
+	for it, spec := range specs {
+		fake.instanceTypes = append(fake.instanceTypes, it)
+		fake.prices[it] = spec.VCPU * 0.04
+	}
+	rec := &Recommender{config: &config.Config{AWSRegion: "eu-west-1"}, awsPricing: fake}
+
+	assert.ElementsMatch(t, []string{"c7g.xlarge", "c7g.4xlarge"}, rec.getCandidateInstanceTypes("arm64", 28, 56))
+	assert.Contains(t, rec.getCandidateInstanceTypes("arm64", 400, 800), "c7g.12xlarge", "a large pool may use larger nodes")
+}
+
+func TestInstanceCapacityPrefersTheRealSize(t *testing.T) {
+	rec := &Recommender{config: &config.Config{}, awsPricing: &fakePricingProvider{
+		specs: map[string]awspricing.InstanceSpec{"m6a.12xlarge": {VCPU: 48, MemoryGiB: 192}},
+	}}
+	cpu, mem := rec.estimateInstanceCapacity("m6a.12xlarge")
+	assert.Equal(t, 48.0, cpu)
+	assert.Equal(t, 192.0, mem)
+}

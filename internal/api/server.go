@@ -1589,6 +1589,8 @@ type TopologyNode struct {
 	GPUMemAllocatedMiB float64               `json:"gpuMemAllocatedMiB,omitempty"`
 	GPUPods            int                   `json:"gpuPods,omitempty"`
 	HamiDetected       bool                  `json:"hamiDetected,omitempty"`
+	// NotReady is set when the node's Ready condition is not True.
+	NotReady *kubernetes.NodeNotReady `json:"notReady,omitempty"`
 	// CostPerHour is the node's hourly price from the pricing cache (spot
 	// estimated at the usual discount); nil when it cannot be priced. Feeds
 	// the Topology Cost lens.
@@ -1740,6 +1742,7 @@ func (s *Server) buildTopologyNodes(ctx context.Context, maxPodsPerNode int) ([]
 			GPUMemAllocatedMiB: node.GPUMemAllocatedMiB,
 			GPUPods:            node.GPUPods,
 			HamiDetected:       node.HamiDetected,
+			NotReady:           node.NotReady,
 		})
 	}
 	return out, nil
@@ -1970,6 +1973,10 @@ func (s *Server) getClusterSummary(c *gin.Context) {
 		"memoryPercent":     memoryPercent,
 	}
 
+	if notReady := notReadyNodes(nodes, time.Now()); len(notReady) > 0 {
+		summaryData["notReadyNodes"] = notReady
+	}
+
 	// Add cost information if available
 	if totalClusterCost > 0 {
 		summaryData["estimatedCost"] = totalClusterCost
@@ -2035,6 +2042,34 @@ func (s *Server) getClusterSummary(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"summary": summaryData,
 	})
+}
+
+// notReadyGrace leaves out nodes that are still joining: every new node is
+// NotReady for its first moments.
+const notReadyGrace = 2 * time.Minute
+
+// NotReadyNode is one node the Overview warns about.
+type NotReadyNode struct {
+	Name     string `json:"name"`
+	NodePool string `json:"nodePool,omitempty"`
+	kubernetes.NodeNotReady
+}
+
+// notReadyNodes lists the nodes that have not been Ready for longer than
+// notReadyGrace, the longest first.
+func notReadyNodes(nodes []kubernetes.NodeInfo, now time.Time) []NotReadyNode {
+	var out []NotReadyNode
+	for _, n := range nodes {
+		if n.NotReady == nil {
+			continue
+		}
+		if since, err := time.Parse(time.RFC3339, n.NotReady.Since); err == nil && now.Sub(since) < notReadyGrace {
+			continue
+		}
+		out = append(out, NotReadyNode{Name: n.Name, NodePool: n.NodePool, NodeNotReady: *n.NotReady})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Since < out[j].Since })
+	return out
 }
 
 // GetRecommendationsFromClusterSummary godoc

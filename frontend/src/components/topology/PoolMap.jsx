@@ -1,4 +1,5 @@
 import React from 'react';
+import { NotReadyBadge, notReadyText } from '../NodeBits';
 import { groupNodes, lensColor, nodeFullness } from '../../lib/topologyLenses';
 
 function MiniBar({ label, value }) {
@@ -33,7 +34,7 @@ export function PoolMap({ nodes, lens, ctx, onSelectNode, drained = new Set() })
                   <button
                     type="button"
                     onClick={() => onSelectNode(node.name)}
-                    aria-label={`${node.name}: ${c.value}${drained.has(node.name) ? ' (simulated drain)' : ''}`}
+                    aria-label={`${node.name}: ${c.value}${node.notReady ? `, ${notReadyText(node.notReady)}` : ''}${drained.has(node.name) ? ' (simulated drain)' : ''}`}
                     title={c.title}
                     className="w-full rounded-md border border-l-[6px] bg-card p-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     style={{ borderLeftColor: c.fill, opacity: drained.has(node.name) ? 0.4 : undefined }}
@@ -46,6 +47,7 @@ export function PoolMap({ nodes, lens, ctx, onSelectNode, drained = new Set() })
                       </span>
                       <span className="ml-2 shrink-0 font-medium text-foreground">{c.value}</span>
                     </span>
+                    {node.notReady && <span className="mt-1 block"><NotReadyBadge node={node} /></span>}
                     <span className="mt-1.5 block space-y-0.5">
                       <MiniBar label="CPU" value={f.cpu} />
                       <MiniBar label="Mem" value={f.memory} />

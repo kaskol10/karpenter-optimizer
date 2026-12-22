@@ -24,11 +24,11 @@ type ProgressCallback func(message string, progress float64)
 type PricingSource string
 
 const (
-	PricingSourceAWSPricingAPI  PricingSource = "aws-pricing-api"
-	PricingSourceHardcoded      PricingSource = "hardcoded"
+	PricingSourceAWSPricingAPI    PricingSource = "aws-pricing-api"
+	PricingSourceHardcoded        PricingSource = "hardcoded"
 	PricingSourceRegionalFallback PricingSource = "regional-fallback"
-	PricingSourceFamilyEstimate PricingSource = "family-estimate"
-	PricingSourceUnknown        PricingSource = "unknown"
+	PricingSourceFamilyEstimate   PricingSource = "family-estimate"
+	PricingSourceUnknown          PricingSource = "unknown"
 )
 
 // PricingResult contains cost information and its source
@@ -48,6 +48,8 @@ type Recommender struct {
 type pricingProvider interface {
 	GetProductPrice(context.Context, string, string) (float64, error)
 	GetAvailableEC2InstanceTypes(context.Context, string) ([]string, error)
+	// InstanceSpec is the real size of a type; ok is false when unknown.
+	InstanceSpec(string) (awspricing.InstanceSpec, bool)
 }
 
 // HasLLM returns true if LLM client is configured and available
@@ -75,7 +77,7 @@ func NewRecommender(cfg *config.Config) *Recommender {
 	}
 
 	// Initialize AWS Pricing client
-	// REQUIRES AWS credentials - uses GetProducts API (queries specific instance types, no 400MB download)
+	// REQUIRES AWS credentials - uses GetProducts API (queries specific instance types)
 	awsPricingClient, err := awspricing.NewClient(
 		cfg.AWSRegion,
 		cfg.AWSAccessKeyID,
@@ -97,11 +99,16 @@ func NewRecommender(cfg *config.Config) *Recommender {
 		}
 	}
 
-	return &Recommender{
-		config:     cfg,
-		llmClient:  llmClient,
-		awsPricing: awsPricingClient,
+	rec := &Recommender{
+		config:    cfg,
+		llmClient: llmClient,
 	}
+	// Assign only a real client: a nil *Client in the interface is not nil, and
+	// would be called.
+	if awsPricingClient != nil {
+		rec.awsPricing = awsPricingClient
+	}
+	return rec
 }
 
 func (r *Recommender) SetK8sClient(client *kubernetes.Client) {
@@ -1895,6 +1902,11 @@ func (r *Recommender) calculateCurrentCapacity(np kubernetes.NodePoolInfo, nodeC
 
 // estimateInstanceCapacity estimates CPU and memory for an instance type
 func (r *Recommender) estimateInstanceCapacity(instanceType string) (float64, float64) {
+	if r.awsPricing != nil {
+		if spec, ok := r.awsPricing.InstanceSpec(instanceType); ok {
+			return spec.VCPU, spec.MemoryGiB
+		}
+	}
 	it := strings.ToLower(instanceType)
 
 	// Extract size multiplier

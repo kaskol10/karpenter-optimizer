@@ -834,6 +834,34 @@ type NodeInfo struct {
 	// GPU sharing (nvidia.com/gpumem capacity or any pod's gpumem req/limit,
 	// or a hami.io/vgpu-devices-allocated annotation).
 	HamiDetected bool `json:"hamiDetected,omitempty"`
+	// NotReady is set when the node's Ready condition is not True: the kubelet
+	// reports a problem or has stopped reporting.
+	NotReady *NodeNotReady `json:"notReady,omitempty"`
+}
+
+// NodeNotReady says since when a node has not been Ready, and why.
+type NodeNotReady struct {
+	Since  string `json:"since,omitempty"`  // RFC3339
+	Reason string `json:"reason,omitempty"` // e.g. NodeStatusUnknown, KubeletNotReady
+}
+
+// nodeNotReady returns nil for a Ready node, and for one that carries no Ready
+// condition at all: nothing is known to be wrong with it.
+func nodeNotReady(node *corev1.Node) *NodeNotReady {
+	for _, cond := range node.Status.Conditions {
+		if cond.Type != corev1.NodeReady {
+			continue
+		}
+		if cond.Status == corev1.ConditionTrue {
+			return nil
+		}
+		nr := &NodeNotReady{Reason: cond.Reason}
+		if !cond.LastTransitionTime.IsZero() {
+			nr.Since = cond.LastTransitionTime.UTC().Format(time.RFC3339)
+		}
+		return nr
+	}
+	return nil
 }
 
 // NodeUsage represents resource usage for a node
@@ -1070,6 +1098,7 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 			Zone:         zone,
 			CPUUsage:     nil, // Explicitly initialize to nil
 			MemoryUsage:  nil, // Explicitly initialize to nil
+			NotReady:     nodeNotReady(&node),
 		}
 
 		// Extract CPU capacity and allocatable
@@ -2137,6 +2166,10 @@ func (c *Client) checkBlockingConstraints(disruption *NodeDisruptionInfo, pods *
 		// Check if pod is protected by a PDB
 		for _, entry := range pdbEntries {
 			pdb := entry.pdb
+			// A PDB only covers pods in its own namespace.
+			if pdb.Namespace != pod.namespace {
+				continue
+			}
 			if !entry.selector.Matches(labels.Set(pod.labels)) {
 				continue
 			}

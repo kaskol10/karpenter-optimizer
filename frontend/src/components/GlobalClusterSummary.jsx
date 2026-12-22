@@ -12,7 +12,7 @@ import { EmptyState } from './ui/empty-state';
 import { RefreshCw, Zap, Loader2, LayoutDashboard } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { getCacheStats } from '../lib/pricingCache';
-import { PricingSourceLabel } from './NodeBits';
+import { NotReadyNodes, PricingSourceLabel } from './NodeBits';
 import { useCurrencyFormatter } from '../lib/currency';
 import { API_URL } from '../lib/api';
 import { usePolling, usePollingTick } from '../hooks/usePolling';
@@ -107,7 +107,7 @@ function ClusterTrends({ API_URL }) {
   );
 }
 
-function GlobalClusterSummary({ onRecommendationsGenerated, onClusterCostUpdate }) {
+function GlobalClusterSummary({ onRecommendationsGenerated, onClusterCostUpdate, onOpenNode }) {
   const currency = useCurrencyFormatter();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -351,6 +351,8 @@ function GlobalClusterSummary({ onRecommendationsGenerated, onClusterCostUpdate 
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
+          <NotReadyNodes nodes={summary.notReadyNodes} onOpenNode={onOpenNode} />
+
           {/* Generate Recommendations Button */}
           <div className="flex justify-center p-4 bg-gradient-to-br from-purple-500 to-purple-700 rounded-lg">
             <Button
