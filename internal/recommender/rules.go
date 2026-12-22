@@ -137,7 +137,7 @@ func instanceLabel(key, instanceType string, vcpu, memoryGiB float64) (string, b
 	case "hypervisor":
 		// The candidates are c, m, r and x types: up to generation 4 they
 		// (and x1) run on Xen.
-		if gen, _ := strconv.Atoi(m[2]); gen <= 4 && !(m[1] == "x" && gen == 2) {
+		if gen, _ := strconv.Atoi(m[2]); gen <= 4 && (m[1] != "x" || gen != 2) {
 			return "xen", true
 		}
 		return "nitro", true
