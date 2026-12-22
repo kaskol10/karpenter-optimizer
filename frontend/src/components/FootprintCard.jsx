@@ -2,10 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
-import CarbonScene from './CarbonScene';
+import CarbonRoad from './CarbonRoad';
 import { useFootprint } from '../hooks/useFootprint';
-import { dayParts } from '../lib/carbonScene';
-import { FOOTPRINT_PERIODS, categoryLabel, dailySeries, formatCarbon, formatShare, formatWater, gpuModelSegments, providerLabel } from '../lib/footprint';
+import { FOOTPRINT_PERIODS, dailySeries, formatCarbon, formatShare, formatWater, footprintParts, gpuModelSegments, providerLabel } from '../lib/footprint';
 
 const BAR = '#0f766e'; // teal-700: one hue, the day is on the axis
 const BAR_GAP = '#99f6e4';
@@ -90,7 +89,8 @@ function GpuModels({ gpuModels, provider }) {
 
 // FootprintCard shows the carbon and water footprint the cloud provider
 // reports for the account (/api/v1/footprint): the period's totals, one bar
-// per UTC day and the split by product category, with the heaviest products.
+// per UTC day and the split by product and GPU model as a road trip, with the
+// heaviest products.
 // It renders nothing unless a provider is configured. Every figure is the
 // provider's own; none is estimated here.
 export default function FootprintCard() {
@@ -98,19 +98,7 @@ export default function FootprintCard() {
   const { status, data, error } = useFootprint(period);
   const series = useMemo(() => dailySeries(data?.byDay), [data]);
 
-  const views = useMemo(
-    () => [
-      { value: 'category', label: 'Products', noun: 'product', parts: (data?.byCategory || []).map((c) => ({ key: c.name || 'other', label: categoryLabel(c.name), kgCO2e: c.kgCO2e })) },
-      {
-        value: 'model',
-        label: 'GPU models',
-        noun: 'GPU model',
-        parts: gpuModelSegments(data?.gpuModels).map((m) => ({ key: m.key, label: m.label, kgCO2e: m.kgCO2e, muted: m.kind !== 'model' })),
-      },
-      { value: 'day', label: 'Day by day', noun: 'day (or week, over long periods)', parts: dayParts(data?.byDay), chronological: true },
-    ],
-    [data],
-  );
+  const parts = useMemo(() => footprintParts(data), [data]);
 
   if (status === 'unavailable' || (status === 'loading' && !data) || !data) {
     return status === 'error' ? (
@@ -175,7 +163,7 @@ export default function FootprintCard() {
           <p className="text-sm text-muted-foreground">{provider} has reported nothing for this period yet.</p>
         ) : (
           <>
-            <CarbonScene views={views} color={BAR} />
+            <CarbonRoad parts={parts} zoomLabel="GPU servers" />
 
             <div className="h-[160px] w-full" role="img" aria-label={`Carbon per day, ${data.from} to ${data.to}`}>
               <ResponsiveContainer width="100%" height="100%">

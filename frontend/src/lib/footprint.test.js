@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
+import { estimateParts, footprintParts, periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
 
 describe('footprint helpers', () => {
   test('periodParams answers in UTC days', () => {
@@ -72,4 +72,37 @@ describe('footprint helpers', () => {
     expect(s[1]).toEqual({ day: '2026-02-28', kgCO2e: 0, m3Water: 0, reported: false });
     expect(s[2].reported).toBe(true);
   });
+});
+
+describe('footprintParts', () => {
+  const data = {
+    byCategory: [{ name: 'block_storage', kgCO2e: 24 }, { name: 'instances', kgCO2e: 12 }, { name: '', kgCO2e: 0.5 }],
+    bySku: [{ name: 'gpu', category: 'instances', kgCO2e: 11 }, { name: 'small', category: 'instances', kgCO2e: 1 }],
+    gpuModels: { total: { kgCO2e: 11 }, byModel: [{ model: 'chat', kgCO2e: 6 }], idle: { kgCO2e: 2 }, unattributed: { kgCO2e: 3 }, skus: ['gpu'] },
+  };
+
+  test('takes the GPU out of its category and keeps the total', () => {
+    const parts = footprintParts(data);
+    expect(parts.map((p) => [p.label, p.kind, p.kgCO2e])).toEqual([
+      ['Block storage', 'storage', 24],
+      ['chat', 'compute', 6],
+      ['Idle GPU capacity', 'idle', 2],
+      ['Before placement was recorded', 'other', 3],
+      ['Other instances', 'compute', 1],
+      ['Other', 'other', 0.5],
+    ]);
+    expect(parts.filter((p) => p.zoom)).toHaveLength(3);
+  });
+
+  test('keeps the categories whole without a split', () => {
+    expect(footprintParts({ ...data, gpuModels: undefined }).map((p) => p.label)).toEqual(['Block storage', 'Instances', 'Other']);
+    expect(footprintParts(null)).toEqual([]);
+  });
+});
+
+test('estimateParts names the region only when there are several', () => {
+  const m5 = { instanceType: 'm5.large', region: 'eu-west-1', kgCO2e: 1 };
+  expect(estimateParts([m5])[0].label).toBe('m5.large');
+  expect(estimateParts([m5, { ...m5, region: 'eu-west-3' }]).map((p) => p.label)).toEqual(['m5.large, eu-west-1', 'm5.large, eu-west-3']);
+  expect(estimateParts(undefined)).toEqual([]);
 });

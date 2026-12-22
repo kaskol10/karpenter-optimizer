@@ -2,10 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
-import CarbonScene from './CarbonScene';
+import CarbonRoad from './CarbonRoad';
 import { useFootprintEstimate } from '../hooks/useFootprint';
-import { dayParts } from '../lib/carbonScene';
-import { FOOTPRINT_PERIODS, formatCarbon, formatShare, notEstimatedReason } from '../lib/footprint';
+import { FOOTPRINT_PERIODS, estimateParts, formatCarbon, formatShare, notEstimatedReason } from '../lib/footprint';
 
 // Amber, not the provider card's teal: the two must not read as one chart.
 const ELECTRICITY = '#d97706'; // amber-600
@@ -37,27 +36,7 @@ const Swatch = ({ color }) => <span className="mr-2 inline-block h-2.5 w-2.5 rou
 export default function FootprintEstimateCard() {
   const [period, setPeriod] = useState('month');
   const { status, data, error } = useFootprintEstimate(period);
-  const views = useMemo(
-    () => [
-      {
-        value: 'type',
-        label: 'Instance types',
-        noun: 'instance type',
-        parts: (data?.byInstanceType || []).map((i) => ({ key: `${i.instanceType}/${i.region}`, label: i.instanceType, kgCO2e: i.kgCO2e })),
-      },
-      {
-        value: 'cause',
-        label: 'Causes',
-        noun: 'cause',
-        parts: [
-          { key: 'electricity', label: 'Electricity', kgCO2e: data?.totals?.kgElectricity || 0 },
-          { key: 'manufacturing', label: 'Manufacturing', kgCO2e: data?.totals?.kgManufacturing || 0 },
-        ],
-      },
-      { value: 'day', label: 'Day by day', noun: 'day (or week, over long periods)', parts: dayParts(data?.byDay), chronological: true },
-    ],
-    [data],
-  );
+  const parts = useMemo(() => estimateParts(data?.byInstanceType), [data]);
 
   if (!data) {
     return status === 'error' ? (
@@ -124,7 +103,7 @@ export default function FootprintEstimateCard() {
               </div>
             </div>
 
-            <CarbonScene views={views} color={ELECTRICITY} approx />
+            <CarbonRoad parts={parts} approx />
 
             <div className="h-[160px] w-full" role="img" aria-label={`Estimated carbon per day, ${data.from} to ${data.to}`}>
               <ResponsiveContainer width="100%" height="100%">
