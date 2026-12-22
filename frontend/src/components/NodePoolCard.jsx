@@ -86,7 +86,7 @@ function NodePoolCard({ recommendation }) {
             )}
           </div>
           <Badge variant={recommendedCapacityType === 'on-demand' ? 'default' : 'secondary'}>
-            {recommendedCapacityType === 'on-demand' ? 'On-Demand' : 'Spot'}
+            {{ 'on-demand': 'On-Demand', mixed: 'Spot and on-demand' }[recommendedCapacityType] || 'Spot'}
           </Badge>
         </div>
       </CardHeader>

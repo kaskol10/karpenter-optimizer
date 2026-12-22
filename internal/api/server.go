@@ -268,6 +268,9 @@ func NewServer(cfg *config.Config) *Server {
 		gatewayProm:             newGatewayProm(cfg.PrometheusURL, cfg.PrometheusTenant),
 		placementWindow:         placementWindowFromEnv(),
 	}
+	if server.usage != nil {
+		rec.SetUsageSource(server.usage)
+	}
 	if k8sClient != nil && server.placementWindow > 0 {
 		server.placementHistory = placementhistory.New(server.placementWindow, placementKeyEvery)
 		server.placementDurable = initPlacementDurable(cfg, server.placementHistory, server.placementWindow)

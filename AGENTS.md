@@ -21,6 +21,7 @@ This document provides context and guidelines for AI coding assistants working o
   - `internal/api/server.go` - REST API endpoints
   - `internal/recommender/recommender.go` - Legacy recommendation logic (cluster-summary based)
   - `internal/recommender/node_pool_recommender.go` - **PRIMARY** recommendation engine (NodePool-based)
+  - `internal/recommender/sizing.go` - How a pool is sized: `demandOf` (max of requests and usage, less DaemonSets; GPU pools and unread pods are skipped), `allocatable` (EKS and kubelet reservations), `cheapestSetup` (N nodes of **one** type, ranked by cost with an interruption penalty, plus one-for-one alternatives). Costs shown never include the penalty. A guessed Spot price never competes with market prices
   - `internal/kubernetes/client.go` - Kubernetes API client (nodes, pods, NodePools); `pods.go` adds `ListPods` (compact `PodSummary` for the Log Explorer picker) and generic `GetPodLogs` (no Karpenter gate — the gated `GetKarpenterLogs` stays for `/karpenter/logs`), plus `NewClientWithClientset` for DI and `IsNotFound` for 404 mapping
  - `internal/awspricing/client.go` - AWS Pricing API client for region-aware instance pricing, currency selection, regional endpoints, and transient endpoint failover
  - `internal/awspricing/catalog.go` - The region's instance types with size, architecture and Linux on-demand price, from AWS's public price index. The index is hundreds of MB: `parseCatalog` streams it and stops before the reserved prices; never decode it whole. One shared background load, cached 24h; callers wait at most `catalogMaxWait` from its start, then get `ErrCatalogLoading` and use the built-in list
@@ -29,7 +30,7 @@ This document provides context and guidelines for AI coding assistants working o
  - `internal/llmhealth/probe.go` - Probes vLLM/sglang pods (`PodHealth`); rate diffs (tok/s, req/s) come from successive counter samples. `Metrics` (probe.go + `metrics.go`) is the exported Prometheus text-exposition parser (gauge/counter/histogram query helpers, per-label-variant histograms) shared by the serving and LiteLLM probers
  - `internal/litellm/probe.go` - Probes LiteLLM AI-gateway proxy pods' `/metrics` (discovered via `kubernetes.Client.FindLiteLLMPods`); aggregates replicas into `GatewayHealth` (in-flight, admission queue/rejections, error rate, E2E/TTFT/queue/overhead p95, spend, per-model breakdown, and breakdowns by three split dimensions — app `metadata_trace_name`, API key `api_key_alias`, team `team_alias` — each exposed top-level and nested per model). Bearer auth via `LITELLM_METRICS_API_KEY`; 401/403 → `AuthError` hint
  - `internal/hostedprices/catalog.go` - Daily copy of OpenRouter's public model price list (`GET https://openrouter.ai/api/v1/models`, no key) for the Serving tab's hosted comparison. `Catalog.Run(ctx)` refreshes every 24h (1h retry after a failure, logged once); `Lookup(model)` matches by Hugging Face id / id / canonical slug ignoring case, plus a `-instruct` fallback; free and variable-price entries are skipped. Started lazily by the first `/serving` request that finds pods (`Server.startHostedPrices`), so clusters without LLMs never call out. Optional: no egress = no comparison
- - `internal/usage/usage.go` - Actual pod and GPU usage for the Topology tab, **display only** (recommendations keep the no-Prometheus rule). `Prometheus` provider (`PROMETHEUS_URL`): p95 over 24h per pod via `quantile_over_time` over cAdvisor CPU/memory, plus DCGM `DCGM_FI_DEV_FB_USED` per GPU UUID (optional). `MetricsServer` provider: live pod usage from `metrics.k8s.io` through `kubernetes.Client.RawGet` (no metrics client dependency; `ParseQuantity` handles the quantity forms). `Collector` tries providers in order, caches the first answer (or a miss) for 60s, logs each provider's first failure once. Built by `newUsageCollector` in `internal/api/topology_usage.go`
+ - `internal/usage/usage.go` - Actual pod and GPU usage for the Topology tab, for display and, as an optional input, for sizing (`recommender.SetUsageSource`: a pool is sized from usage only when it is above the requests; recommendations must keep working without any usage source). `Prometheus` provider (`PROMETHEUS_URL`): p95 over 24h per pod via `quantile_over_time` over cAdvisor CPU/memory, plus DCGM `DCGM_FI_DEV_FB_USED` per GPU UUID (optional). `MetricsServer` provider: live pod usage from `metrics.k8s.io` through `kubernetes.Client.RawGet` (no metrics client dependency; `ParseQuantity` handles the quantity forms). `Collector` tries providers in order, caches the first answer (or a miss) for 60s, logs each provider's first failure once. Built by `newUsageCollector` in `internal/api/topology_usage.go`
  - `internal/placementhistory/store.go` - In-memory, delta-encoded record of where every pod ran (Topology time travel). `Snapshot` = nodes (identity, capacity, requested totals, GPU fields, last Karpenter `DisruptionReason`) + pods (placement, requests, HAMi devices) + `Gone` (reason per node that left at this sample: Karpenter marks a disrupted node for deletion as it logs the reason, and deleting nodes are not listed, so the reason is normally only known once the node is gone; `Add` keeps only nodes that just left, it is stored in keyframes and deltas and never carried forward, and `node-removed` prefers it over the node's last `DisruptionReason`). Lifecycles (`lifecycle.go`): `Snapshot.Lifecycles` (input only, from `kubernetes.Client.NodeEventSummary`, which merges Node events per kind — disrupted, spot-interrupted, unhealthy, drain-failed, awaiting-volumes, instance-stopping/terminating, not-ready, removed) are kept only for nodes that left the samples (`trackDepartures`; a name listed again is a new node and forgets them), merged across samples (`mergeSteps`: earliest first time, latest last time/message, highest count) so they outlive the ~1h events, saved with the record (keyframes: all lifecycles + departures; deltas: the changed ones) and attached to `node-removed` events as `lifecycle[]` + `goneAt` (the `removed` step: when the Node object was deleted, vs `at` = when it left the samples, i.e. was marked for deletion). `Store.Add` keeps a full keyframe every `keyEvery` samples and a delta in between, pruning whole segments past the retention so the oldest entry is always a keyframe; `At(t)` rebuilds the latest sample at or before t; `Events(since)` diffs consecutive samples into `node-added`, `node-removed` (with the reason and its pod count) and `pod-moved` (same pod name, new node). Stdlib only. Fed by `Server.startPlacementSampler` → `samplePlacement` (`internal/api/placement_history.go`: `buildTopologyNodes` with 1000 pods per node + `kubernetes.Client.NodeDisruptionReasons`, which reads Karpenter Node events once per tick and parses "Disrupting Node: Underutilized" (with or without a "/Delete" suffix); per node the most telling reason wins (`reasonRank`: disruption decision > SpotInterrupted/InstanceUnhealthy > InstanceTerminating/InstanceStopping, which follow every termination), the latest among equals)
  - `internal/placementdurable/` - Durable copy of the placement history. `Store` interface (`Add(Record)`, `Load(now, retention)`, `Close`) and `PostgresStore` (table `placement_history`: `t` primary key, `keyframe`, `body` JSONB; partial index on keyframes). `Load` and the purge on every `Add` keep everything from the latest keyframe at or before `now - retention`, so the window can always be rebuilt. `placementhistory.Store.Add` returns the `Record` it stored (JSON keyframe or delta, `persist.go`), `Store.Load(records, now)` restores them on an empty store (skips leading deltas, unreadable rows, and everything when the newest is past the retention), and `ForceKeyframe()` makes the next sample a keyframe after a failed write. Wired in `internal/api/placement_history.go`: `initPlacementDurable` (DSN `PLACEMENT_HISTORY_DSN` → serving → gateway via `config.resolvePlacementHistoryDSN`; unreachable = memory only) restores on startup, `samplePlacement` writes each record
  - `internal/gatewaydash/` - The Gateway team dashboard from LiteLLM metrics in Prometheus (stdlib only). `Prom` (instant + range HTTP client, NaN/Inf dropped), `Filter` (`team_alias` / `requested_model` / `api_key_alias` + range 24h|7d|30d|month, `Validate`, `Resolve` → `Window`, `matchers` escapes values as PromQL string literals, `CacheKey`) and `Build(ctx, Querier, Filter, now)` → `Dashboard`: summary (spend, requests, failed, error rate over the window, active keys, 429s), team budget (`litellm_remaining_team_budget_metric` / `litellm_team_max_budget_metric` / `litellm_team_budget_remaining_hours_metric`), spend by model and input/cached/output tokens per UTC day (closed days from a 1d-step range query evaluated at each following midnight, today from an instant `increase` since midnight), developers by `api_key_alias` (incl. `litellm_remaining_api_key_budget_metric`, TTFT p95), models by `requested_model` (TTFT p50/p95, successful/failed fallbacks), deployments (`litellm_deployment_state` by `litellm_model_name`/`api_base`/`api_provider`, worst first, not team-filterable), routes (`Route`: team, key, alias, model group, deployment, api_base, provider, successes, failures from `litellm_deployment_success_responses` / `_failure_responses` grouped by the whole path, joined without `model_group` since failure series may lack it; model group ≠ alias = served by a fallback) and per-team 429s and budget (`TeamStat`), requests priced at $0, output speed per `model_group` (1 / (sum/count) of `litellm_deployment_latency_per_output_token`, not team-filterable) and filter options. Queries run with parallelism 6; per-panel failures land in `Errors` without failing the build. Served by `internal/api/gateway_dashboard.go` (`GET /serving/gateway/dashboard`, 30 s per-filter cache, uncached when any panel failed, 503 `prometheus_not_configured` without `PROMETHEUS_URL`). Shown by `components/serving/TeamDashboard.jsx` (the **Team usage** card under the live card on `GatewayPage.jsx`): filters `?team=&model=&key=&range=` via `useUrlParam`, data from `hooks/useGatewayDashboard.js` (polled every 60 s on the shared clock, stale answers dropped, `status: unavailable` on the 503 or a 404 from an older backend, last answer kept on error), shaping in `lib/teamDashboard.js` (`spendChart` folds models past six into "Other models", `tokenChart` drops kinds with no data, `budgetLine`, `failedPanels`, `selectOptions` keeps a URL value the window no longer lists, formatters). Every LiteLLM counter goes through `counter(name, matchers)` (`{__name__=~"x(_total)?",…}`): LiteLLM exports counters with the `_total` suffix, so a bare name finds nothing. `lib/gatewayOperator.js` joins the gateway to the model servers: `normalizeModel` drops a LiteLLM provider prefix, `sameModel` also matches on the name after the last `/`, `deploymentRows` pairs each deployment with its `groupByModel` group (the card's **Deployments behind the gateway** panel fetches `/serving` only when there are deployments), `fallbackShare`, and `gatewayLineFor` (the **Via LiteLLM** line on Serving `ModelRow`s, from `/serving/gateway` fetched by `ServingHealth`; **Open gateway** = `navigate('gateway', null, {view: 'models'})`, since the live gateway names models by backend, not by the alias the team filter uses). **Routing map** (`components/serving/RoutingMap.jsx` in the Team usage card; the card's `useServingGroups` fetches `/serving` once for it and the Deployments panel): `lib/routingMap.js` `buildRoutingMap` turns `routes` + `deployments` + `teams` + serving groups into four columns (callers by team or API key, aliases, deployments keyed by `litellm_model_name|api_base`, runs-on = matched serving group, else the `api_base` host as outside this cluster or an external API by provider/public host) with links summed per pair (fallback alias→deployment links kept apart), facts and flags; columns past `MAX_PER_COLUMN` fold into an `o:<col>` "N more" node that names its `members` (`foldedName`: alias, deployment · host, host, model (this cluster), key · team) and expands the column when clicked (`expanded` option; the component keeps the expanded columns and offers "Show fewer"); idle deployments only without filters. `highlight` gives the node ids and link keys on every path through a node, `breakdown` its traffic by another column, `layout` the SVG boxes and bezier paths (links spread along each node side, width by requests). Highlighted links get a `.marching-ants` overlay (`index.css`: animated `stroke-dashoffset`, off under `prefers-reduced-motion`), as does the hovered link in `GatewayFlow`. Aliases are split into company and model (`aliasOwners`: the first segment of any company/org/model alias, or one every alias shares; `splitAlias`), the company shown under the model; long names are middle-truncated
@@ -197,16 +198,15 @@ type NodeInfo struct {
 2. For each NodePool:
    a. Calculate current capacity (CPU/Memory allocatable from nodes)
    b. Calculate current cost (based on actual instance types and capacity types)
-   c. Find optimal instance types (findOptimalInstanceTypesWithCapacityType)
-   d. Try both spot and on-demand to find best cost
-   e. Only recommend if cost savings > 0
+   c. Work out what the pods need (demandOf) and the cheapest setup that holds it (cheapestSetup)
+   d. Keep the pool's share of Spot and on-demand (all Spot only through GenerateSpotRecommendationsFromNodePools)
+   e. Only recommend if it saves at least 5% and every current node has a price
 3. Enhance with Ollama explanations (if Ollama available)
 ```
 
 ### 2. Capacity Type Handling
 - **Always analyze actual node capacity types** (spot vs on-demand)
-- **Try both spot and on-demand** when finding optimal instance types
-- **Prefer spot** if nodes are already spot, or if converting on-demand to spot saves money
+- **Keep the pool's mix** when sizing; what the other capacity type would cost is `capacityWhatIf`
 - **Default to on-demand** if capacity type is unknown
 
 ### 3. Cost Calculation
@@ -221,9 +221,8 @@ type NodeInfo struct {
 ### 4. Instance Type Selection
 - **Query AWS Pricing API** for available instance types (future-proof)
 - **Filter available types by configured region and architecture** (arm64 vs amd64); China offline candidates must be China-available and may include AMD types
-- **Filter by CPU/Memory ratio** (memory-optimized, CPU-optimized, general-purpose)
-- **Try combinations** of 1-3 instance types
-- **Sort by cost efficiency** (cost per unit of capacity)
+- **Filter by family and size** (`filterInstanceTypesBySize`), then price every candidate for the pool's real CPU and memory need
+- **One type per setup**, with one-for-one alternatives; never a node count spread over several types
 
 ### 5. Node Usage Calculation
 - **Use resource requests only** (not limits)
@@ -247,7 +246,7 @@ type NodeInfo struct {
 ### Backend Core Files
 - `internal/recommender/node_pool_recommender.go` - **PRIMARY recommendation engine**
   - `GenerateRecommendationsFromNodePools()` - Main recommendation function
-  - `findOptimalInstanceTypesWithCapacityType()` - Finds best instance types and capacity type
+  - `cheapestSetup()` (`sizing.go`) - The cheapest number of nodes of one type that holds the pool's pods
   - `getCandidateInstanceTypes()` - Gets candidate instance types (AWS API or fallback)
   - `EnhanceRecommendationsWithOllama()` - Adds AI explanations
 
@@ -292,7 +291,7 @@ type NodeInfo struct {
 ## Important Notes
 
 ### Dependencies
-- **NO Prometheus dependency** for recommendations (removed)
+- **NO Prometheus dependency** for recommendations: real usage is an optional extra input, never required
 - **AWS Pricing API** - Primary source for instance pricing
 - **Ollama** - Optional, used for AI explanations only
 - **Kubernetes API** - Required for node and NodePool data
@@ -379,7 +378,7 @@ type NodeInfo struct {
 - `PLACEMENT_HISTORY_HOURS` - Topology time-travel retention (default 24, max 72, 0 disables the placement sampler and the history endpoints answer 503); also the retention of the durable copy
 - `PLACEMENT_HISTORY_DSN` - Postgres for durable placement history (`internal/placementdurable`). Optional; falls back to the serving-history DSN, then the gateway's. Chart values `placementHistory.hours` / `placementHistory.intervalSeconds` set the two below
 - `PLACEMENT_HISTORY_INTERVAL_SECS` - Placement sample interval (default 120, min 30); each sample is one node list, one pod list and one Node-event list
-- `PROMETHEUS_URL` - Optional in-cluster Prometheus to read actual usage from (Topology, display only): p95 over 24h per pod and DCGM GPU memory. Without it metrics-server is used when installed. Chart value `usage.prometheusUrl`. Grafana Mimir: the query-frontend URL plus `/prometheus`
+- `PROMETHEUS_URL` - Optional in-cluster Prometheus to read actual usage from (Topology, and as a floor when sizing NodePools): p95 over 24h per pod and DCGM GPU memory. Without it metrics-server is used when installed. Chart value `usage.prometheusUrl`. Grafana Mimir: the query-frontend URL plus `/prometheus`
 - `LITELLM_CONFIGMAP_NAMESPACE` / `LITELLM_CONFIGMAP_NAME` / `LITELLM_CONFIGMAP_KEY` - The ConfigMap (and key, default `config.yaml`) holding the LiteLLM proxy config, read for the Gateway fallback map. Optional: unset = `/serving/gateway/routing` answers 503 and the card says how to turn it on. Chart values `litellmConfig.namespace` / `.configMapName` / `.key`, which also create a Role + RoleBinding in that namespace (`get` on that ConfigMap by `resourceNames`)
 - `PROMETHEUS_TENANT` - Optional `X-Scope-OrgID` sent with every query to `PROMETHEUS_URL` (Grafana Mimir, Cortex), by both `gatewaydash.Prom` and `usage.Prometheus` (`Tenant` field). Chart value `usage.prometheusTenant`
 - `METRICS_ENABLED` - Enable the Prometheus `/metrics` exporter (`true`/`1`; default off → `/metrics` 404s). Chart value `metrics.enabled`
@@ -441,7 +440,7 @@ Before marking any task complete, verify:
 ## Important Warnings
 
 ⚠️ **DO NOT**:
-- Use Prometheus for recommendations (removed)
+- Require Prometheus for recommendations (it is optional)
 - Use hardcoded instance types/prices as the *primary* source (the AWS Pricing API is primary; hardcoded maps/lists are a documented offline fallback)
 - Assume capacity type (always check actual nodes)
 - Skip cost validation (prevent cost increases)
@@ -453,7 +452,7 @@ Before marking any task complete, verify:
 
 ✅ **DO**:
 - Use actual node data for recommendations
-- Try both spot and on-demand for cost optimization
+- Keep the pool's capacity type mix when sizing
 - Query AWS API for instance types
 - Provide clear explanations with Ollama
 - Support both old and new data formats

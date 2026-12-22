@@ -837,6 +837,31 @@ type NodeInfo struct {
 	// NotReady is set when the node's Ready condition is not True: the kubelet
 	// reports a problem or has stopped reporting.
 	NotReady *NodeNotReady `json:"notReady,omitempty"`
+	// Pods is what sizing needs to know about the node's pods.
+	Pods NodePodRequests `json:"-"`
+	// PodsUnknown is true when the pods could not be listed: the node then
+	// looks empty without being so.
+	PodsUnknown bool `json:"-"`
+}
+
+// NodePodRequests splits a node's requests: DaemonSet pods, which every node
+// carries, and the largest of the others. CPU in cores, memory in GiB.
+type NodePodRequests struct {
+	DaemonSetCPU, DaemonSetMemory float64
+	LargestCPU, LargestMemory     float64
+}
+
+// add counts one pod that requests cpu cores and memory GiB.
+func (r *NodePodRequests) add(pod *corev1.Pod, cpu, memory float64) {
+	for _, owner := range pod.OwnerReferences {
+		if owner.Kind == "DaemonSet" {
+			r.DaemonSetCPU += cpu
+			r.DaemonSetMemory += memory
+			return
+		}
+	}
+	r.LargestCPU = max(r.LargestCPU, cpu)
+	r.LargestMemory = max(r.LargestMemory, memory)
 }
 
 // NodeNotReady says since when a node has not been Ready, and why.
@@ -1196,6 +1221,7 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 				fmt.Printf("Warning: Error fetching pods for node %s after retries: %v\n", node.Name, err)
 			}
 			pods = &corev1.PodList{Items: []corev1.Pod{}}
+			nodeInfo.PodsUnknown = true
 		} else if len(pods.Items) > 20 {
 			c.debugLog("Debug: Node %s has %d pods\n", node.Name, len(pods.Items))
 		}
@@ -1236,6 +1262,7 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 				// Store pod name in namespace/name format
 				podNames = append(podNames, fmt.Sprintf("%s/%s", pod.Namespace, pod.Name))
 
+				cpuBefore, memBefore := cpuUsed, memUsed
 				var podGPUCount, podGPUMemMiB float64
 				podHamiSignal := len(pod.Annotations[hamiVGPUDevicesAnnotation]) > 0
 
@@ -1267,6 +1294,8 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 						podHamiSignal = true
 					}
 				}
+
+				nodeInfo.Pods.add(pod, cpuUsed-cpuBefore, memUsed-memBefore)
 
 				if podGPUCount > 0 {
 					gpuPods++

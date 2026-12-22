@@ -2,8 +2,8 @@
 // what they request (the Topology tab's hatched "requested but unused"
 // capacity and its Usage lens).
 //
-// Two optional, read-only sources, used for display only (recommendations
-// keep their no-Prometheus rule):
+// Two optional, read-only sources. Sizing also looks at them, to not size a
+// pool below what its pods use, but must work without them:
 //   - Prometheus (PROMETHEUS_URL): p95 over the last 24h per pod from cAdvisor
 //     (container_cpu_usage_seconds_total, container_memory_working_set_bytes),
 //     plus current GPU framebuffer use per card from the DCGM exporter

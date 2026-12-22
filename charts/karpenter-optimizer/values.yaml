@@ -345,8 +345,8 @@ footprint:
 spotMarket:
   url: ""
 
-# Actual usage for the Topology tab (display only; recommendations never use
-# it). metrics-server is read automatically when installed (live CPU and
+# Actual usage, for the Topology tab and so that no NodePool is sized below
+# what its pods really use (optional). metrics-server is read automatically when installed (live CPU and
 # memory per pod). Set prometheusUrl to an in-cluster Prometheus to show the
 # p95 over 24h instead, plus GPU memory per card from the DCGM exporter.
 usage:
