@@ -1,3 +1,6 @@
+{{- if and .Values.footprint.estimate.enabled (not .Values.usage.prometheusUrl) }}
+{{- fail "footprint.estimate.enabled needs usage.prometheusUrl: the estimate reads node hours and CPU load from Prometheus" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -160,6 +163,19 @@ spec:
             - name: FOOTPRINT_SCALEWAY_PROJECT_IDS
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- end }}
+            {{- if .Values.footprint.estimate.enabled }}
+            # Estimated carbon of the AWS nodes (opt-in).
+            - name: FOOTPRINT_ESTIMATE_BOAVIZTA_URL
+              value: {{ .Values.footprint.estimate.boavizta.url | default "http://localhost:5000" | quote }}
+            - name: FOOTPRINT_ESTIMATE_LIFETIME_YEARS
+              value: {{ .Values.footprint.estimate.lifetimeYears | default 6 | quote }}
+            {{- with .Values.footprint.estimate.gridUrl }}
+            - name: FOOTPRINT_ESTIMATE_GRID_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if or .Values.footprint.estimate.enabled (and .Values.footprint.scaleway.secretName .Values.footprint.scaleway.organizationId) }}
             - name: FOOTPRINT_RETENTION_DAYS
               value: {{ .Values.footprint.retentionDays | default 400 | quote }}
             - name: FOOTPRINT_BACKFILL_DAYS
@@ -233,6 +249,16 @@ spec:
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+        {{- if and .Values.footprint.estimate.enabled (not .Values.footprint.estimate.boavizta.url) }}
+        # BoaviztAPI: hardware footprint and power model for the estimate.
+        - name: boavizta
+          image: "{{ .Values.footprint.estimate.boavizta.image.repository }}:{{ .Values.footprint.estimate.boavizta.image.tag }}"
+          imagePullPolicy: {{ .Values.footprint.estimate.boavizta.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.footprint.estimate.boavizta.resources | nindent 12 }}
+        {{- end }}
         {{- if .Values.frontend.enabled }}
         - name: frontend
           image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag | default .Chart.AppVersion }}"

@@ -1,5 +1,6 @@
-// Helpers for the provider-reported footprint card (/api/v1/footprint).
-// Nothing here estimates anything: it only formats what the provider gave.
+// Helpers for the two footprint cards: what the provider reports
+// (/api/v1/footprint) and the estimate for AWS nodes
+// (/api/v1/footprint/estimate). Nothing is computed here, only formatted.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -112,4 +113,20 @@ export function formatShare(fraction) {
   if (!Number.isFinite(fraction) || fraction <= 0) return '0%';
   const pct = fraction * 100;
   return pct < 1 ? '<1%' : `${pct.toFixed(0)}%`;
+}
+
+// notEstimatedReason says why node hours are outside the estimate.
+export function notEstimatedReason(reason) {
+  switch (reason) {
+    case 'unknown_instance_type':
+      return 'Prometheus does not say what instance type it was';
+    case 'no_hardware_profile':
+      return 'Boavizta has no profile for this type';
+    case 'no_daily_grid_data':
+      return 'no daily grid data for this region';
+    case 'grid_data_missing':
+      return 'grid data was not published for some days';
+    default:
+      return reason;
+  }
 }

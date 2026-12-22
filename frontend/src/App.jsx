@@ -8,6 +8,7 @@ import { Loader2, Settings, Info, X, Sun, Moon, Server, BrainCircuit, Sparkles, 
 import NodePoolCard from './components/NodePoolCard';
 import GlobalClusterSummary from './components/GlobalClusterSummary';
 import FootprintCard from './components/FootprintCard';
+import FootprintEstimateCard from './components/FootprintEstimateCard';
 import { LogDrawer } from './components/LogDrawer';
 import { SkeletonRows } from './components/ui/skeleton';
 import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
@@ -504,6 +505,7 @@ function App() {
                 onClusterCostUpdate={setClusterCost}
               />
               <FootprintCard />
+              <FootprintEstimateCard />
               {recommendations.length > 0 && clusterCost && (
                 <Card>
                   <CardHeader>

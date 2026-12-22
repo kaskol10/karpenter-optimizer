@@ -51,6 +51,12 @@ type Config struct {
 	FootprintScalewayProjectIDs     []string
 	FootprintRetentionDays          int // default 400
 	FootprintBackfillDays           int // default 90
+	// Estimated footprint of the AWS nodes, this project's own and separate
+	// from the reported one. On when a BoaviztAPI server
+	// (FOOTPRINT_ESTIMATE_BOAVIZTA_URL) and PROMETHEUS_URL are set.
+	FootprintEstimateBoaviztaURL   string
+	FootprintEstimateGridURL       string  // default: the public Energy-Charts API
+	FootprintEstimateLifetimeYears float64 // default 6
 	// PrometheusURL, when set, is read (display only) for p95 pod usage over
 	// 24h and DCGM GPU memory; metrics-server is tried otherwise. Never used
 	// for recommendations.
@@ -155,6 +161,9 @@ func Load() *Config {
 		FootprintScalewayProjectIDs:     splitList(getEnv("FOOTPRINT_SCALEWAY_PROJECT_IDS", "")),
 		FootprintRetentionDays:          getEnvInt("FOOTPRINT_RETENTION_DAYS", 400),
 		FootprintBackfillDays:           getEnvInt("FOOTPRINT_BACKFILL_DAYS", 90),
+		FootprintEstimateBoaviztaURL:    getEnv("FOOTPRINT_ESTIMATE_BOAVIZTA_URL", ""),
+		FootprintEstimateGridURL:        getEnv("FOOTPRINT_ESTIMATE_GRID_URL", ""),
+		FootprintEstimateLifetimeYears:  getEnvFloat("FOOTPRINT_ESTIMATE_LIFETIME_YEARS", 6),
 
 		LiteLLMConfigMapNamespace: getEnv("LITELLM_CONFIGMAP_NAMESPACE", ""),
 		LiteLLMConfigMapName:      getEnv("LITELLM_CONFIGMAP_NAME", ""),
@@ -180,6 +189,15 @@ func getEnv(key, defaultValue string) string {
 func getEnvInt(key string, defaultValue int) int {
 	if value := os.Getenv(key); value != "" {
 		if parsed, err := strconv.Atoi(value); err == nil {
+			return parsed
+		}
+	}
+	return defaultValue
+}
+
+func getEnvFloat(key string, defaultValue float64) float64 {
+	if value := os.Getenv(key); value != "" {
+		if parsed, err := strconv.ParseFloat(value, 64); err == nil {
 			return parsed
 		}
 	}
