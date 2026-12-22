@@ -10,12 +10,24 @@ export const gasVolume = (kg) => Math.max(kg, 0) * CO2_M3_PER_KG;
 // bubbleRadius is the radius in metres of a sphere holding that gas.
 export const bubbleRadius = (kg) => Math.cbrt((3 * gasVolume(kg)) / (4 * Math.PI));
 
+// CAR_KG_PER_KM is the fuel of an average diesel car, one person on board,
+// without building the car: ADEME, Impact CO2 (impactco2.fr), read 2026-12.
+export const CAR_KG_PER_KM = 0.214;
+
+// formatDrive writes a carbon amount as the distance that car drives for it.
+export function formatDrive(kg) {
+  const km = Math.max(kg, 0) / CAR_KG_PER_KM;
+  if (km >= 10) return `${Math.round(km).toLocaleString('en-US')} km`;
+  if (km >= 1) return `${km.toFixed(1)} km`;
+  return `${Math.round(km * 1000)} m`;
+}
+
 // REFERENCES are what the pile is compared with, tallest first. `width` is
 // the room each takes, in metres.
 export const REFERENCES = [
-  { kind: 'building', label: '10-storey building', height: 30, width: 16 },
-  { kind: 'person', label: 'person, 1.70 m', height: 1.7, width: 0.6 },
-  { kind: 'ball', label: 'football, 22 cm', height: 0.22, width: 0.22 },
+  { kind: 'building', name: 'building', size: '30 m', height: 30, width: 16 },
+  { kind: 'person', name: 'person', size: '1.70 m', height: 1.7, width: 0.6 },
+  { kind: 'ball', name: 'football', size: '22 cm', height: 0.22, width: 0.22 },
 ];
 
 // pickReference returns the tallest one the pile is not lost beside.

@@ -1,14 +1,16 @@
 import React, { useId, useMemo, useState } from 'react';
 import { formatCarbon, formatShare } from '../lib/footprint';
-import { formatVolume, gasVolume, layoutScene } from '../lib/carbonScene';
+import { CAR_KG_PER_KM, formatDrive, formatVolume, gasVolume, layoutScene } from '../lib/carbonScene';
 import './CarbonScene.css';
 
 const WIDTH = 640;
 const HEIGHT = 300;
 const LABEL = 11;
 
-// Reference draws the thing the pile is compared with, standing on the
-// ground at the bubbles' scale.
+const fits = (text, r) => text.length * LABEL * 0.6 < r * 1.7;
+
+// Reference draws the thing that gives the pile its scale, standing on the
+// ground. It is a ruler, so it is drawn faint: it has no carbon of its own.
 function Reference({ kind, x, width, height }) {
   const y = HEIGHT - height;
   if (kind === 'person') {
@@ -39,8 +41,8 @@ function Reference({ kind, x, width, height }) {
 // a building) at the same scale. The list beside it names every bubble and
 // carries the exact figures; the two highlight each other.
 //
-// views: [{ value, label, parts: [{ key, label, kgCO2e, muted }],
-// chronological }]. Views without parts are not offered. `approx` marks
+// views: [{ value, label, noun, parts: [{ key, label, kgCO2e, muted }],
+// chronological }]. `noun` says what one bubble is. Views without parts are not offered. `approx` marks
 // every figure as an estimate.
 export default function CarbonScene({ views, color, approx = false }) {
   const offered = views.filter((v) => v.parts.some((p) => p.kgCO2e > 0));
@@ -57,7 +59,6 @@ export default function CarbonScene({ views, color, approx = false }) {
   const total = scene.bubbles.reduce((sum, b) => sum + b.kgCO2e, 0);
   const about = approx ? '≈ ' : '';
   const step = Math.min(70, 1600 / scene.bubbles.length); // ms between two bubbles
-  const describe = (b) => `${b.label}: ${about}${formatCarbon(b.kgCO2e)} CO₂e, ${formatVolume(gasVolume(b.kgCO2e))} of gas`;
   const choose = (value) => {
     setSelected(value);
     setActive(null);
@@ -68,9 +69,14 @@ export default function CarbonScene({ views, color, approx = false }) {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">
-          {shown ? describe(shown) : `${about}${formatVolume(gasVolume(total))} of CO₂, at its real size`}
-        </p>
+        <div>
+          <p className="text-sm font-medium">
+            {shown ? shown.label : 'All bubbles'}: {about}{formatCarbon((shown || { kgCO2e: total }).kgCO2e)} CO₂e
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Like driving a diesel car {formatDrive((shown || { kgCO2e: total }).kgCO2e)}. As a gas it fills {formatVolume(gasVolume((shown || { kgCO2e: total }).kgCO2e))}.
+          </p>
+        </div>
         <div className="flex items-center gap-1" role="group" aria-label="What each bubble is">
           {offered.map((v) => (
             <button
@@ -97,7 +103,7 @@ export default function CarbonScene({ views, color, approx = false }) {
             viewBox={`0 0 ${WIDTH} ${HEIGHT + 22}`}
             className="w-full"
             role="img"
-            aria-label={`${about}${formatCarbon(total)} of CO₂ equivalent drawn as ${scene.bubbles.length} bubbles of gas at real size, next to a ${scene.reference.label}`}
+            aria-label={`${about}${formatCarbon(total)} of CO₂ equivalent drawn as ${scene.bubbles.length} bubbles of gas at real size, with a ${scene.reference.name} of ${scene.reference.size} for scale`}
             onMouseLeave={() => setActive(null)}
           >
             <defs>
@@ -109,9 +115,11 @@ export default function CarbonScene({ views, color, approx = false }) {
             </defs>
             <line x1="0" x2={WIDTH} y1={HEIGHT + 0.5} y2={HEIGHT + 0.5} className="stroke-border" />
             <g className="fill-muted-foreground">
-              <Reference {...scene.reference} />
-              <text x={Math.max(scene.reference.x + scene.reference.width / 2, 44)} y={HEIGHT + 16} fontSize={LABEL} textAnchor="middle">
-                {scene.reference.label}
+              <g opacity="0.4">
+                <Reference {...scene.reference} />
+              </g>
+              <text x={Math.max(scene.reference.x + scene.reference.width / 2, 48)} y={HEIGHT + 16} fontSize={LABEL} textAnchor="middle">
+                for scale: {scene.reference.size}
               </text>
             </g>
             <g key={`${view.value}/${round}`}>
@@ -123,7 +131,7 @@ export default function CarbonScene({ views, color, approx = false }) {
                   onMouseEnter={() => setActive(b.key)}
                 >
                   <g style={{ opacity: active && active !== b.key ? 0.3 : 1, transition: 'opacity 150ms' }}>
-                    <circle cx={b.cx} cy={b.cy} r={Math.max(b.r - 1, 0.5)} fill={b.muted ? '#94a3b8' : `url(#${gradient})`} fillOpacity={b.muted ? 0.45 : 1} />
+                    <circle cx={b.cx} cy={b.cy} r={Math.max(b.r - 1, 0.5)} fill={b.muted ? '#94a3b8' : `url(#${gradient})`} fillOpacity={b.muted ? 0.45 : 1} className={active === b.key ? 'stroke-foreground' : undefined} strokeWidth="2" />
                     <ellipse
                       cx={b.cx - b.r * 0.35}
                       cy={b.cy - b.r * 0.45}
@@ -133,9 +141,12 @@ export default function CarbonScene({ views, color, approx = false }) {
                       fill="#fff"
                       fillOpacity="0.45"
                     />
-                    {b.label.length * LABEL * 0.6 < b.r * 1.7 && (
-                      <text x={b.cx} y={b.cy + LABEL * 0.35} fontSize={LABEL} textAnchor="middle" className="pointer-events-none fill-foreground">
+                    {fits(b.label, b.r) && (
+                      <text x={b.cx} y={b.cy + LABEL * (b.r > LABEL * 2 ? -0.2 : 0.35)} fontSize={LABEL} textAnchor="middle" className="pointer-events-none fill-foreground">
                         {b.label}
+                        {b.r > LABEL * 2 && (
+                          <tspan x={b.cx} dy={LABEL * 1.3} fontWeight="600">{formatCarbon(b.kgCO2e)}</tspan>
+                        )}
                       </text>
                     )}
                   </g>
@@ -144,8 +155,12 @@ export default function CarbonScene({ views, color, approx = false }) {
             </g>
           </svg>
           <figcaption className="text-xs text-muted-foreground">
-            Each bubble holds that much CO₂ as a gas at 25 °C (1 kg fills 0.56 m³), at the same scale as the {scene.reference.label.split(',')[0]}. Other greenhouse
-            gases are counted as the CO₂ that warms as much.
+            Each bubble is the carbon of one {view.noun}: the bigger, the more carbon. The {scene.reference.name} only shows how big the bubbles would be in real life,
+            not what a {scene.reference.name} emits.
+            <span className="mt-1 block opacity-75">
+              Size: CO₂ equivalent as a gas at 25 °C, 1 kg fills 0.56 m³. Car: fuel only, {CAR_KG_PER_KM * 1000} g per km (
+              <a className="underline" href="https://impactco2.fr" target="_blank" rel="noreferrer">ADEME, Impact CO2</a>).
+            </span>
           </figcaption>
         </figure>
 

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { bubbleRadius, dayParts, formatVolume, gasVolume, layoutScene, packBubbles, pickReference } from './carbonScene';
+import { bubbleRadius, dayParts, formatDrive, formatVolume, gasVolume, layoutScene, packBubbles, pickReference } from './carbonScene';
 
 describe('gas volume', () => {
   test('a kilogram of CO2 is about 0.556 m³, a ball 1.02 m across', () => {
@@ -12,6 +12,10 @@ describe('gas volume', () => {
   test('is written in litres below one cubic metre', () => {
     expect([formatVolume(0.0042), formatVolume(0.15), formatVolume(2.34), formatVolume(1234.5)]).toEqual(['4.2 L', '150 L', '2.3 m³', '1,235 m³']);
   });
+});
+
+test('a carbon amount as a drive in a diesel car', () => {
+  expect([formatDrive(0.05), formatDrive(1), formatDrive(21.4), formatDrive(2140)]).toEqual(['234 m', '4.7 km', '100 km', '10,000 km']);
 });
 
 describe('packBubbles', () => {

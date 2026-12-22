@@ -100,13 +100,14 @@ export default function FootprintCard() {
 
   const views = useMemo(
     () => [
-      { value: 'category', label: 'Products', parts: (data?.byCategory || []).map((c) => ({ key: c.name || 'other', label: categoryLabel(c.name), kgCO2e: c.kgCO2e })) },
+      { value: 'category', label: 'Products', noun: 'product', parts: (data?.byCategory || []).map((c) => ({ key: c.name || 'other', label: categoryLabel(c.name), kgCO2e: c.kgCO2e })) },
       {
         value: 'model',
         label: 'GPU models',
+        noun: 'GPU model',
         parts: gpuModelSegments(data?.gpuModels).map((m) => ({ key: m.key, label: m.label, kgCO2e: m.kgCO2e, muted: m.kind !== 'model' })),
       },
-      { value: 'day', label: 'Day by day', parts: dayParts(data?.byDay), chronological: true },
+      { value: 'day', label: 'Day by day', noun: 'day (or week, over long periods)', parts: dayParts(data?.byDay), chronological: true },
     ],
     [data],
   );

@@ -42,17 +42,19 @@ export default function FootprintEstimateCard() {
       {
         value: 'type',
         label: 'Instance types',
+        noun: 'instance type',
         parts: (data?.byInstanceType || []).map((i) => ({ key: `${i.instanceType}/${i.region}`, label: i.instanceType, kgCO2e: i.kgCO2e })),
       },
       {
         value: 'cause',
         label: 'Causes',
+        noun: 'cause',
         parts: [
           { key: 'electricity', label: 'Electricity', kgCO2e: data?.totals?.kgElectricity || 0 },
           { key: 'manufacturing', label: 'Manufacturing', kgCO2e: data?.totals?.kgManufacturing || 0 },
         ],
       },
-      { value: 'day', label: 'Day by day', parts: dayParts(data?.byDay), chronological: true },
+      { value: 'day', label: 'Day by day', noun: 'day (or week, over long periods)', parts: dayParts(data?.byDay), chronological: true },
     ],
     [data],
   );
