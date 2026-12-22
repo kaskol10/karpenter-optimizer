@@ -1,6 +1,10 @@
 package api
 
-import "time"
+import (
+	"time"
+
+	"github.com/karpenter-optimizer/internal/spotmarket"
+)
 
 // NodeInterruption is how often AWS reclaimed a node's instance type over the
 // last month, region-wide. It says how risky the type is, not that this node
@@ -9,6 +13,15 @@ type NodeInterruption struct {
 	Band     int    `json:"band"`  // 0 (<5%) to 4 (>20%)
 	Label    string `json:"label"` // "5-10%"
 	Change7d *int   `json:"change7d,omitempty"`
+}
+
+// interruptionOf is an instance type's rate, or nil when it is not known.
+func interruptionOf(m *spotmarket.Market, instanceType string) *NodeInterruption {
+	offer, ok := m.Lookup(instanceType)
+	if !ok || offer.BandLabel() == "" {
+		return nil
+	}
+	return &NodeInterruption{Band: offer.Band, Label: offer.BandLabel(), Change7d: offer.BandChange7d}
 }
 
 // SpotMarketInfo says where the interruption rates and Spot prices come from.
@@ -25,9 +38,7 @@ func (s *Server) attachTopologyInterruption(nodes []TopologyNode) *SpotMarketInf
 		if n.CapacityType != "spot" {
 			continue
 		}
-		if offer, ok := s.spotMarket.Lookup(n.InstanceType); ok && offer.BandLabel() != "" {
-			n.Interruption = &NodeInterruption{Band: offer.Band, Label: offer.BandLabel(), Change7d: offer.BandChange7d}
-		}
+		n.Interruption = interruptionOf(s.spotMarket, n.InstanceType)
 	}
 	asOf := s.spotMarket.AsOf()
 	if asOf.IsZero() {

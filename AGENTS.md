@@ -60,6 +60,7 @@ This document provides context and guidelines for AI coding assistants working o
   - `components/AlertsSettings.jsx` - Alerting settings dialog (conditions with thresholds + `for` durations, remind-while-firing interval, channel list with masked URLs + per-channel test button); talks to `/api/v1/alerts/config` (GET/PUT) and `/api/v1/alerts/test`. Channel URLs are credentials: a masked URL (`/*` sentinel) is sent back on save and the server restores the stored value by index
   - `components/ui/empty-state.jsx` + `components/ui/skeleton.jsx` - Shared empty-state card (icon + title + hint + optional retry/action) and pulse `Skeleton`/`SkeletonRows` used by every tab (no layout shift while loading); error banners carry a retry button
   - `components/GlobalClusterSummary.jsx` - Cluster overview and recommendation trigger
+  - `components/CapacityWhatIf.jsx` - "Spot or on-demand?" per NodePool on the Nodes page (helpers in `lib/capacityWhatIf.js`): same nodes at the other price, not a prediction of what Karpenter launches
   - `components/FootprintCard.jsx` - Overview card for the provider-reported footprint (`hooks/useFootprint.js` → `/footprint`, helpers in `lib/footprint.js`): totals, one bar per UTC day, split by category, heaviest products. Renders nothing when the backend answers `enabled: false` or 404. Must keep saying who reported the figures and that they are not estimated here
   - `components/CarbonRoad.jsx` - The road both footprint cards lead with: carbon as the distance a diesel car drives for it, as one winding trip or with every stretch in its own lane from one start (`lib/carbonRoad.js`: geometry, folding, marks; `footprintParts` in `lib/footprint.js`: what the stretches are, GPU models taken out of their category). Lengths must stay true: never stretch a part to make it visible. Works by mouse, touch and keyboard, and without motion
   - `components/FootprintEstimateCard.jsx` - Overview card for the estimated carbon of the AWS nodes (`useFootprintEstimate` → `/footprint/estimate`): electricity and manufacturing per day, per instance type, and the node time left out. Amber where the reported card is teal; every total carries "≈" or "estimated"
@@ -154,7 +155,7 @@ type NodeInfo struct {
 - `GET /api/v1/recommendations/cluster-summary/stream` - SSE version with progress updates
 
 ### Data Endpoints
-- `GET /api/v1/nodepools` - List all NodePools with actual node data
+- `GET /api/v1/nodepools` - List all NodePools with actual node data, plus `capacityWhatIf` (`internal/api/capacity_whatif.go`): the current nodes priced now, all on Spot and all on-demand, with prices and interruption rate per type. A total with an unpriced node is `null`, never a partial sum
 - `GET /api/v1/nodes` - Get all nodes with usage data
 - `GET /api/v1/config` - Runtime configuration including `aws.region` and `aws.currency`; frontend uses these to format cost values regionally
 - `GET /api/v1/cluster/summary` - Cluster-wide statistics
