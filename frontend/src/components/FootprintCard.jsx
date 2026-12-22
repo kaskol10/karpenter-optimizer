@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
+import CarbonScene from './CarbonScene';
 import { useFootprint } from '../hooks/useFootprint';
+import { dayParts } from '../lib/carbonScene';
 import { FOOTPRINT_PERIODS, categoryLabel, dailySeries, formatCarbon, formatShare, formatWater, gpuModelSegments, providerLabel } from '../lib/footprint';
 
 const BAR = '#0f766e'; // teal-700: one hue, the day is on the axis
@@ -96,6 +98,19 @@ export default function FootprintCard() {
   const { status, data, error } = useFootprint(period);
   const series = useMemo(() => dailySeries(data?.byDay), [data]);
 
+  const views = useMemo(
+    () => [
+      { value: 'category', label: 'Products', parts: (data?.byCategory || []).map((c) => ({ key: c.name || 'other', label: categoryLabel(c.name), kgCO2e: c.kgCO2e })) },
+      {
+        value: 'model',
+        label: 'GPU models',
+        parts: gpuModelSegments(data?.gpuModels).map((m) => ({ key: m.key, label: m.label, kgCO2e: m.kgCO2e, muted: m.kind !== 'model' })),
+      },
+      { value: 'day', label: 'Day by day', parts: dayParts(data?.byDay), chronological: true },
+    ],
+    [data],
+  );
+
   if (status === 'unavailable' || (status === 'loading' && !data) || !data) {
     return status === 'error' ? (
       <Card>
@@ -106,9 +121,7 @@ export default function FootprintCard() {
 
   const provider = providerLabel(data.provider);
   const total = data.totals?.kgCO2e || 0;
-  const categories = data.byCategory || [];
   const topSkus = (data.bySku || []).slice(0, 5);
-  const maxCategory = categories.reduce((m, c) => Math.max(m, c.kgCO2e), 0);
 
   return (
     <Card>
@@ -161,6 +174,8 @@ export default function FootprintCard() {
           <p className="text-sm text-muted-foreground">{provider} has reported nothing for this period yet.</p>
         ) : (
           <>
+            <CarbonScene views={views} color={BAR} />
+
             <div className="h-[160px] w-full" role="img" aria-label={`Carbon per day, ${data.from} to ${data.to}`}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
@@ -176,47 +191,26 @@ export default function FootprintCard() {
               </ResponsiveContainer>
             </div>
 
-            <div className="grid gap-6 md:grid-cols-2">
-              <div>
-                <p className="mb-2 text-sm font-medium">By product category</p>
-                <ul className="space-y-2">
-                  {categories.map((c) => (
-                    <li key={c.name || 'other'}>
-                      <div className="flex items-baseline justify-between gap-3 text-sm">
-                        <span>{categoryLabel(c.name)}</span>
-                        <span className="font-mono text-muted-foreground">
-                          {formatCarbon(c.kgCO2e)}
-                          {total > 0 && ` · ${((c.kgCO2e / total) * 100).toFixed(0)}%`}
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1 rounded bg-muted">
-                        <div className="h-1 rounded" style={{ width: `${maxCategory > 0 ? (c.kgCO2e / maxCategory) * 100 : 0}%`, backgroundColor: BAR }} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <p className="mb-2 text-sm font-medium">Heaviest products</p>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-muted-foreground">
-                      <th className="pb-1 font-normal">Product</th>
-                      <th className="pb-1 text-right font-normal">Carbon</th>
-                      <th className="pb-1 text-right font-normal">Water</th>
+            <div>
+              <p className="mb-2 text-sm font-medium">Heaviest products</p>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th className="pb-1 font-normal">Product</th>
+                    <th className="pb-1 text-right font-normal">Carbon</th>
+                    <th className="pb-1 text-right font-normal">Water</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topSkus.map((s) => (
+                    <tr key={s.name} className="border-t">
+                      <td className="max-w-[260px] truncate py-1 font-mono text-xs" title={s.name}>{s.name}</td>
+                      <td className="py-1 text-right font-mono">{formatCarbon(s.kgCO2e)}</td>
+                      <td className="py-1 text-right font-mono">{formatWater(s.m3Water)}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {topSkus.map((s) => (
-                      <tr key={s.name} className="border-t">
-                        <td className="max-w-[260px] truncate py-1 font-mono text-xs" title={s.name}>{s.name}</td>
-                        <td className="py-1 text-right font-mono">{formatCarbon(s.kgCO2e)}</td>
-                        <td className="py-1 text-right font-mono">{formatWater(s.m3Water)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
             {data.gpuModels && <GpuModels gpuModels={data.gpuModels} provider={provider} />}
           </>

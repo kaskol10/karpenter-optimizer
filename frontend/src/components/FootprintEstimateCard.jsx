@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
+import CarbonScene from './CarbonScene';
 import { useFootprintEstimate } from '../hooks/useFootprint';
+import { dayParts } from '../lib/carbonScene';
 import { FOOTPRINT_PERIODS, formatCarbon, formatShare, notEstimatedReason } from '../lib/footprint';
 
 // Amber, not the provider card's teal: the two must not read as one chart.
@@ -35,6 +37,25 @@ const Swatch = ({ color }) => <span className="mr-2 inline-block h-2.5 w-2.5 rou
 export default function FootprintEstimateCard() {
   const [period, setPeriod] = useState('month');
   const { status, data, error } = useFootprintEstimate(period);
+  const views = useMemo(
+    () => [
+      {
+        value: 'type',
+        label: 'Instance types',
+        parts: (data?.byInstanceType || []).map((i) => ({ key: `${i.instanceType}/${i.region}`, label: i.instanceType, kgCO2e: i.kgCO2e })),
+      },
+      {
+        value: 'cause',
+        label: 'Causes',
+        parts: [
+          { key: 'electricity', label: 'Electricity', kgCO2e: data?.totals?.kgElectricity || 0 },
+          { key: 'manufacturing', label: 'Manufacturing', kgCO2e: data?.totals?.kgManufacturing || 0 },
+        ],
+      },
+      { value: 'day', label: 'Day by day', parts: dayParts(data?.byDay), chronological: true },
+    ],
+    [data],
+  );
 
   if (!data) {
     return status === 'error' ? (
@@ -101,6 +122,8 @@ export default function FootprintEstimateCard() {
               </div>
             </div>
 
+            <CarbonScene views={views} color={ELECTRICITY} approx />
+
             <div className="h-[160px] w-full" role="img" aria-label={`Estimated carbon per day, ${data.from} to ${data.to}`}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data.byDay} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
@@ -157,8 +180,8 @@ export default function FootprintEstimateCard() {
           An order of magnitude, not an audited figure. Hardware and power model:{' '}
           <a className="underline" href="https://boavizta.org" target="_blank" rel="noreferrer">Boavizta</a>, at the CPU load Prometheus measured
           {data.assumedLoadHours > 0 && ` (50% assumed for ${hours(data.assumedLoadHours)})`}
-          {data.measuredGpuHours > 0 && `, with GPU power measured for ${hours(data.measuredGpuHours)}`}. Grid carbon intensity per day:{' '}
-          <a className="underline" href="https://www.energy-charts.info" target="_blank" rel="noreferrer">Energy-Charts</a>
+          {data.measuredGpuHours > 0 && `, with GPU power measured for ${hours(data.measuredGpuHours)}`}. Grid carbon intensity per day: calculated from the electricity each source generated, data from{' '}
+          <a className="underline" href="https://www.energy-charts.info" target="_blank" rel="noreferrer">energy-charts.info</a>, CC BY 4.0
           {data.regions.length > 0 && ` (${data.regions.map((r) => `${r.region} ${r.gramsPerKWh.toFixed(0)} g/kWh, PUE ${r.pue.toFixed(2)}`).join('; ')})`}.
           Data centre overhead (PUE): as published by AWS.
         </p>

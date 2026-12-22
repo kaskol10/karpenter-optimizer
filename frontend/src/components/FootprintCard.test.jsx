@@ -31,7 +31,7 @@ describe('FootprintCard', () => {
     expect(screen.getByText(/as reported by Scaleway/)).toBeInTheDocument();
     expect(screen.getByText('40.4 kg')).toBeInTheDocument();
     expect(screen.getByText('31.0 L')).toBeInTheDocument();
-    expect(screen.getByText('Block storage')).toBeInTheDocument();
+    expect(screen.getAllByText('Block storage').length).toBeGreaterThan(0); // the bubble and its row
     expect(screen.getByText(/26\.8 kg · 66%/)).toBeInTheDocument();
     expect(screen.getByText('/instance/server/gpu_large/zone-2')).toBeInTheDocument();
     expect(screen.getByText('2026-03-14')).toBeInTheDocument();
