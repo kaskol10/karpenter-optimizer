@@ -14,7 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nodes that are down looked healthy**: nodes whose Ready condition is not True are now marked on the Nodes and Topology pages, with how long they have been down, and the Overview opens with a warning that links to them (after two minutes, so joining nodes do not trigger it). API: `notReady` on `/nodes` and `/topology`, `notReadyNodes` in `/cluster/summary`.
 - **Team usage panels empty with real LiteLLM metrics**: LiteLLM's Prometheus client exports its counters with a `_total` suffix (`litellm_spend_metric_total`, `litellm_proxy_total_requests_metric_total`, the token counters), but the dashboard queried the bare names. Spend, requests, errors, 429s, API keys, spend and tokens per day and the filter choices were empty while output speed and deployments (a histogram and a gauge) worked. Every counter query now matches the name with or without the suffix. Checked against LiteLLM chart 1.109.0.
 
+### Changed
+- **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
+
 ### Added
+- **Real Spot prices and interruption rates** (optional): with `SPOT_MARKET_URL` (chart value `spotMarket.url`, e.g. `https://canispot.ai`) Spot nodes are priced at the current market price of their type and region.
+  - **On the Topology map:** a new **Interruption rate** lens colours each Spot node by how often AWS took back its instance type over the last month (AWS Spot Instance Advisor), and node cards say it in words. It is a figure for the type in the whole region, not a forecast for one node.
+  - **Off by default:** it is an outside service. It is read hourly and only the AWS region is sent. If it is unreachable the last data is used for up to a week, then prices are estimated again.
+  - **When you turn it on:** the cluster cost changes, usually upwards, because Spot rarely costs as little as 25% of on-demand. A cost alert that compares with the last 24 hours may fire once.
+  - **API:** `interruption` per node and `spotMarket` in `/topology`.
 - **The footprint as a road trip**: both footprint cards open with the carbon as the distance a diesel car drives for it (fuel only, ADEME). One winding road shows what the total is made of; "Side by side" moves every stretch to its own lane to compare them. GPU models, idle GPU capacity and storage are stretches of one trip, and the GPU servers can be opened as a trip of their own.
 - **Estimated footprint of AWS nodes on the Overview**: the carbon (kg CO₂e) of the cluster's AWS nodes per UTC day, for which AWS publishes no daily figure.
   - **Estimated, and kept apart:** it is Karpenter Optimizer's own estimate, with its own card, endpoint and table. It is never added to what a provider reports.

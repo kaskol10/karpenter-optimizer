@@ -2,13 +2,19 @@ import React from 'react';
 import { cn } from '../../lib/utils';
 import { LENSES, lensLegend } from '../../lib/topologyLenses';
 
+const formatDay = (iso) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+const lensAvailable = (lens, { usageAvailable, spotMarket }) =>
+  (lens.needs !== 'usage' || usageAvailable) && (lens.needs !== 'spotMarket' || Boolean(spotMarket));
+
 // LensBar picks how node tiles are coloured and always shows what the
 // colours mean.
-export function LensBar({ lens, onChange, usageAvailable = false }) {
+export function LensBar({ lens, onChange, usageAvailable = false, spotMarket = null }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className="flex flex-wrap rounded-md border p-0.5" role="group" aria-label="Colour nodes by">
-        {LENSES.filter((l) => l.needs !== 'usage' || usageAvailable).map((l) => (
+        {LENSES.filter((l) => lensAvailable(l, { usageAvailable, spotMarket })).map((l) => (
           <button
             key={l.id}
             type="button"
@@ -31,6 +37,12 @@ export function LensBar({ lens, onChange, usageAvailable = false }) {
           </li>
         ))}
       </ul>
+      {lens === 'interruption' && spotMarket && (
+        <p className="basis-full text-xs text-muted-foreground">
+          How often AWS took back each instance type in the whole region over the last month, not a forecast for one node. AWS Spot
+          Instance Advisor via {spotMarket.source}, {formatDay(spotMarket.asOf)}.
+        </p>
+      )}
     </div>
   );
 }

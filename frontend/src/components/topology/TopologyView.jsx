@@ -79,6 +79,7 @@ export default function TopologyView({
     currency,
     usageMeta: liveUsageMeta,
     gpuUsage: liveGpuUsage,
+    spotMarket: liveSpotMarket,
     servingPods,
     disruptions,
     loading: liveLoading,
@@ -98,13 +99,15 @@ export default function TopologyView({
   );
   const usageMeta = replaying ? null : liveUsageMeta;
   const gpuUsage = replaying ? null : liveGpuUsage;
+  const spotMarket = replaying ? null : liveSpotMarket;
   const loading = replaying ? history.replay.loading : liveLoading;
   const error = replaying ? history.replay.error : liveError;
   const diff = useMemo(
     () => (history.compare && history.baseline.nodes ? diffTopology(history.baseline.nodes, liveNodes) : null),
     [history.compare, history.baseline.nodes, liveNodes],
   );
-  const activeLens = lens === 'usage' && !usageMeta ? 'requests' : lens;
+  const lensMissing = (lens === 'usage' && !usageMeta) || (lens === 'interruption' && !spotMarket);
+  const activeLens = lensMissing ? 'requests' : lens;
   const {
     fitText,
     setFitText,
@@ -325,7 +328,7 @@ export default function TopologyView({
         <div className="flex flex-col gap-3 rounded-lg border px-3 py-2.5">
           <ZoomBreadcrumb steps={breadcrumb} />
           {(level === 'cluster' || level === 'pool') && (
-            <LensBar lens={activeLens} onChange={setLens} usageAvailable={!!usageMeta} />
+            <LensBar lens={activeLens} onChange={setLens} usageAvailable={!!usageMeta} spotMarket={spotMarket} />
           )}
           <p className="text-[11px] text-muted-foreground">
             {usageMeta

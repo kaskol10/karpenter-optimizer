@@ -12,6 +12,7 @@ import { NodePodBar } from './NodePodBar';
 import { GpuSummaryBadge, MetaLine, NotReadyBadge } from '../NodeBits';
 import { getPodKey, formatNodeAge, hashToHue, isDaemonSetPod } from './podUtils';
 import { nodeGpus } from '../../lib/gpuFit';
+import { interruptionText } from '../../lib/topologyLenses';
 
 // NodeCard renders one node: its badges, request bars, GPU lanes and the
 // optional drill-down list of every pod on the node. `pods` is the node's pods
@@ -59,6 +60,11 @@ export function NodeCard({
           items={[
             node.instanceType,
             node.capacityType,
+            interruptionText(node) && (
+              <span className={cn(node.interruption.band >= 3 && 'font-semibold text-amber-700 dark:text-amber-400')}>
+                {interruptionText(node)}
+              </span>
+            ),
             node.zone,
             formatNodeAge(node.creationTime),
             `${nodePods.length} pods`,

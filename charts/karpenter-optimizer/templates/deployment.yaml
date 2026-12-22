@@ -181,6 +181,11 @@ spec:
             - name: FOOTPRINT_BACKFILL_DAYS
               value: {{ .Values.footprint.backfillDays | default 90 | quote }}
             {{- end }}
+            {{- with .Values.spotMarket.url }}
+            # Current Spot prices and interruption rates.
+            - name: SPOT_MARKET_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.usage.prometheusUrl }}
             # Prometheus to read actual usage from (display only).
             - name: PROMETHEUS_URL

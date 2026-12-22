@@ -112,6 +112,9 @@ describe('costInputsText', () => {
     expect(text).toContain('of the node’s GPU memory');
     expect(text).toContain('(spot ≈ 25% of on-demand), mystery');
     expect(text).toContain('input/output mix unknown');
+    const market = costInputsText(modelCost([{ ...pod, cost: { ...pod.cost, priceSource: 'spot-market' } }]));
+    expect(market).toContain('/h, Spot market price');
+    expect(market).not.toContain('25% of on-demand');
     const noShareBasis = { ...pod, hostedPrice: null, cost: { ...pod.cost, shareBasis: 'other' } };
     expect(costInputsText(modelCost([noShareBasis]))).not.toContain('OpenRouter');
   });

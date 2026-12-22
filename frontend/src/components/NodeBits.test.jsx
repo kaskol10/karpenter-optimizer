@@ -72,6 +72,8 @@ describe('MetaLine', () => {
 describe('PricingSourceLabel', () => {
   test.each([
     ['aws-pricing-api', 'AWS Pricing API'],
+    ['spot-market', 'Spot market price'],
+    ['spot-estimate', 'Spot estimated at 25% of on-demand'],
     ['hardcoded', 'Estimated (hardcoded)'],
     ['family-estimate', 'Estimated (family-based)'],
     ['ollama-cache', 'Estimated (cached)'],

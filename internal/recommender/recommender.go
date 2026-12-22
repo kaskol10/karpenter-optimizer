@@ -15,6 +15,7 @@ import (
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/ollama"
+	"github.com/karpenter-optimizer/internal/spotmarket"
 )
 
 // ProgressCallback is a function type for reporting progress during recommendation generation
@@ -28,7 +29,12 @@ const (
 	PricingSourceHardcoded        PricingSource = "hardcoded"
 	PricingSourceRegionalFallback PricingSource = "regional-fallback"
 	PricingSourceFamilyEstimate   PricingSource = "family-estimate"
-	PricingSourceUnknown          PricingSource = "unknown"
+	// PricingSourceSpotMarket is a current Spot market price.
+	PricingSourceSpotMarket PricingSource = "spot-market"
+	// PricingSourceSpotEstimate is a Spot price guessed as a fixed share
+	// (awspricing.SpotDiscountFactor) of a live on-demand price.
+	PricingSourceSpotEstimate PricingSource = "spot-estimate"
+	PricingSourceUnknown      PricingSource = "unknown"
 )
 
 // PricingResult contains cost information and its source
@@ -43,6 +49,7 @@ type Recommender struct {
 	k8sClient  *kubernetes.Client
 	llmClient  *ollama.Client
 	awsPricing pricingProvider
+	spotMarket spotOffers // nil = Spot prices are estimated
 }
 
 type pricingProvider interface {
@@ -50,6 +57,34 @@ type pricingProvider interface {
 	GetAvailableEC2InstanceTypes(context.Context, string) ([]string, error)
 	// InstanceSpec is the real size of a type; ok is false when unknown.
 	InstanceSpec(string) (awspricing.InstanceSpec, bool)
+}
+
+// spotOffers is the Spot market (spotmarket.Market); nil when not configured.
+type spotOffers interface {
+	Lookup(instanceType string) (spotmarket.Offer, bool)
+}
+
+// pricingSourceRank orders sources from the most to the least certain.
+var pricingSourceRank = map[PricingSource]int{
+	PricingSourceAWSPricingAPI:    1,
+	PricingSourceSpotMarket:       2,
+	PricingSourceHardcoded:        3,
+	PricingSourceRegionalFallback: 4,
+	PricingSourceSpotEstimate:     5,
+	PricingSourceFamilyEstimate:   6,
+}
+
+// CombinePricingSources is the source to name for a total of several prices:
+// the least certain one, so a sum with one guess in it does not pass as a
+// list price. Unknown is ignored; callers flag unpriced members themselves.
+func CombinePricingSources(a, b PricingSource) PricingSource {
+	if pricingSourceRank[a] == 0 {
+		return b
+	}
+	if pricingSourceRank[b] > pricingSourceRank[a] {
+		return b
+	}
+	return a
 }
 
 // HasLLM returns true if LLM client is configured and available
@@ -113,6 +148,12 @@ func NewRecommender(cfg *config.Config) *Recommender {
 
 func (r *Recommender) SetK8sClient(client *kubernetes.Client) {
 	r.k8sClient = client
+}
+
+// SetSpotMarket prices Spot nodes at the market price when it is known,
+// instead of a fixed share of the on-demand price. Pass nil to turn it off.
+func (r *Recommender) SetSpotMarket(m spotOffers) {
+	r.spotMarket = m
 }
 
 // GetLLMClient returns the LLM client if available (for use by API handlers)
@@ -2193,7 +2234,14 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 		// commercial regions or China, where regional pricing differs.
 		isChinaRegion := strings.HasPrefix(r.config.AWSRegion, "cn-")
 		isUSEast1 := r.config.AWSRegion == "us-east-1"
-		if cost, ok := onDemandPrices[itLower]; ok && isUSEast1 {
+		if capacityType == "spot" && r.spotMarket != nil {
+			if offer, ok := r.spotMarket.Lookup(it); ok && offer.PricePerHour > 0 {
+				instanceCost = offer.PricePerHour
+				priceFound = true
+				source = PricingSourceSpotMarket
+			}
+		}
+		if cost, ok := onDemandPrices[itLower]; !priceFound && ok && isUSEast1 {
 			instanceCost = cost
 			priceFound = true
 			source = PricingSourceHardcoded
@@ -2215,6 +2263,11 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 				instanceCost = awsPrice
 				priceFound = true
 				source = PricingSourceAWSPricingAPI
+				if capacityType == "spot" {
+					// The pricing client only knows on-demand prices and
+					// applies the discount itself.
+					source = PricingSourceSpotEstimate
+				}
 			} else if err != nil {
 				// Missing regional prices are expected when a type is unavailable
 				// in this region; the pricing client negative-caches these results.
@@ -2255,17 +2308,12 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 		// Track source for this instance type
 		instanceTypeSources[it] = source
 
-		// Set overall source (prefer AWS Pricing API if any instance type used it)
-		if source == PricingSourceAWSPricingAPI {
-			overallSource = PricingSourceAWSPricingAPI
-		} else if overallSource == PricingSourceUnknown {
-			overallSource = source
-		}
+		overallSource = CombinePricingSources(overallSource, source)
 
-		// Apply spot discount if using spot instances (only for non-AWS Pricing API sources)
-		// AWS Pricing API already applies spot discount internally, so we only need to apply it
-		// for hardcoded prices and family estimates.
-		if capacityType == "spot" && source != PricingSourceAWSPricingAPI {
+		// Apply the spot discount to the on-demand snapshots and estimates.
+		// Market prices are Spot prices already, and the pricing client applies
+		// the discount itself.
+		if capacityType == "spot" && source != PricingSourceSpotMarket && source != PricingSourceSpotEstimate {
 			instanceCost *= awspricing.SpotDiscountFactor
 		}
 
