@@ -39,6 +39,14 @@ export function formatWater(m3) {
   return `${trim(m3)} m³`;
 }
 
+// averagePower is the mean draw of an amount of energy over whole days, as
+// "412 W" or "1.24 kW".
+export function averagePower(kWh, days) {
+  if (!(kWh > 0) || !(days > 0)) return '0 W';
+  const watts = (kWh * 1000) / (days * 24);
+  return watts < 1000 ? `${watts.toFixed(0)} W` : `${trim(watts / 1000)} kW`;
+}
+
 function trim(n) {
   if (n >= 100) return n.toFixed(0);
   if (n >= 10) return n.toFixed(1);

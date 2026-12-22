@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
 import CarbonRoad from './CarbonRoad';
 import { useFootprintEstimate } from '../hooks/useFootprint';
-import { FOOTPRINT_PERIODS, estimateParts, formatCarbon, formatShare, notEstimatedReason } from '../lib/footprint';
+import { FOOTPRINT_PERIODS, averagePower, estimateParts, formatCarbon, formatShare, formatWater, notEstimatedReason } from '../lib/footprint';
 
 // Amber, not the provider card's teal: the two must not read as one chart.
 const ELECTRICITY = '#d97706'; // amber-600
@@ -22,6 +22,7 @@ function DayTooltip({ active, payload }) {
       <div className="font-mono text-muted-foreground">
         {formatCarbon(d.kgElectricity)} electricity · {formatCarbon(d.kgManufacturing)} manufacturing
       </div>
+      <div className="font-mono text-muted-foreground">{formatWater(d.m3Water)} of cooling water · {averagePower(d.kWh, 1)} on average</div>
       <div className="font-mono text-muted-foreground">{hours(d.nodeHours)} of nodes</div>
     </div>
   );
@@ -57,7 +58,7 @@ export default function FootprintEstimateCard() {
         <div>
           <CardTitle>Estimated footprint: AWS nodes</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            Estimated by Karpenter Optimizer, not reported by AWS. Carbon of the cluster&apos;s nodes only: no storage, network or managed services.
+            Estimated by Karpenter Optimizer, not reported by AWS. Carbon and cooling water of the cluster&apos;s nodes only: no storage, network or managed services.
           </p>
         </div>
         <SimpleSelect
@@ -80,7 +81,7 @@ export default function FootprintEstimateCard() {
           </p>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
               <div>
                 <p className="text-sm text-muted-foreground">Carbon, estimated</p>
                 <p className="text-2xl font-bold">≈ {formatCarbon(t.kgCO2e)}</p>
@@ -89,12 +90,19 @@ export default function FootprintEstimateCard() {
               <div>
                 <p className="text-sm text-muted-foreground"><Swatch color={ELECTRICITY} />Electricity</p>
                 <p className="font-mono text-sm">{formatCarbon(t.kgElectricity)}{share(t.kgElectricity)}</p>
-                <p className="text-xs text-muted-foreground">{t.kWh.toFixed(1)} kWh by the servers</p>
+                <p className="text-xs text-muted-foreground">
+                  {t.kWh.toFixed(1)} kWh by the servers, {averagePower(t.kWh, data.byDay.length)} on average
+                </p>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground"><Swatch color={MANUFACTURING} />Manufacturing</p>
                 <p className="font-mono text-sm">{formatCarbon(t.kgManufacturing)}{share(t.kgManufacturing)}</p>
                 <p className="text-xs text-muted-foreground">spread over {data.lifetimeYears} years</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Water, estimated</p>
+                <p className="font-mono text-sm">≈ {formatWater(t.m3Water)}</p>
+                <p className="text-xs text-muted-foreground">to cool the servers</p>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Days estimated</p>
@@ -163,8 +171,9 @@ export default function FootprintEstimateCard() {
           {data.assumedLoadHours > 0 && ` (50% assumed for ${hours(data.assumedLoadHours)})`}
           {data.measuredGpuHours > 0 && `, with GPU power measured for ${hours(data.measuredGpuHours)}`}. Grid carbon intensity per day: calculated from the electricity each source generated, data from{' '}
           <a className="underline" href="https://www.energy-charts.info" target="_blank" rel="noreferrer">energy-charts.info</a>, CC BY 4.0
-          {data.regions.length > 0 && ` (${data.regions.map((r) => `${r.region} ${r.gramsPerKWh.toFixed(0)} g/kWh, PUE ${r.pue.toFixed(2)}`).join('; ')})`}.
-          Data centre overhead (PUE): as published by AWS.
+          {data.regions.length > 0 && ` (${data.regions.map((r) => `${r.region} ${r.gramsPerKWh.toFixed(0)} g/kWh, PUE ${r.pue.toFixed(2)}, ${r.wue} L/kWh`).join('; ')})`}.
+          Data centre overhead (PUE) and cooling water per kWh: as published by AWS for the region, or its average for Europe. The water used
+          to generate the electricity and to make the hardware is not included.
         </p>
       </CardContent>
     </Card>

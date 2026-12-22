@@ -6,24 +6,28 @@ type awsRegion struct {
 	// daily source for it, which leaves the region's nodes out of the estimate.
 	Country string
 	PUE     float64
+	// WUE is litres of water per kWh of the servers. Set for every region with
+	// a Country; the others are never estimated.
+	WUE float64
 }
 
-// awsRegions holds AWS's published power usage effectiveness for 2025
+// awsRegions holds AWS's published power and water usage effectiveness for 2025
 // (https://sustainability.aboutamazon.com/products-services/aws-cloud, "AWS
 // PUE and WUE" CSV). A region AWS publishes none for has its geography's
-// average, marked "average".
+// average, marked "average" (after the PUE; "WUE average" when only the water
+// figure is missing).
 var awsRegions = map[string]awsRegion{
-	"eu-central-1": {Country: "de", PUE: 1.24},
-	"eu-central-2": {Country: "ch", PUE: 1.11}, // average
-	"eu-north-1":   {Country: "se", PUE: 1.09},
-	"eu-south-1":   {Country: "it", PUE: 1.11}, // average
-	"eu-south-2":   {Country: "es", PUE: 1.06},
-	"eu-west-1":    {Country: "ie", PUE: 1.10},
+	"eu-central-1": {Country: "de", PUE: 1.24, WUE: 0.17},
+	"eu-central-2": {Country: "ch", PUE: 1.11, WUE: 0.05}, // average
+	"eu-north-1":   {Country: "se", PUE: 1.09, WUE: 0.02},
+	"eu-south-1":   {Country: "it", PUE: 1.11, WUE: 0.05}, // average
+	"eu-south-2":   {Country: "es", PUE: 1.06, WUE: 0.12},
+	"eu-west-1":    {Country: "ie", PUE: 1.10, WUE: 0.02},
 	// No country: Energy-Charts has no nuclear, solar or biomass for the UK,
 	// so an average of the rest would be wrong and look right.
 	"eu-west-2":      {PUE: 1.23},
-	"eu-west-3":      {Country: "fr", PUE: 1.35},
-	"eusc-de-east-1": {Country: "de", PUE: 1.11}, // average
+	"eu-west-3":      {Country: "fr", PUE: 1.35, WUE: 0.05}, // WUE average
+	"eusc-de-east-1": {Country: "de", PUE: 1.11, WUE: 0.05}, // average
 
 	"af-south-1":     {PUE: 1.19},
 	"ap-east-1":      {PUE: 1.25}, // average

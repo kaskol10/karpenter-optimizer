@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { estimateParts, footprintParts, periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
+import { averagePower, estimateParts, footprintParts, periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
 
 describe('footprint helpers', () => {
   test('periodParams answers in UTC days', () => {
@@ -105,4 +105,11 @@ test('estimateParts names the region only when there are several', () => {
   expect(estimateParts([m5])[0].label).toBe('m5.large');
   expect(estimateParts([m5, { ...m5, region: 'eu-west-3' }]).map((p) => p.label)).toEqual(['m5.large, eu-west-1', 'm5.large, eu-west-3']);
   expect(estimateParts(undefined)).toEqual([]);
+});
+
+test('averagePower spreads energy over whole days', () => {
+  expect(averagePower(9.6, 1)).toBe('400 W');
+  expect(averagePower(60, 2)).toBe('1.25 kW');
+  expect(averagePower(0, 3)).toBe('0 W');
+  expect(averagePower(5, 0)).toBe('0 W');
 });

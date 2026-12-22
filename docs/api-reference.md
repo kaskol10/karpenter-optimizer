@@ -656,7 +656,7 @@ figures: it stores what the provider publishes and adds it up.
 GET /api/v1/footprint/estimate?month=2026-03
 ```
 
-The carbon of the cluster's AWS nodes, **estimated by Karpenter Optimizer**.
+The carbon and water of the cluster's AWS nodes, **estimated by Karpenter Optimizer**.
 AWS does not report these figures, and they are never part of
 `/api/v1/footprint`. Same `month` / `from` / `to` parameters.
 
@@ -670,10 +670,10 @@ AWS does not report these figures, and they are never part of
   "lastDay": "2026-03-14",
   "collectedAt": "2026-03-15T06:00:02Z",
   "lifetimeYears": 6,
-  "totals": { "kgCO2e": 9.1, "kgManufacturing": 2.9, "kgElectricity": 6.2, "kWh": 28.4, "nodeHours": 3360 },
-  "byDay": [{ "day": "2026-03-01", "kgCO2e": 0.65, "kgManufacturing": 0.21, "kgElectricity": 0.44, "kWh": 2.0, "nodeHours": 240 }],
-  "byInstanceType": [{ "instanceType": "m5.large", "region": "eu-west-1", "kgCO2e": 4.2, "kgManufacturing": 1.3, "kgElectricity": 2.9, "kWh": 13.1, "nodeHours": 1680 }],
-  "regions": [{ "region": "eu-west-1", "pue": 1.1, "gramsPerKWh": 198.4 }],
+  "totals": { "kgCO2e": 9.1, "kgManufacturing": 2.9, "kgElectricity": 6.2, "kWh": 28.4, "m3Water": 0.00057, "nodeHours": 3360 },
+  "byDay": [{ "day": "2026-03-01", "kgCO2e": 0.65, "kgManufacturing": 0.21, "kgElectricity": 0.44, "kWh": 2.0, "m3Water": 0.00004, "nodeHours": 240 }],
+  "byInstanceType": [{ "instanceType": "m5.large", "region": "eu-west-1", "kgCO2e": 4.2, "kgManufacturing": 1.3, "kgElectricity": 2.9, "kWh": 13.1, "m3Water": 0.00026, "nodeHours": 1680 }],
+  "regions": [{ "region": "eu-west-1", "pue": 1.1, "wue": 0.02, "gramsPerKWh": 198.4 }],
   "notEstimated": [{ "instanceType": "m5.large", "region": "us-east-1", "reason": "no_daily_grid_data", "nodeHours": 48 }],
   "measuredGpuHours": 0,
   "assumedLoadHours": 0
@@ -681,7 +681,8 @@ AWS does not report these figures, and they are never part of
 ```
 
 For each node: `hours × (manufacturing per hour + kW × PUE × grid intensity of
-the day)`.
+the day)`. Water is `kWh × WUE`, the litres per kWh of the servers that AWS
+publishes for the region.
 
 | Input | Source |
 |-------|--------|
@@ -690,6 +691,7 @@ the day)`.
 | Manufacturing and power | BoaviztAPI, for the instance type at that load. Manufacturing is spread over `lifetimeYears` |
 | GPU power | Prometheus: DCGM exporter, when it covers at least half of the node's hours (`measuredGpuHours`). Otherwise Boavizta's fixed figure per card |
 | PUE | AWS's published figure for the region (2025), or its geography's average |
+| WUE | AWS's published figure for the region (2025), or its average for Europe where it has none (Paris, Milan, Zurich, the European Sovereign Cloud) |
 | Grid intensity | Calculated: what each source generated that UTC day ([energy-charts.info](https://www.energy-charts.info), CC BY 4.0) times its emission factor, over the electricity generated |
 
 - Emission factors, in g CO₂e/kWh: the median lifecycle emissions of IPCC AR5
@@ -702,7 +704,9 @@ the day)`.
 - `enabled` is `false` unless `FOOTPRINT_ESTIMATE_BOAVIZTA_URL` and
   `PROMETHEUS_URL` are set.
 - It covers nodes only: no EBS, load balancers, network, control plane or
-  managed services, and no water. Read it as an order of magnitude.
+  managed services. Water is what cools the servers on site, not what was used
+  to generate the electricity or make the hardware. Read it as an order of
+  magnitude.
 - `notEstimated` is node time outside the totals. `reason` is
   `unknown_instance_type` (kube-state-metrics does not export the node labels:
   allow `node.kubernetes.io/instance-type` and `topology.kubernetes.io/region`
