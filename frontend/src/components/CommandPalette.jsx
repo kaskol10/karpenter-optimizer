@@ -123,12 +123,12 @@ export function CommandPalette({ open, onOpenChange, onRun }) {
                   <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className={cn('truncate', item.kind === 'pod' || item.kind === 'node' ? 'font-mono text-xs' : '')}>{item.label}</span>
                   {item.hint && <span className="truncate text-xs text-muted-foreground">{item.hint}</span>}
-                  <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">{KIND_LABEL[item.kind]}</span>
+                  <span className="ml-auto shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground">{KIND_LABEL[item.kind]}</span>
                 </li>
               );
             })}
           </ul>
-          <div className="flex items-center gap-3 border-t px-4 py-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-3 border-t px-4 py-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
               <CornerDownLeft className="h-3 w-3" /> open
             </span>

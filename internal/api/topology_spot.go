@@ -40,6 +40,11 @@ func (s *Server) attachTopologyInterruption(nodes []TopologyNode) *SpotMarketInf
 		}
 		n.Interruption = interruptionOf(s.spotMarket, n.InstanceType)
 	}
+	return s.spotMarketInfo()
+}
+
+// spotMarketInfo is nil without a Spot market or usable data.
+func (s *Server) spotMarketInfo() *SpotMarketInfo {
 	asOf := s.spotMarket.AsOf()
 	if asOf.IsZero() {
 		return nil

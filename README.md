@@ -12,13 +12,14 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 ## ✨ Features
 
 - 🎯 **Automatic Workload Discovery**: Automatically fetch workloads from your Kubernetes cluster
-- 📈 **Cluster Trends**: CPU, memory, GPU-memory and estimated-cost trend sparklines in the Cluster Overview (1h/6h/24h) from a background sampler; per-node age badges in the Topology view
-- 📊 **Real-time Node Usage**: Visualize actual CPU and memory usage per node with interactive charts
+- 🩺 **What needs attention**: the Overview opens with a ranked list of what is down, stuck, at risk or costs more than it has to, each with its evidence and a link to act on it: nodes that are down and what is stuck on them, pods that cannot start, drains that budgets block, model servers and gateway in trouble, idle GPU nodes, risky Spot types and oversized NodePools. It also says what it could not check
+- 📈 **Cluster Trends**: CPU, memory, GPU-memory and cost trend sparklines on the Overview (1h/6h/24h) from a background sampler; per-node age badges in the Topology view
+- 📊 **Real-time Node Usage**: See the CPU and memory pods request on each node with interactive charts
 - 🗺️ **Topology View**: Semantic zoom from a Cluster map (every node a tile, grouped by NodePool and zone, coloured by a lens: requests, capacity type, age, cost, serving health, disruption) to a NodePool, a node and a single GPU, each level with its own URL. With metrics-server or Prometheus it shows requested vs actually used (idle requests hatched, a Usage lens), flags workloads whose replicas all sit on one node or zone, and gives each node an actions menu (copy kubectl commands, open pod logs). A **drain simulator** shows where each pod on the chosen nodes would land, what would not fit and the monthly saving, and a **placement planner** answers "where can 2 replicas of a 40 GiB model go?" (both approximate and read-only). **Time travel** replays the cluster at any moment of the last day (`?time=`) or compares now with then (`?compare=`): launched nodes ringed green, removed ones drawn as dashed ghosts with Karpenter's reason, moved pods listed, all on a timeline marked with every launch, termination and move. Bird’s-eye view of pods on nodes with segment sizes by CPU or memory requests (grouped by NodePool); GPU nodes additionally get a dedicated GPU requests section (memory-based under HAMi), with each physical GPU drawn as a memory tank (pods stacked, free on top) and a per-node fragmentation line ("66 GiB free, largest single gap 38 GiB"). A **Will it fit?** box takes a size and highlights every GPU with that much free on one card (`?fit=40GiB`, shareable), and pod names are click-to-copy (`namespace/name`)
 - 🏗️ **NodePool Analysis**: Analyze existing Karpenter NodePool configurations for accurate before/after comparisons
-- 💡 **AI-Powered Recommendations**: Get intelligent NodePool recommendations optimized for cost and performance using Ollama/LiteLLM/VLLM/AWS Bedrock
+- 💡 **NodePool Recommendations**: the cheapest nodes that hold each NodePool's pods, within the limits the NodePool sets, with the risk, the alternatives and the NodePool change to copy. Optional explanations from a language model (Ollama/LiteLLM/VLLM/AWS Bedrock)
 - 💰 **AWS Pricing Integration**: Real-time pricing from AWS Pricing API for accurate cost calculations
-- 🔄 **Spot vs On-Demand Optimization**: Automatically recommends optimal capacity types (spot/on-demand)
+- 🔄 **Spot or on-demand?**: what each NodePool would cost with every node on Spot, or every node on-demand
 - 📈 **Cost Savings Analysis**: Detailed cost breakdown showing potential savings per NodePool and cluster-wide
 - 🖥️ **Modern Web UI**: React-based interface with real-time updates and progress tracking
 - 🚨 **Disruption Tracking**: Monitor Karpenter node disruptions and identify blocked deletions
@@ -34,7 +35,6 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 🤖 **LLM Serving Health**: A "Serving" tab probes in-cluster vLLM/sglang pods to show inference health — model, KV cache %, running/waiting, TTFT (mean/p95), end-to-end latency (mean/p95), preemptions, token throughput, and request rate. Each card shows a one-glance status (OK/Busy/Slow/Under pressure) with fix hints, where the model runs (node, instance type, GPU model, and the specific GPU card UUID on HAMi/KAI clusters), one row per model with a **Needs attention** triage list on top, an estimated **cost per 1M tokens** per model (its replicas' share of their nodes' GPUs at the node's price) compared with what a hosted API charges for the same model (OpenRouter's public price list, fetched daily; hidden without internet egress), an estimated **traffic headroom** before KV-cache pressure (fitted from serving history), and collapsible per-metric trend sparklines (1h/6h/24h) with a "last issue seen" marker for historical traceability
 - 🚦 **LiteLLM AI-Gateway Health**: when LiteLLM proxy pods are detected, the **Inference → Gateway** page shows a **LiteLLM Gateway** card — fleet-wide in-flight requests, admission queue, 503 rejections, error rate, E2E p95, gateway **overhead** p95 (isolates gateway cost from model latency), requests/s, cumulative spend, and a breakdown table you can **split by App / API key / Team** (`metadata_trace_name` / `api_key_alias` / `team_alias`, default App) — per calling dimension: total tokens split input/output, requests, tokens/s, spend; the **Models** view shows per-model latency + spend with **expandable rows** revealing which apps/keys/teams use each model. The **Flow** view draws it as a Sankey: apps (or API keys, or teams) on the left, models on the right, bands sized by tokens or spend, with the largest flows listed underneath. A **Usage by day** dashboard tracks per-day spend and token usage (UTC, 00:00–23:59) over 7/14/30 days — stacked bars by the selected split dimension plus a per-day table with the top consumer. Below it, **Team usage** reads LiteLLM's metrics from Prometheus (`PROMETHEUS_URL`): pick a team, model alias, API key and range (this month, 24 h, 7 or 30 days) to see spend against the team budget, requests, error rate and 429s, spend per day by model, tokens per day (input, cached, output), one row per API key, time to first token and fallback share per model, and the deployments LiteLLM routes to with their state next to the vLLM/sglang replicas serving them. A **routing map** draws who calls which alias, which deployment serves it and where that runs (vLLM pods in this cluster, another host, or an external API); click any team, key, alias, deployment or host to light up its paths, see its split, and filter the card by it. Outages still receiving traffic, fallbacks, duplicate deployments, throttled teams and budgets nearly spent are flagged on the map. On the Serving page, a model reached through LiteLLM shows the teams and apps calling it, its request rate and error rate. Set `LITELLM_METRICS_API_KEY` if the proxy's `/metrics` requires auth (LiteLLM ≥ v1.85.0); a 401/403 shows an actionable hint instead of failing
 - 🏢 **On-Prem / No-Karpenter Mode**: Gracefully degrades when Karpenter is absent — cluster-wide stats, GPU view, and "n/a" costs instead of errors
-- ⚡ **Fleet Power Estimation**: A coarse estimated power draw per instance family (e.g. `p4d` ~3.3 kW, `p5` ~10.2 kW) shown as an "Est. Power" tile in the Cluster Overview (clearly an estimate, with node coverage)
 - 📦 **Helm Chart**: Production-ready Helm chart for easy Kubernetes deployment
 - ⚡ **Kubernetes Native**: Uses Kubernetes API directly - no Prometheus required
 
@@ -43,7 +43,7 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 ### Cluster Overview
 ![Cluster Overview](docs/images/clusterOverview.png)
 
-*View cluster-wide statistics and generate recommendations*
+*What needs attention, then the size and cost of the cluster (sample data)*
 
 ### NodePool Recommendations
 ![NodePool Recommendation](docs/images/nodePoolRecommendation.png)
@@ -410,12 +410,12 @@ The tool fetches existing Karpenter NodePool configurations:
 ├── frontend/           # React frontend
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── AgentRecommendations.jsx
+│   │   │   ├── ClusterFacts.jsx
 │   │   │   ├── DisruptionTracker.jsx
-│   │   │   ├── GlobalClusterSummary.jsx
 │   │   │   ├── LogExplorer.jsx
-│   │   │   ├── NodePoolCard.jsx
+│   │   │   ├── NeedsAttention.jsx
 │   │   │   ├── NodeUsageView.jsx
+│   │   │   ├── RecommendationsPage.jsx
 │   │   │   ├── WorkloadUsageView.jsx
 │   │   │   ├── serving/        # Serving tab (ServingHealth, ServingCard, GatewayCard, ...)
 │   │   │   └── topology/       # Topology tab (TopologyView, NodeCard, GPULaneBar, ...)
@@ -464,9 +464,9 @@ docker build -t karpenter-optimizer-frontend ./frontend
 
 2. Open the frontend at `http://localhost:3000`
 
-3. On the Overview tab, click "Generate Recommendations"
+3. Open **Optimize → Recommendations**
 
-4. Review the per-NodePool recommendations and cluster-wide cost summary
+4. Review each NodePool before and after, its risk, and copy the NodePool change
 
 ### Example 2: Analyze Cluster Usage
 

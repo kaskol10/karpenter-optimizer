@@ -88,7 +88,7 @@ function Node({ n, box, dimmed, selected, onSelect, onExpand }) {
         {mid(name, 23)}
       </text>
       {lines.map((l, i) => (
-        <text key={l.key} x={box.x + 12} y={box.y + 36 + i * 15} className={cn('text-[11px]', TONE_TEXT[l.tone])}>
+        <text key={l.key} x={box.x + 12} y={box.y + 36 + i * 15} className={cn('text-xs', TONE_TEXT[l.tone])}>
           {l.text}
         </text>
       ))}

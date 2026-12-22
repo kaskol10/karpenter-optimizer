@@ -48,7 +48,13 @@ type NodePoolCapacityRecommendation struct {
 	UsedCPU                  float64            `json:"usedCPU,omitempty"`       // cores the pods really use, when a usage source exists
 	UsedMemory               float64            `json:"usedMemory,omitempty"`    // GiB the pods really use
 	UsageWindow              string             `json:"usageWindow,omitempty"`   // "p95 over 24h" or "live"
+	Risk                     string             `json:"risk,omitempty"`          // low, medium or high; only with a recommendation
+	RiskReasons              []string           `json:"riskReasons,omitempty"`
+	Patch                    *NodePoolPatch     `json:"patch,omitempty"` // the change to make in the NodePool
 }
+
+// CurrencySymbol is the symbol of the prices in a region.
+func CurrencySymbol(region string) string { return costCurrencySymbol(region) }
 
 func costCurrencySymbol(region string) string {
 	if awspricing.PricingCurrencyForRegion(region) == "CNY" {
@@ -61,15 +67,21 @@ func costCurrencySymbol(region string) string {
 // of nodes that holds the same pods. It keeps the pool's mix of Spot and
 // on-demand: that is a choice about risk, not about size.
 func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo, progressCallback func(string, float64)) ([]NodePoolCapacityRecommendation, error) {
-	return r.generateFromNodePools(ctx, nodePools, false, progressCallback)
+	return r.generateFromNodePools(ctx, nodePools, false, true, progressCallback)
+}
+
+// SizeNodePools gives the same recommendations without asking the language
+// model to explain them, for callers that run on a timer.
+func (r *Recommender) SizeNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo) ([]NodePoolCapacityRecommendation, error) {
+	return r.generateFromNodePools(ctx, nodePools, false, false, nil)
 }
 
 // GenerateSpotRecommendationsFromNodePools does the same with every node on Spot.
 func (r *Recommender) GenerateSpotRecommendationsFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo) ([]NodePoolCapacityRecommendation, error) {
-	return r.generateFromNodePools(ctx, nodePools, true, nil)
+	return r.generateFromNodePools(ctx, nodePools, true, true, nil)
 }
 
-func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo, allSpot bool, progressCallback func(string, float64)) ([]NodePoolCapacityRecommendation, error) {
+func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo, allSpot, explain bool, progressCallback func(string, float64)) ([]NodePoolCapacityRecommendation, error) {
 	var snap *usage.Snapshot
 	if r.usage != nil {
 		usageCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -210,6 +222,11 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 		}
 
 		demand := demandOf(np.ActualNodes, snap)
+		if rules, unchecked := instanceRulesOf(np.RawRequirements); unchecked == "" {
+			demand.rules = rules
+		} else if demand.skip == "" {
+			demand.skip = fmt.Sprintf("The NodePool limits its nodes by %s, which cannot be checked here, so no type is proposed.", unchecked)
+		}
 		var best setup
 		found := false
 		if demand.skip == "" {
@@ -279,7 +296,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			case currentCostUnknown:
 				reasoning += "Some nodes have no known price, so no saving can be worked out."
 			default:
-				reasoning += fmt.Sprintf("No setup of one instance type is at least %.0f%% cheaper.", minSavingsPercent)
+				reasoning += fmt.Sprintf("No instance type the NodePool allows is at least %.0f%% cheaper.", minSavingsPercent)
 			}
 
 			if progressCallback != nil {
@@ -321,9 +338,17 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 		if hasRecommendation && spotShare > 0 {
 			rec.Interruption = r.interruptionLabel(best.instanceType)
 		}
+		if hasRecommendation {
+			band := -1
+			if spotShare > 0 {
+				band = r.interruptionBand(best.instanceType)
+			}
+			rec.Risk, rec.RiskReasons = riskOf(rec, band)
+			rec.Patch = nodePoolPatch(np, append([]string{best.instanceType}, best.alternatives...))
+		}
 
 		// Generate AI-enhanced reasoning if Ollama is available
-		if r.llmClient != nil {
+		if explain && r.llmClient != nil {
 			aiReasoning := r.generateAIReasoning(ctx, reasoning, rec)
 			rec.AIReasoning = aiReasoning
 		}

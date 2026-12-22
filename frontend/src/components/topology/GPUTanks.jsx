@@ -98,7 +98,7 @@ export function GPUTanks({ layout, visibleKeys, fitMiB, copyPod, copiedKey, focu
                       title={`${key}\n${formatMiB(seg.memMiB)}${seg.placed ? '' : ' (card not known)'}`}
                     >
                       {visible && share >= LABEL_MIN_SHARE && (
-                        <CopyablePodName pod={seg.pod} onCopy={copyPod} copiedKey={copiedKey} className="px-1 text-[10px]" />
+                        <CopyablePodName pod={seg.pod} onCopy={copyPod} copiedKey={copiedKey} className="px-1 text-[11px]" />
                       )}
                     </div>
                   );
@@ -118,12 +118,12 @@ export function GPUTanks({ layout, visibleKeys, fitMiB, copyPod, copiedKey, focu
                   />
                 )}
                 {replicas.length > 0 && (
-                  <span className="absolute right-1 top-1 z-10 rounded bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+                  <span className="absolute right-1 top-1 z-10 rounded bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
                     {replicas.map((r) => `R${r}`).join(' ')}
                   </span>
                 )}
                 {usedShare < 0.85 && (
-                  <span className="absolute inset-x-0 top-1 text-center text-[10px] text-muted-foreground">
+                  <span className="absolute inset-x-0 top-1 text-center text-[11px] text-muted-foreground">
                     {formatMiB(gpu.freeMiB)} free
                   </span>
                 )}
@@ -133,7 +133,7 @@ export function GPUTanks({ layout, visibleKeys, fitMiB, copyPod, copiedKey, focu
                   type="button"
                   onClick={() => onSelectGpu(gpu.key)}
                   className={cn(
-                    'truncate text-center font-mono text-[10px] underline-offset-2 hover:underline',
+                    'truncate text-center font-mono text-[11px] underline-offset-2 hover:underline',
                     focused ? 'font-semibold text-primary' : 'text-muted-foreground',
                   )}
                   title={`${gpu.uuid || gpu.label}: zoom into this GPU`}
@@ -143,7 +143,7 @@ export function GPUTanks({ layout, visibleKeys, fitMiB, copyPod, copiedKey, focu
                 </button>
               ) : (
                 <span
-                  className={cn('truncate text-center font-mono text-[10px]', focused ? 'font-semibold text-primary' : 'text-muted-foreground')}
+                  className={cn('truncate text-center font-mono text-[11px]', focused ? 'font-semibold text-primary' : 'text-muted-foreground')}
                   title={gpu.uuid || undefined}
                 >
                   {gpu.label}

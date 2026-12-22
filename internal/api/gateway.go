@@ -40,34 +40,38 @@ func (s *Server) getServingGateway(c *gin.Context) {
 		return
 	}
 
-	if cached, ok := gatewayCache(); ok {
-		c.JSON(200, gin.H{"gateway": cached})
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
 	defer cancel()
 
-	pods, err := s.k8sClient.FindLiteLLMPods(ctx)
+	health, err := s.gatewayHealth(ctx)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	c.JSON(200, gin.H{"gateway": health})
+}
 
+// gatewayHealth probes the LiteLLM proxies, or returns the last result while
+// it is recent. nil without a proxy in the cluster: the frontend then hides
+// the gateway card.
+func (s *Server) gatewayHealth(ctx context.Context) (*litellm.GatewayHealth, error) {
+	if cached, ok := gatewayCache(); ok {
+		return &cached, nil
+	}
+	pods, err := s.k8sClient.FindLiteLLMPods(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(pods) == 0 {
+		return nil, nil
+	}
 	refs := make([]litellm.PodRef, 0, len(pods))
 	for _, p := range pods {
 		refs = append(refs, litellm.PodRef{IP: p.IP, Port: p.Port})
 	}
-
-	// No LiteLLM proxy in the cluster: the frontend hides the gateway card.
-	if len(refs) == 0 {
-		c.JSON(200, gin.H{"gateway": nil})
-		return
-	}
-
 	health := litellmProber.ProbeAll(ctx, refs)
 	storeGatewayCache(health)
-	c.JSON(200, gin.H{"gateway": health})
+	return &health, nil
 }
 
 func gatewayCache() (litellm.GatewayHealth, bool) {

@@ -27,7 +27,9 @@ func TestCapacityWhatIf(t *testing.T) {
 		}
 		return p, source, ok
 	}
-	node := func(it, ct string) kubernetes.NodeInfo { return kubernetes.NodeInfo{InstanceType: it, CapacityType: ct} }
+	node := func(it, ct string) kubernetes.NodeInfo {
+		return kubernetes.NodeInfo{InstanceType: it, CapacityType: ct}
+	}
 	is := func(c CapacityCost, want float64, source string) {
 		t.Helper()
 		if c.PerHour == nil || math.Abs(*c.PerHour-want) > 1e-9 || c.Source != source {

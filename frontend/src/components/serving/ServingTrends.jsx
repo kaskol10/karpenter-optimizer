@@ -65,25 +65,25 @@ export function ServingTrends({ history }) {
         className="w-full flex items-center gap-1.5 px-2 py-1.5 hover:bg-muted/40 text-left"
       >
         <History className="h-3 w-3 shrink-0 text-muted-foreground" />
-        <span className="text-[11px] font-semibold text-muted-foreground">Trends</span>
+        <span className="text-xs font-semibold text-muted-foreground">Trends</span>
         <span className="ml-auto flex items-center gap-1.5 min-w-0">
           {lastKV != null && (
-            <span className="text-[10px] font-mono text-muted-foreground">
+            <span className="text-[11px] font-mono text-muted-foreground">
               KV {lastKV.toFixed(1)}%
             </span>
           )}
           {lastTok != null && (
-            <span className="text-[10px] font-mono text-muted-foreground">
+            <span className="text-[11px] font-mono text-muted-foreground">
               {lastTok.toFixed(1)} tok/s
             </span>
           )}
           {lastIssue ? (
-            <span className="text-[10px] text-amber-700 flex items-center gap-0.5" title="Last time this pod was offline, had queued requests, preemptions, or KV cache pressure.">
+            <span className="text-[11px] text-amber-700 flex items-center gap-0.5" title="Last time this pod was offline, had queued requests, preemptions, or KV cache pressure.">
               <AlertTriangle className="h-3 w-3" />
               {formatRelativeTime(lastIssue)}
             </span>
           ) : (
-            <span className="text-[10px] text-green-700" title="No offline/queue/preemption/KV-pressure events in the window.">
+            <span className="text-[11px] text-green-700" title="No offline/queue/preemption/KV-pressure events in the window.">
               ok
             </span>
           )}
@@ -96,7 +96,7 @@ export function ServingTrends({ history }) {
             <div className="space-y-2">
               {series.map((s) => (
                 <div key={s.key}>
-                  <div className="flex justify-between text-[10px] mb-0.5">
+                  <div className="flex justify-between text-[11px] mb-0.5">
                     <span className="text-muted-foreground">{s.label}</span>
                     <span className="font-mono font-semibold">{s.fmt(s.points[s.points.length - 1].value)}</span>
                   </div>
@@ -106,16 +106,16 @@ export function ServingTrends({ history }) {
             </div>
           )}
           {lastIssue ? (
-            <p className="mt-1.5 text-[10px] text-amber-700 flex items-center gap-1" title="Last time this pod was offline, had queued requests, preemptions, or KV cache pressure.">
+            <p className="mt-1.5 text-[11px] text-amber-700 flex items-center gap-1" title="Last time this pod was offline, had queued requests, preemptions, or KV cache pressure.">
               <AlertTriangle className="h-3 w-3" />
               Last issue seen {formatRelativeTime(lastIssue)}
             </p>
           ) : (
-            <p className="mt-1.5 text-[10px] text-green-700 flex items-center gap-1" title="No offline/queue/preemption/KV-pressure events in the window.">
+            <p className="mt-1.5 text-[11px] text-green-700 flex items-center gap-1" title="No offline/queue/preemption/KV-pressure events in the window.">
               No issues in the window
             </p>
           )}
-          <p className="mt-1 text-[10px] text-muted-foreground">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             Sampled every 60s. An issue is offline, queued requests, new preemptions or KV cache at 85%+.
             History is kept in memory unless durable serving history is configured.
           </p>

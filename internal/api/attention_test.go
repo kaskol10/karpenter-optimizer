@@ -1,0 +1,212 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/karpenter-optimizer/internal/alerts"
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/litellm"
+	"github.com/karpenter-optimizer/internal/llmhealth"
+	"github.com/karpenter-optimizer/internal/recommender"
+)
+
+var attentionNow = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+func ago(d time.Duration) string { return attentionNow.Add(-d).Format(time.RFC3339) }
+
+func of[T any](v T) *T { return &v }
+
+func ids(items []AttentionItem) []string {
+	out := []string{}
+	for _, i := range items {
+		out = append(out, i.ID)
+	}
+	return out
+}
+
+func TestBuildAttentionRanksAndExplains(t *testing.T) {
+	in := attentionInput{
+		now:      attentionNow,
+		currency: "$",
+		nodes: []kubernetes.NodeInfo{
+			{Name: "ok"},
+			{Name: "down", NotReady: &kubernetes.NodeNotReady{Since: ago(4 * time.Hour), Reason: "NodeStatusUnknown"}},
+			{Name: "gpu", GPUCapacity: 4, InstanceType: "g5.12xlarge", CreationTime: ago(2 * time.Hour)},
+			{Name: "gpu-new", GPUCapacity: 1, CreationTime: ago(time.Minute)},
+			{Name: "gpu-used", GPUCapacity: 1, GPUAllocated: 1, CreationTime: ago(2 * time.Hour)},
+		},
+		deadPods: map[string][]kubernetes.PodInfo{"down": {
+			{Namespace: "shop", WorkloadName: "db", WorkloadType: "statefulset", Phase: "Running"},
+			{Namespace: "shop", WorkloadName: "db", WorkloadType: "statefulset", Phase: "Running"},
+			{Namespace: "shop", WorkloadName: "web", WorkloadType: "deployment", Phase: "Running"},
+			{Namespace: "shop", WorkloadName: "old-job", WorkloadType: "pod", Phase: "Succeeded"},
+			{Namespace: "kube-system", WorkloadName: "agent", WorkloadType: "daemonset", Phase: "Running"},
+		}},
+		pending: []kubernetes.PendingPod{
+			{Namespace: "shop", Name: "web-1", WorkloadName: "web", Since: attentionNow.Add(-time.Hour), Reason: "Unschedulable", Message: "0/3 nodes are available: 3 Insufficient cpu."},
+			{Namespace: "shop", Name: "api-1", WorkloadName: "api", Since: attentionNow.Add(-2 * time.Hour), Reason: "Unschedulable", Message: "0/3 nodes are available: 3 Insufficient cpu."},
+			{Namespace: "shop", Name: "web-2", Since: attentionNow.Add(-time.Minute), Reason: "Unschedulable"},
+			{Namespace: "shop", Name: "db-0", NodeName: "ok", Since: attentionNow.Add(-time.Hour), Reason: "ContainerCreating"},
+		},
+		disruptions: []kubernetes.NodeDisruptionInfo{
+			{NodeName: "stuck", IsBlocked: true, NodeStillExists: true, InstanceType: "m5.large", FirstSeen: ago(time.Hour), BlockingPDBDetails: []kubernetes.PDBBlockingInfo{{PDBName: "shop/web"}}},
+			{NodeName: "down", IsBlocked: true, NodeStillExists: true},
+			{NodeName: "moving", NodeStillExists: true},
+		},
+		serving: []llmhealth.PodHealth{
+			{Namespace: "llm", Name: "a", Online: true, Waiting: 3},
+			{Namespace: "llm", Name: "b", Model: "model-b", Online: true, KVCachePercent: of(91.0), PreemptionsRecent: of(int64(1))},
+			{Namespace: "llm", Name: "c", Error: "connection refused"},
+		},
+		gateway: &litellm.GatewayHealth{Online: true, Pods: 2, ErrorRatePct: of(7.5), FailedRequests: 75, TotalRequests: 1000},
+		firing: []alerts.FiringAlert{
+			{ID: alerts.CondServingOffline, Title: "Serving pod offline", Severity: alerts.SeverityCritical, Since: attentionNow},
+			{ID: alerts.CondCostSpike, Title: "Cluster cost spike", Severity: alerts.SeverityWarning, Since: attentionNow},
+		},
+		savings: []recommender.NodePoolCapacityRecommendation{
+			{NodePoolName: "fine"},
+			{NodePoolName: "big", HasRecommendation: true, RecommendedNodes: 5, RecommendedInstanceTypes: []string{"m6g.xlarge"}, CurrentInstanceTypes: []string{"m5.xlarge (7)"},
+				CurrentCPUUsed: 4, CurrentCPUCapacity: 10, CurrentMemoryUsed: 5, CurrentMemoryCapacity: 10, CostSavings: 0.1, CostSavingsPercent: 23, Risk: "low"},
+		},
+		price: func(instanceType, _ string) (float64, string, bool) {
+			return map[string]float64{"g5.12xlarge": 5, "m5.large": 0.1}[instanceType], "aws-pricing-api", true
+		},
+	}
+	items := buildAttention(in)
+	want := []string{
+		"node-down/down", "serving-offline/llm/c",
+		"pods-pending/ContainerCreating", "pods-pending/Unschedulable", "drain-blocked/stuck", "serving-pressure/llm/b", "gateway", "alert/cost_spike",
+		"gpu-idle/gpu", "saving/big",
+	}
+	if got := ids(items); !reflect.DeepEqual(got, want) {
+		t.Fatalf("items =\n%v\nwant\n%v", got, want)
+	}
+	text := func(id string) string {
+		for _, i := range items {
+			if i.ID == id {
+				return i.Title + " | " + strings.Join(i.Evidence, " ") + " | " + i.Path
+			}
+		}
+		return ""
+	}
+	for id, parts := range map[string][]string{
+		"node-down/down":             {"stopped reporting", "another node: shop/web.", "comes back: shop/db.", "pods of 1 other workload.", "node=down"},
+		"pods-pending/Unschedulable": {"No node takes 1 pod", "shop/api-1", "Insufficient cpu"},
+		"drain-blocked/stuck":        {"shop/web", "$0.10 an hour"},
+		"serving-pressure/llm/b":     {"model-b (llm/b)", "91% full", "1 preemption", "pod=llm%2Fb"},
+		"gateway":                    {"7.5%", "75 of 1000"},
+		"gpu-idle/gpu":               {"4 GPUs", "$5.00 an hour"},
+		"saving/big":                 {"$73 less a month (23%)", "40% of the CPU and 50% of the memory", "5 × m6g.xlarge", "Risk: low", "pool=big"},
+	} {
+		for _, part := range parts {
+			if !strings.Contains(text(id), part) {
+				t.Errorf("%s = %q, missing %q", id, text(id), part)
+			}
+		}
+	}
+	if items[len(items)-1].Basis != basisEstimated || items[0].Basis != basisMeasured {
+		t.Error("a saving is an estimate, a node that is down is not")
+	}
+}
+
+func TestBuildAttentionEmpty(t *testing.T) {
+	items := buildAttention(attentionInput{now: attentionNow, gateway: &litellm.GatewayHealth{AuthError: "401"}})
+	if items == nil || len(items) != 0 {
+		t.Errorf("items = %v, want an empty list (JSON [], not null)", items)
+	}
+}
+
+func TestAttentionEndpoint(t *testing.T) {
+	servingCacheMu.Lock()
+	servingCachePods = nil
+	servingCacheMu.Unlock()
+	gatewayCacheMu.Lock()
+	gatewayCacheOK = false
+	gatewayCacheMu.Unlock()
+
+	s := setupTestServer()
+	defer s.Close()
+	s.karpenterDetected = false
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset(
+		&corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web-1", CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour))},
+			Status:     corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "0/1 nodes"}}},
+		},
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web-2"}, Status: corev1.PodStatus{Phase: corev1.PodRunning}},
+	))
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/attention", nil))
+	var got AttentionReport
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if !reflect.DeepEqual(ids(got.Items), []string{"pods-pending/Unschedulable"}) {
+		t.Errorf("items = %v", ids(got.Items))
+	}
+	if len(got.Checks) < 3 || !got.Checks[0].OK || got.CheckedAt == "" {
+		t.Errorf("checks = %+v", got.Checks)
+	}
+	if again := s.attentionReport(context.Background()); again.CheckedAt != got.CheckedAt {
+		t.Error("the report was built twice within its cache time")
+	}
+}
+
+func TestSavingsNeedsKarpenter(t *testing.T) {
+	s := setupTestServer()
+	defer s.Close()
+	s.karpenterDetected = false
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+	if res, running := s.savingsNow(); running || res.err == nil {
+		t.Errorf("savingsNow = %+v, %v", res, running)
+	}
+	if _, err := s.savingsWait(context.Background(), true); err == nil {
+		t.Error("savingsWait without Karpenter must fail")
+	}
+}
+
+func TestSavingsCacheReusesAndForces(t *testing.T) {
+	s := setupTestServer()
+	defer s.Close()
+	s.karpenterDetected = true
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+	s.savings.last = savingsResult{recs: []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a"}}, asOf: time.Now()}
+	if res, running := s.savingsNow(); running || len(res.recs) != 1 {
+		t.Errorf("a fresh sizing was not reused: %+v, running %v", res, running)
+	}
+	// Too old to show; the new run is already going (done is set by hand, so
+	// nothing reaches for a cluster).
+	s.savings.last.asOf = time.Now().Add(-2 * time.Hour)
+	s.savings.done = make(chan struct{})
+	if res, running := s.savingsNow(); !running || res.recs != nil {
+		t.Errorf("a two-hour-old sizing: %+v, running %v", res, running)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.savingsWait(ctx, false); err == nil {
+		t.Error("a caller that gives up must not get a stale answer")
+	}
+}
+
+func TestShortNodeAndSentence(t *testing.T) {
+	for in, want := range map[string]string{
+		"ip-10-0-0-1.eu-west-1.compute.internal": "ip-10-0-0-1", "gpu-1.example.com": "gpu-1.example.com", "node": "node",
+	} {
+		if got := shortNode(in); got != want {
+			t.Errorf("shortNode(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if sentence("no replica.") != "No replica." || sentence(" ") != "" {
+		t.Error("sentence")
+	}
+}

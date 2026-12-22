@@ -1,0 +1,614 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/alerts"
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/litellm"
+	"github.com/karpenter-optimizer/internal/llmhealth"
+	"github.com/karpenter-optimizer/internal/recommender"
+	"github.com/karpenter-optimizer/internal/spotmarket"
+)
+
+// Severities of an AttentionItem, the most urgent first.
+const (
+	severityCritical = "critical" // something is down
+	severityWarning  = "warning"  // something is stuck or at risk
+	severitySaving   = "saving"   // nothing is wrong, but it costs more than it has to
+)
+
+// Whether an item states what was observed or what was worked out.
+const (
+	basisMeasured  = "measured"
+	basisEstimated = "estimated"
+)
+
+const (
+	attentionCacheTTL = 15 * time.Second
+	attentionTimeout  = 45 * time.Second
+	// pendingGrace leaves out pods that wait for a node Karpenter is starting.
+	pendingGrace = 5 * time.Minute
+	// idleGPUGrace leaves out GPU nodes that are still loading a model or have
+	// just lost one.
+	idleGPUGrace = 30 * time.Minute
+	// kvPressurePct and gatewayErrorPct match the Serving page and the alert
+	// defaults.
+	kvPressurePct   = 85.0
+	gatewayErrorPct = 5.0
+	// riskyBand is the interruption band from which Spot nodes are listed:
+	// 15-20% or more.
+	riskyBand = 3
+	// maxNames is how many names an item spells out.
+	maxNames      = 5
+	hoursPerMonth = 730
+)
+
+// AttentionItem is one thing worth looking at: what is wrong, how we know, and
+// where to act on it.
+type AttentionItem struct {
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Severity string   `json:"severity"`
+	Title    string   `json:"title"`
+	Evidence []string `json:"evidence,omitempty"`
+	Basis    string   `json:"basis"`           // measured or estimated
+	Since    string   `json:"since,omitempty"` // RFC3339
+	// CostPerHour is what it costs while it lasts, or what the saving is worth.
+	CostPerHour float64 `json:"costPerHour,omitempty"`
+	Action      string  `json:"action"` // label of the link
+	Path        string  `json:"path"`   // the page of this app to open
+}
+
+// AttentionCheck is one thing that was looked at. An empty list only means
+// "all fine" for the checks that ran.
+type AttentionCheck struct {
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`             // it could be checked
+	Note string `json:"note,omitempty"` // why not, or what is still running
+}
+
+// AttentionReport is the ranked list and what it is based on.
+type AttentionReport struct {
+	Items     []AttentionItem  `json:"items"`
+	Checks    []AttentionCheck `json:"checks"`
+	CheckedAt string           `json:"checkedAt"`
+}
+
+// attentionInput is everything the list is built from.
+type attentionInput struct {
+	now         time.Time
+	currency    string // symbol
+	nodes       []kubernetes.NodeInfo
+	deadPods    map[string][]kubernetes.PodInfo // by node, only nodes that are down
+	pending     []kubernetes.PendingPod
+	disruptions []kubernetes.NodeDisruptionInfo
+	serving     []llmhealth.PodHealth
+	gateway     *litellm.GatewayHealth
+	firing      []alerts.FiringAlert
+	savings     []recommender.NodePoolCapacityRecommendation
+	price       nodePrice
+	spot        *spotmarket.Market
+}
+
+type attentionCache struct {
+	mu   sync.Mutex // held while building, so requests share one build
+	at   time.Time
+	last *AttentionReport
+}
+
+// GetAttention godoc
+// @Summary      What needs attention
+// @Description  Ranked list of what is down, stuck, at risk or costs more than it has to, each with its evidence and the page to act on it, plus which checks ran.
+// @Tags         cluster
+// @Produce      json
+// @Success      200  {object}  AttentionReport
+// @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
+// @Router       /attention [get]
+func (s *Server) getAttention(c *gin.Context) {
+	if s.k8sClient == nil {
+		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	c.JSON(200, s.attentionReport(c.Request.Context()))
+}
+
+// attentionReport runs every check, at most once per attentionCacheTTL. A
+// check that fails is reported as such and does not stop the others.
+func (s *Server) attentionReport(ctx context.Context) *AttentionReport {
+	c := &s.attention
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last != nil && time.Since(c.at) < attentionCacheTTL {
+		return c.last
+	}
+	// The result is shared, so one caller going away must not cut it short.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), attentionTimeout)
+	defer cancel()
+
+	in, checks := s.gatherAttention(ctx)
+	report := &AttentionReport{Items: buildAttention(in), Checks: checks, CheckedAt: in.now.UTC().Format(time.RFC3339)}
+	c.last, c.at = report, time.Now()
+	return report
+}
+
+func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []AttentionCheck) {
+	in := attentionInput{
+		now:      time.Now(),
+		currency: recommender.CurrencySymbol(s.config.AWSRegion),
+		price:    s.instancePricer(ctx),
+		spot:     s.spotMarket,
+	}
+	var checks []AttentionCheck
+	check := func(name string, err error) {
+		ch := AttentionCheck{Name: name, OK: err == nil}
+		if err != nil {
+			ch.Note = err.Error()
+		}
+		checks = append(checks, ch)
+	}
+
+	var err error
+	in.nodes, err = s.k8sClient.GetAllNodesWithUsage(ctx)
+	if err == nil {
+		in.deadPods, err = s.podsOnDeadNodes(ctx, in.nodes, in.now)
+	}
+	check("Nodes", err)
+
+	in.pending, err = s.k8sClient.ListPendingPods(ctx)
+	check("Pods waiting to start", err)
+
+	in.disruptions, err = s.k8sClient.GetNodeDisruptions(ctx, 24)
+	check("Node disruptions", err)
+
+	in.serving, err = s.servingHealth(ctx)
+	if err != nil || len(in.serving) > 0 {
+		check("Model servers", err)
+	}
+	in.gateway, err = s.gatewayHealth(ctx)
+	if err != nil || in.gateway != nil {
+		check("LLM gateway", err)
+	}
+	if s.alertsManager != nil {
+		if enabled, firing := s.alertsManager.Status(); enabled {
+			in.firing = firing
+			check("Alerts", nil)
+		}
+	}
+	if !s.spotMarket.AsOf().IsZero() {
+		check("Spot interruption rates", nil)
+	}
+	if s.hasKarpenter() {
+		res, running := s.savingsNow()
+		in.savings = res.recs
+		switch {
+		case !res.asOf.IsZero():
+			check("NodePool sizes", nil)
+		case running:
+			check("NodePool sizes", errors.New("still being worked out"))
+		default:
+			check("NodePool sizes", res.err)
+		}
+	}
+	return in, checks
+}
+
+func (s *Server) podsOnDeadNodes(ctx context.Context, nodes []kubernetes.NodeInfo, now time.Time) (map[string][]kubernetes.PodInfo, error) {
+	dead := map[string]bool{}
+	for _, n := range notReadyNodes(nodes, now) {
+		dead[n.Name] = true
+	}
+	pods, err := s.k8sClient.GetPodsOnNodes(ctx, dead)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]kubernetes.PodInfo{}
+	for _, p := range pods {
+		out[p.NodeName] = append(out[p.NodeName], p)
+	}
+	return out, nil
+}
+
+// buildAttention turns what was gathered into the ranked list.
+func buildAttention(in attentionInput) []AttentionItem {
+	items := []AttentionItem{}
+	dead := map[string]bool{}
+	for _, n := range notReadyNodes(in.nodes, in.now) {
+		dead[n.Name] = true
+		items = append(items, deadNodeItem(in, n))
+	}
+	items = append(items, pendingItems(in)...)
+	items = append(items, blockedItems(in, dead)...)
+	items = append(items, servingItems(in)...)
+	items = append(items, gatewayItems(in)...)
+	items = append(items, alertItems(in, items)...)
+	items = append(items, spotRiskItems(in)...)
+	items = append(items, idleGPUItems(in, dead)...)
+	items = append(items, savingItems(in)...)
+
+	rank := map[string]int{severityCritical: 0, severityWarning: 1, severitySaving: 2}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.Severity != b.Severity {
+			return rank[a.Severity] < rank[b.Severity]
+		}
+		return a.Severity == severitySaving && a.CostPerHour > b.CostPerHour
+	})
+	return items
+}
+
+func deadNodeItem(in attentionInput, n NotReadyNode) AttentionItem {
+	item := AttentionItem{
+		ID: "node-down/" + n.Name, Kind: "node-down", Severity: severityCritical, Basis: basisMeasured, Since: n.Since,
+		Title:  fmt.Sprintf("Node %s is not ready", shortNode(n.Name)),
+		Action: "See what is on it",
+		Path:   pathTo("/cluster/topology", "node", n.Name),
+	}
+	if n.Reason == "NodeStatusUnknown" {
+		item.Evidence = append(item.Evidence, "It stopped reporting to Kubernetes.")
+	} else if n.Reason != "" {
+		item.Evidence = append(item.Evidence, "Reported reason: "+n.Reason+".")
+	}
+	workloads := workloadsOn(in.deadPods[n.Name])
+	stuck := map[string]bool{}
+	for _, p := range in.pending {
+		if name := p.Namespace + "/" + p.WorkloadName; workloads[name] != "" && in.now.Sub(p.Since) >= pendingGrace {
+			stuck[name] = true
+		}
+	}
+	if len(stuck) > 0 {
+		item.Evidence = append(item.Evidence, "Still waiting to start on another node: "+names(sortedKeysOf(stuck))+".")
+	}
+	// A StatefulSet does not replace a pod until the old one is gone.
+	held := map[string]bool{}
+	for name, kind := range workloads {
+		if kind == "statefulset" {
+			held[name] = true
+		}
+	}
+	if len(held) > 0 {
+		item.Evidence = append(item.Evidence, "StatefulSet pods held on it, not replaced until the node is removed or comes back: "+names(sortedKeysOf(held))+".")
+	}
+	if rest := len(workloads) - len(held); rest > 0 {
+		item.Evidence = append(item.Evidence, fmt.Sprintf("It also ran pods of %s.", count(rest, "other workload")))
+	}
+	return item
+}
+
+// workloadsOn is the workloads with live pods on a node, by name, with their
+// type. DaemonSets are left out: they belong to the node.
+func workloadsOn(pods []kubernetes.PodInfo) map[string]string {
+	out := map[string]string{}
+	for _, p := range pods {
+		if p.WorkloadType != "daemonset" && p.Phase != "Succeeded" && p.Phase != "Failed" {
+			out[p.Namespace+"/"+p.WorkloadName] = p.WorkloadType
+		}
+	}
+	return out
+}
+
+// pendingItems groups waiting pods by cause: no node takes them, or the node
+// they are on cannot start them. Pods that wait because their old node is down
+// are left to that node's item.
+func pendingItems(in attentionInput) []AttentionItem {
+	explained := map[string]bool{}
+	for _, pods := range in.deadPods {
+		for name := range workloadsOn(pods) {
+			explained[name] = true
+		}
+	}
+	groups := map[string][]kubernetes.PendingPod{}
+	for _, p := range in.pending {
+		if in.now.Sub(p.Since) < pendingGrace || explained[p.Namespace+"/"+p.WorkloadName] {
+			continue
+		}
+		key := p.Reason
+		if p.NodeName == "" {
+			key = "Unschedulable"
+		}
+		groups[key] = append(groups[key], p)
+	}
+	var items []AttentionItem
+	for _, reason := range sortedKeysOf(groups) {
+		pods := groups[reason]
+		sort.Slice(pods, func(i, j int) bool { return pods[i].Since.Before(pods[j].Since) })
+		first := pods[0]
+		var list []string
+		for _, p := range pods {
+			list = append(list, p.Namespace+"/"+p.Name)
+		}
+		item := AttentionItem{
+			ID: "pods-pending/" + reason, Kind: "pods-pending", Severity: severityWarning, Basis: basisMeasured,
+			Since:    first.Since.UTC().Format(time.RFC3339),
+			Title:    fmt.Sprintf("%s cannot start: %s", count(len(pods), "pod"), reason),
+			Evidence: []string{names(list) + "."},
+			Action:   "See the pod",
+			Path:     "/cluster/topology?" + url.Values{"node": {first.NodeName}, "pod": {first.Namespace + "/" + first.Name}}.Encode(),
+		}
+		if first.NodeName == "" {
+			item.Title = fmt.Sprintf("No node takes %s", count(len(pods), "pod"))
+			item.Action, item.Path = "Open the topology", "/cluster/topology"
+			if first.Message != "" {
+				item.Evidence = append(item.Evidence, "Scheduler: "+first.Message)
+			}
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func blockedItems(in attentionInput, dead map[string]bool) []AttentionItem {
+	var items []AttentionItem
+	for _, d := range in.disruptions {
+		// A node that is down is listed already, with the reason that matters.
+		if !d.IsBlocked || !d.NodeStillExists || dead[d.NodeName] {
+			continue
+		}
+		item := AttentionItem{
+			ID: "drain-blocked/" + d.NodeName, Kind: "drain-blocked", Severity: severityWarning, Basis: basisMeasured, Since: d.FirstSeen,
+			Title:  fmt.Sprintf("Karpenter cannot remove node %s", shortNode(d.NodeName)),
+			Action: "See what blocks it",
+			Path:   "/cluster/disruptions",
+		}
+		var pdbs []string
+		for _, p := range d.BlockingPDBDetails {
+			pdbs = append(pdbs, p.PDBName)
+		}
+		if len(pdbs) > 0 {
+			item.Evidence = append(item.Evidence, "Disruption budgets that allow no eviction: "+names(pdbs)+".")
+		} else if d.BlockingReason != "" {
+			item.Evidence = append(item.Evidence, sentence(d.BlockingReason))
+		}
+		if in.price != nil && d.InstanceType != "" {
+			if cost, _, ok := in.price(d.InstanceType, pricedCapacityType(d.CapacityType)); ok {
+				item.CostPerHour = cost
+				item.Evidence = append(item.Evidence, fmt.Sprintf("It costs %s%.2f an hour while it stays.", in.currency, cost))
+			}
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func servingItems(in attentionInput) []AttentionItem {
+	var items []AttentionItem
+	for _, p := range in.serving {
+		name := p.Namespace + "/" + p.Name
+		item := AttentionItem{Basis: basisMeasured, Action: "Open the server", Path: pathTo("/inference/serving", "pod", name)}
+		label := name
+		if p.Model != "" {
+			label = p.Model + " (" + name + ")"
+		}
+		if !p.Online {
+			item.ID, item.Kind, item.Severity = "serving-offline/"+name, "serving-offline", severityCritical
+			item.Title = "Model server " + label + " does not answer this app"
+			if p.Error != "" {
+				item.Evidence = []string{sentence(p.Error)}
+			}
+			items = append(items, item)
+			continue
+		}
+		if p.PreemptionsRecent != nil && *p.PreemptionsRecent > 0 {
+			item.Evidence = append(item.Evidence, fmt.Sprintf("%s in the last 5 minutes: requests ran again because the KV cache was full.", count(int(*p.PreemptionsRecent), "preemption")))
+		}
+		if p.KVCachePercent != nil && *p.KVCachePercent >= kvPressurePct {
+			item.Evidence = append(item.Evidence, fmt.Sprintf("KV cache is %.0f%% full.", *p.KVCachePercent))
+		}
+		if len(item.Evidence) == 0 {
+			continue // a queue alone is normal under load
+		}
+		if p.Waiting > 0 {
+			item.Evidence = append(item.Evidence, fmt.Sprintf("%s waiting.", count(p.Waiting, "request")))
+		}
+		item.ID, item.Kind, item.Severity = "serving-pressure/"+name, "serving-pressure", severityWarning
+		item.Title = "Model server " + label + " is short of GPU memory"
+		items = append(items, item)
+	}
+	return items
+}
+
+func gatewayItems(in attentionInput) []AttentionItem {
+	g := in.gateway
+	if g == nil || g.AuthError != "" {
+		return nil // no gateway, or its metrics need a key: nothing is known
+	}
+	item := AttentionItem{ID: "gateway", Kind: "gateway", Severity: severityCritical, Basis: basisMeasured, Action: "Open the gateway", Path: "/inference/gateway"}
+	switch {
+	case !g.Online:
+		item.Title = "The LLM gateway does not answer this app"
+		if g.Error != "" {
+			item.Evidence = []string{sentence(g.Error)}
+		}
+	case g.ErrorRatePct != nil && *g.ErrorRatePct > gatewayErrorPct:
+		item.Severity = severityWarning
+		item.Title = fmt.Sprintf("%.1f%% of the gateway's requests failed", *g.ErrorRatePct)
+		item.Evidence = []string{fmt.Sprintf("%d of %d since its pods started.", g.FailedRequests, g.TotalRequests)}
+	default:
+		return nil
+	}
+	return []AttentionItem{item}
+}
+
+// alertKinds are the items that already say what an alert says, with detail.
+var alertKinds = map[string][]string{
+	alerts.CondDisruptionBlocked: {"drain-blocked", "node-down"},
+	alerts.CondServingPressure:   {"serving-pressure"},
+	alerts.CondServingOffline:    {"serving-offline"},
+	alerts.CondGateway:           {"gateway"},
+}
+
+// alertItems adds the firing alerts no other item covers.
+func alertItems(in attentionInput, items []AttentionItem) []AttentionItem {
+	have := map[string]bool{}
+	for _, item := range items {
+		have[item.Kind] = true
+	}
+	var out []AttentionItem
+next:
+	for _, a := range in.firing {
+		for _, kind := range alertKinds[a.ID] {
+			if have[kind] {
+				continue next
+			}
+		}
+		severity := severityWarning
+		if a.Severity == alerts.SeverityCritical {
+			severity = severityCritical
+		}
+		path, action := "/", "Open the overview"
+		switch a.ID {
+		case alerts.CondDisruptionBlocked:
+			path, action = "/cluster/disruptions", "Open disruptions"
+		case alerts.CondServingPressure, alerts.CondServingOffline:
+			path, action = "/inference/serving", "Open serving"
+		case alerts.CondGateway:
+			path, action = "/inference/gateway", "Open the gateway"
+		case alerts.CondCostSpike:
+			path, action = pathTo("/cluster/topology", "lens", "cost"), "See cost by node"
+		}
+		out = append(out, AttentionItem{
+			ID: "alert/" + a.ID, Kind: "alert", Severity: severity, Title: a.Title, Basis: basisMeasured,
+			Since: a.Since.UTC().Format(time.RFC3339), Evidence: []string{"This alert is firing."}, Action: action, Path: path,
+		})
+	}
+	return out
+}
+
+func spotRiskItems(in attentionInput) []AttentionItem {
+	nodes := map[string]int{}
+	total := 0
+	for _, n := range in.nodes {
+		if n.CapacityType != "spot" {
+			continue
+		}
+		if r := interruptionOf(in.spot, n.InstanceType); r != nil && r.Band >= riskyBand {
+			nodes[fmt.Sprintf("%s (%s)", n.InstanceType, r.Label)]++
+			total++
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	return []AttentionItem{{
+		ID: "spot-risk", Kind: "spot-risk", Severity: severityWarning, Basis: basisMeasured,
+		Title: fmt.Sprintf("%s on types AWS often takes back", count(total, "Spot node")),
+		Evidence: []string{
+			"Share taken back last month, region-wide: " + names(sortedKeysOf(nodes)) + ".",
+			"It says how risky the type is, not that these nodes are about to go.",
+		},
+		Action: "See them in the topology", Path: pathTo("/cluster/topology", "lens", "interruption"),
+	}}
+}
+
+func idleGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
+	var items []AttentionItem
+	for _, n := range in.nodes {
+		if n.GPUCapacity <= 0 || n.GPUAllocated > 0 || n.GPUPods > 0 || n.PodsUnknown || dead[n.Name] {
+			continue
+		}
+		created, err := time.Parse(time.RFC3339, n.CreationTime)
+		if err != nil || in.now.Sub(created) < idleGPUGrace {
+			continue
+		}
+		item := AttentionItem{
+			ID: "gpu-idle/" + n.Name, Kind: "gpu-idle", Severity: severitySaving, Basis: basisMeasured,
+			Title:    fmt.Sprintf("No pod uses the GPUs of node %s", shortNode(n.Name)),
+			Evidence: []string{fmt.Sprintf("%s, none requested by a pod.", count(int(n.GPUCapacity), "GPU"))},
+			Action:   "See the node", Path: pathTo("/cluster/topology", "node", n.Name),
+		}
+		if in.price != nil && n.InstanceType != "" {
+			if cost, _, ok := in.price(n.InstanceType, pricedCapacityType(n.CapacityType)); ok {
+				item.CostPerHour = cost
+				item.Evidence = append(item.Evidence, fmt.Sprintf("The node costs %s%.2f an hour.", in.currency, cost))
+			}
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func savingItems(in attentionInput) []AttentionItem {
+	var items []AttentionItem
+	for _, r := range in.savings {
+		if !r.HasRecommendation || len(r.RecommendedInstanceTypes) == 0 {
+			continue
+		}
+		evidence := []string{
+			fmt.Sprintf("Its pods request %s of the CPU and %s of the memory.", percent(r.CurrentCPUUsed, r.CurrentCPUCapacity), percent(r.CurrentMemoryUsed, r.CurrentMemoryCapacity)),
+			fmt.Sprintf("%d × %s would hold them, instead of %s.", r.RecommendedNodes, r.RecommendedInstanceTypes[0], strings.Join(r.CurrentInstanceTypes, ", ")),
+		}
+		if r.Risk != "" {
+			evidence = append(evidence, "Risk: "+r.Risk+".")
+		}
+		items = append(items, AttentionItem{
+			ID: "saving/" + r.NodePoolName, Kind: "saving", Severity: severitySaving, Basis: basisEstimated,
+			Title:    fmt.Sprintf("NodePool %s could cost %s%.0f less a month (%.0f%%)", r.NodePoolName, in.currency, r.CostSavings*hoursPerMonth, r.CostSavingsPercent),
+			Evidence: evidence, CostPerHour: r.CostSavings,
+			Action: "See the smaller setup", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
+		})
+	}
+	return items
+}
+
+func pathTo(path, key, value string) string {
+	if value == "" {
+		return path
+	}
+	return path + "?" + url.Values{key: {value}}.Encode()
+}
+
+func count(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// names joins a list, spelling out the first few.
+func names(list []string) string {
+	if len(list) <= maxNames {
+		return strings.Join(list, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(list[:maxNames], ", "), len(list)-maxNames)
+}
+
+func percent(part, whole float64) string {
+	if whole <= 0 {
+		return "an unknown share"
+	}
+	return fmt.Sprintf("%.0f%%", part/whole*100)
+}
+
+func sentence(s string) string {
+	s = strings.TrimRight(strings.TrimSpace(s), ".")
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + s[1:] + "."
+}
+
+// shortNode drops the domain AWS gives every node of a region.
+func shortNode(name string) string {
+	if host, domain, ok := strings.Cut(name, "."); ok && strings.HasSuffix(domain, "compute.internal") {
+		return host
+	}
+	return name
+}
+
+func sortedKeysOf[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

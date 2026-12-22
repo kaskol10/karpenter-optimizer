@@ -90,7 +90,7 @@ export function CopyableNode({ name, copyValue }) {
       type="button"
       onClick={copy}
       title={`${copyValue || name} — click to copy`}
-      className="inline-flex items-center gap-1 font-mono text-[11px] max-w-full cursor-pointer truncate text-left hover:underline"
+      className="inline-flex items-center gap-1 font-mono text-xs max-w-full cursor-pointer truncate text-left hover:underline"
     >
       <Server className="h-3 w-3 shrink-0 text-muted-foreground" />
       <span className="truncate">{copied ? 'Copied' : name}</span>

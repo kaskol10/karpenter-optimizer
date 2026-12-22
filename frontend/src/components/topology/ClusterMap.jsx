@@ -54,7 +54,7 @@ export function ClusterMap({ nodes, lens, ctx, onSelectNode, onSelectPool, drain
           <div className="space-y-2">
             {group.zones.map((zone) => (
               <div key={zone.zone} className="flex items-start gap-3">
-                <span className="w-20 shrink-0 pt-0.5 text-[11px] text-muted-foreground">{zone.zone}</span>
+                <span className="w-20 shrink-0 pt-0.5 text-xs text-muted-foreground">{zone.zone}</span>
                 <ul className="flex flex-wrap items-end gap-1" aria-label={`${group.pool} in ${zone.zone}`}>
                   {zone.nodes.map((node) => {
                     const c = lensColor(lens, node, ctx);

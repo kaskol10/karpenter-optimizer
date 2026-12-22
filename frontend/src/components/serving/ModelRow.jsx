@@ -22,11 +22,11 @@ const fmtRate = (v, unit) => (v == null ? '–' : `${v >= 100 ? v.toFixed(0) : v
 function Stat({ label, value, title, tip, sub, subClassName }) {
   return (
     <span className="flex flex-col leading-tight" title={title}>
-      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
         {tip ? <MetricTip label={label} tip={tip} /> : label}
       </span>
       <span className="tabular-nums font-medium">{value}</span>
-      {sub && <span className={cn('text-[10px] tabular-nums', subClassName || 'text-muted-foreground')}>{sub}</span>}
+      {sub && <span className={cn('text-[11px] tabular-nums', subClassName || 'text-muted-foreground')}>{sub}</span>}
     </span>
   );
 }
@@ -105,7 +105,7 @@ export function ModelRow({ group, cost, headroom, gateway, onOpenGateway, expand
             {group.model}
           </span>
           {worst.tone !== 'green' && (
-            <span className={cn('shrink-0 rounded border px-1.5 text-[10px] font-semibold', STATUS_TONE_CLASSES[worst.tone])}>
+            <span className={cn('shrink-0 rounded border px-1.5 text-[11px] font-semibold', STATUS_TONE_CLASSES[worst.tone])}>
               {worst.label}
             </span>
           )}

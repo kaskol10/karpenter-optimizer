@@ -61,6 +61,57 @@ Get cluster-wide statistics.
 }
 ```
 
+### What Needs Attention
+
+```http
+GET /api/v1/attention
+```
+
+A ranked list: what is down (`critical`), stuck or at risk (`warning`), and what costs more than it has to (`saving`). Built at most every 15 seconds.
+
+**Response**:
+```json
+{
+  "items": [
+    {
+      "id": "node-down/node-a",
+      "kind": "node-down",
+      "severity": "critical",
+      "title": "Node node-a is not ready",
+      "evidence": ["It stopped reporting to Kubernetes.", "Still waiting to start on another node: shop/web."],
+      "basis": "measured",
+      "since": "2026-01-01T08:00:00Z",
+      "action": "See what is on it",
+      "path": "/cluster/topology?node=node-a"
+    }
+  ],
+  "checks": [
+    { "name": "Nodes", "ok": true },
+    { "name": "NodePool sizes", "ok": false, "note": "still being worked out" }
+  ],
+  "checkedAt": "2026-01-01T12:00:00Z"
+}
+```
+
+- `kind`: `node-down`, `pods-pending`, `drain-blocked`, `serving-offline`, `serving-pressure`, `gateway`, `alert`, `spot-risk`, `gpu-idle` or `saving`.
+- `basis`: `measured` for what was observed, `estimated` for what was worked out.
+- `costPerHour`: what it costs while it lasts, or what the saving is worth, when known.
+- `path`: the page of this app to open.
+- `checks`: what the list is based on. An empty `items` only means "all fine" for the checks with `ok: true`.
+
+### NodePool Savings
+
+```http
+GET /api/v1/savings?refresh=true
+```
+
+Every NodePool now and as recommended. Worked out at most every 10 minutes; `refresh=true` (optional) does it again. The first run takes up to about 30 seconds. `503` with `code: karpenter_not_found` without Karpenter.
+
+**Response**: `nodePools` (the objects of [NodePool recommendations](#get-nodepool-recommendations)), `cost` (`current`, `recommended`, `savings` per hour, `costUnknown`, `currency`), `asOf` and `spotMarket`. Recommendations carry three more fields, here and in the other recommendation endpoints:
+
+- `risk` (`low`, `medium`, `high`) and `riskReasons`: how often AWS takes the Spot type back, few types to choose from, a pool on very few nodes, estimated prices.
+- `patch`: the NodePool change. `path` is where the block is (`spec.template.spec.requirements`), `before` and `after` are YAML. Only the instance types change.
+
 ### List NodePools
 
 ```http

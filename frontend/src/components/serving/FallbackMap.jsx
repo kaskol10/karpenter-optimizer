@@ -87,14 +87,14 @@ function Node({ n, box, dimmed, selected, onSelect, onExpand }) {
       <text x={box.x + 12} y={box.y + 18} className="fill-foreground text-[13px] font-medium">
         {mid(n.label, 34)}
       </text>
-      <text x={box.x + 12} y={box.y + 33} className="fill-muted-foreground text-[11px]">
+      <text x={box.x + 12} y={box.y + 33} className="fill-muted-foreground text-xs">
         {mid(n.sub, 42)}
       </text>
-      <text x={box.x + 12} y={box.y + 48} className={cn('text-[11px]', TONE_TEXT[secondTone])}>
+      <text x={box.x + 12} y={box.y + 48} className={cn('text-xs', TONE_TEXT[secondTone])}>
         {second}
       </text>
       {aside && (
-        <text x={box.x + box.w - 12} y={box.y + 48} textAnchor="end" className={cn('text-[11px]', TONE_TEXT[aside.tone])}>
+        <text x={box.x + box.w - 12} y={box.y + 48} textAnchor="end" className={cn('text-xs', TONE_TEXT[aside.tone])}>
           {aside.short || aside.text}
         </text>
       )}
@@ -329,7 +329,7 @@ export function FallbackMap({ routing }) {
                         x={l.labelX}
                         y={l.labelY - 5}
                         textAnchor="middle"
-                        className="fill-foreground text-[10px]"
+                        className="fill-foreground text-[11px]"
                         style={{ paintOrder: 'stroke', stroke: 'hsl(var(--card))', strokeWidth: 3 }}
                       >
                         {l.label}

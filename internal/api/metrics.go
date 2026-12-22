@@ -220,7 +220,7 @@ func (m *promMetrics) Collect(ch chan<- prometheus.Metric) {
 	const g = prometheus.GaugeValue
 	ch <- prometheus.MustNewConstMetric(m.descUp, g, 1)
 	ch <- prometheus.MustNewConstMetric(m.descK8s, g, boolFloat(m.server.k8sClient != nil))
-	ch <- prometheus.MustNewConstMetric(m.descKarpenter, g, boolFloat(m.server.karpenterDetected))
+	ch <- prometheus.MustNewConstMetric(m.descKarpenter, g, boolFloat(m.server.hasKarpenter()))
 	ch <- prometheus.MustNewConstMetric(m.descNodes, g, float64(s.nodes))
 	ch <- prometheus.MustNewConstMetric(m.descPods, g, float64(s.pods))
 	ch <- prometheus.MustNewConstMetric(m.descCPUUsed, g, s.cpuUsed)

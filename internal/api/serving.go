@@ -27,21 +27,28 @@ func (s *Server) getServing(c *gin.Context) {
 		return
 	}
 
-	if pods, ok := servingCache(); ok {
-		c.JSON(200, gin.H{"pods": pods})
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
 	defer cancel()
 
-	health, err := s.probeServingPods(ctx)
+	health, err := s.servingHealth(ctx)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
-	// Only the endpoint needs neighbours, cost and hosted prices; the history
-	// sampler skips them.
+	c.JSON(200, gin.H{"pods": health})
+}
+
+// servingHealth probes the LLM serving pods with everything the Serving page
+// shows, or returns the last result while it is recent.
+func (s *Server) servingHealth(ctx context.Context) ([]llmhealth.PodHealth, error) {
+	if pods, ok := servingCache(); ok {
+		return pods, nil
+	}
+	health, err := s.probeServingPods(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The history sampler skips neighbours, cost and hosted prices.
 	s.attachGPUNeighbours(ctx, health)
 	s.attachServingCost(ctx, health)
 	if len(health) > 0 {
@@ -49,7 +56,7 @@ func (s *Server) getServing(c *gin.Context) {
 	}
 	attachHostedPrices(health, s.hostedPrices)
 	storeServingCache(health)
-	c.JSON(200, gin.H{"pods": health})
+	return health, nil
 }
 
 // probeServingPods discovers LLM serving pods, probes each one, and enriches

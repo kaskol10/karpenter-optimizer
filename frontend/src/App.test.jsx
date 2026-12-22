@@ -9,11 +9,19 @@ vi.mock('axios', () => ({ default: { get: vi.fn() } }));
 
 // The pages are tested on their own; here they are stand-ins that show what
 // App handed them and let a test press their deep-link buttons.
-vi.mock('./components/GlobalClusterSummary', () => ({ default: () => <p>overview page</p> }));
+vi.mock('./components/ClusterFacts', () => ({ ClusterFacts: () => <p>overview page</p> }));
+vi.mock('./components/NeedsAttention', () => ({
+  NeedsAttention: ({ onOpenPath }) => (
+    <div>
+      <button type="button" onClick={() => onOpenPath('/cluster/topology?node=n1')}>attention node</button>
+      <button type="button" onClick={() => onOpenPath('/cluster/topology?lens=cost')}>attention lens</button>
+    </div>
+  ),
+}));
 vi.mock('./components/NodeUsageView', () => ({ default: () => <p>nodes page</p> }));
 vi.mock('./components/DisruptionTracker', () => ({ default: () => <p>disruptions page</p> }));
 vi.mock('./components/WorkloadUsageView', () => ({ default: () => <p>workloads page</p> }));
-vi.mock('./components/AgentRecommendations', () => ({ default: () => <p>recommendations page</p> }));
+vi.mock('./components/RecommendationsPage', () => ({ default: () => <p>recommendations page</p> }));
 vi.mock('./components/serving/GatewayPage', () => ({ default: () => <p>gateway page</p> }));
 vi.mock('./components/CommandPalette', () => ({
   isPaletteShortcut: (e) => (e.metaKey || e.ctrlKey) && e.key === 'k',
@@ -110,6 +118,16 @@ describe('App navigation', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(await screen.findByText('topology page')).toBeInTheDocument();
+  });
+
+  test('the attention list opens the page, focus and filters it names', async () => {
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'attention node' }));
+    expect(await screen.findByText('topology page focused on n1')).toBeInTheDocument();
+    expect(here()).toBe('/cluster/topology?node=n1');
+    await userEvent.click(screen.getByRole('link', { name: 'Overview' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'attention lens' }));
+    expect(here()).toBe('/cluster/topology?lens=cost');
   });
 
   test('old ?tab= links land on the new page and the address is rewritten', async () => {

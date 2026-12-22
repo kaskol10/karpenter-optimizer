@@ -212,7 +212,7 @@ export function NodeCard({
                             className="text-xs"
                           />
                           {pod.workloadType && (
-                            <Badge variant="secondary" className="text-[10px]">
+                            <Badge variant="secondary" className="text-[11px]">
                               {pod.workloadType}
                             </Badge>
                           )}
@@ -225,7 +225,7 @@ export function NodeCard({
                           {(pod.requests?.gpu || 0) > 0 && (
                             <Badge
                               variant="outline"
-                              className="text-[10px] border-purple-500 text-purple-700 shrink-0"
+                              className="text-[11px] border-purple-500 text-purple-700 shrink-0"
                             >
                               {pod.requests.gpu} GPU{pod.requests.gpuMemMiB > 0 ? ` / ${formatGPUMem(pod.requests.gpuMemMiB)}` : ''}
                             </Badge>

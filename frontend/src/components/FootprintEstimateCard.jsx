@@ -16,7 +16,7 @@ function DayTooltip({ active, payload }) {
   if (!active || !payload || payload.length === 0) return null;
   const d = payload[0].payload;
   return (
-    <div className="rounded-lg border bg-card px-3 py-2 text-[11px] shadow-lg">
+    <div className="rounded-lg border bg-card px-3 py-2 text-xs shadow-lg">
       <div className="font-mono font-semibold text-foreground">{d.day}</div>
       <div className="font-mono text-muted-foreground">≈ {formatCarbon(d.kgCO2e)} CO₂e estimated</div>
       <div className="font-mono text-muted-foreground">

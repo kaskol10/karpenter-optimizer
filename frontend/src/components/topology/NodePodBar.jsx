@@ -80,7 +80,7 @@ function PodBarSegment({ pod, node, metric, grow, showLabel, isActive, isFocused
           pod={pod}
           onCopy={copyPod}
           copiedKey={copiedKey}
-          className="px-1 text-[10px]"
+          className="px-1 text-[11px]"
         />
       )}
     </div>
@@ -149,7 +149,7 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
             })}
             {remainder > 1e-6 && (
               <div
-                className="flex items-center justify-center bg-muted text-muted-foreground text-[10px] px-1"
+                className="flex items-center justify-center bg-muted text-muted-foreground text-[11px] px-1"
                 style={{
                   flexGrow: remainder,
                   flexShrink: 0,
@@ -209,7 +209,7 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
                   {(pod.requests?.gpu || 0) > 0 && (
                     <Badge
                       variant="outline"
-                      className="text-[10px] border-purple-500 text-purple-700 shrink-0"
+                      className="text-[11px] border-purple-500 text-purple-700 shrink-0"
                     >
                       {pod.requests.gpu} GPU{pod.requests.gpuMemMiB > 0 ? ` / ${formatGPUMem(pod.requests.gpuMemMiB)}` : ''}
                     </Badge>
@@ -218,7 +218,7 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
                     <Badge
                       key={`dev-${d.uuid || d.index}`}
                       variant="outline"
-                      className="text-[10px] border-indigo-500 text-indigo-700 shrink-0"
+                      className="text-[11px] border-indigo-500 text-indigo-700 shrink-0"
                       title={d.uuid || undefined}
                     >
                       {shortGpuUuid(d.uuid) || `GPU ${d.index}`}

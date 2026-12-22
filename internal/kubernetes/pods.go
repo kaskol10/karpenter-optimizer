@@ -209,3 +209,62 @@ func (c *Client) GetConfigMapData(ctx context.Context, namespace, name string) (
 	}
 	return cm.Data, nil
 }
+
+// PendingPod is a pod that has not started, and what it waits for.
+type PendingPod struct {
+	Namespace    string    `json:"namespace"`
+	Name         string    `json:"name"`
+	WorkloadName string    `json:"workloadName"`
+	NodeName     string    `json:"nodeName,omitempty"` // empty: no node takes it
+	Since        time.Time `json:"since"`
+	Reason       string    `json:"reason,omitempty"`  // Unschedulable, ImagePullBackOff, ContainerCreating...
+	Message      string    `json:"message,omitempty"` // the scheduler's explanation
+}
+
+// ListPendingPods lists the pods that have not started, cluster-wide.
+func (c *Client) ListPendingPods(ctx context.Context) ([]PendingPod, error) {
+	list, err := c.clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{FieldSelector: "status.phase=Pending"})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list pending pods: %w", err)
+	}
+	var out []PendingPod
+	for i := range list.Items {
+		pod := &list.Items[i]
+		if pod.Status.Phase != corev1.PodPending || pod.DeletionTimestamp != nil {
+			continue
+		}
+		info, _ := buildPodInfoFromObject(pod)
+		if info == nil {
+			continue
+		}
+		p := PendingPod{Namespace: pod.Namespace, Name: pod.Name, WorkloadName: info.WorkloadName, NodeName: pod.Spec.NodeName, Since: pod.CreationTimestamp.Time}
+		for _, cond := range pod.Status.Conditions {
+			if cond.Type != corev1.PodScheduled {
+				continue
+			}
+			if cond.Status == corev1.ConditionFalse {
+				p.Reason, p.Message = cond.Reason, cond.Message
+			}
+			if !cond.LastTransitionTime.IsZero() {
+				p.Since = cond.LastTransitionTime.Time
+			}
+		}
+		if p.NodeName != "" {
+			p.Reason = waitingReason(pod)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// waitingReason is what the first waiting container of a placed pod waits for.
+func waitingReason(pod *corev1.Pod) string {
+	for _, statuses := range [][]corev1.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+		for _, cs := range statuses {
+			if cs.State.Waiting != nil && cs.State.Waiting.Reason != "" && cs.State.Waiting.Reason != "PodInitializing" {
+				return cs.State.Waiting.Reason
+			}
+		}
+	}
+	return "ContainerCreating"
+}

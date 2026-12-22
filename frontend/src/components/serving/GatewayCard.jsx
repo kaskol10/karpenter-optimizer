@@ -73,9 +73,9 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
       <div className="mb-2 flex items-center gap-2">
         <Server className="h-4 w-4 text-purple-600" />
         <span className="text-sm font-semibold text-purple-800">LiteLLM Gateway</span>
-        <Badge variant="outline" className="text-[10px]">{gateway.pods} replica{gateway.pods === 1 ? '' : 's'}</Badge>
+        <Badge variant="outline" className="text-[11px]">{gateway.pods} replica{gateway.pods === 1 ? '' : 's'}</Badge>
         {gateway.spend != null && (
-          <Badge variant="secondary" className="text-[10px]" title="Cumulative spend attributed by the gateway (USD)">
+          <Badge variant="secondary" className="text-[11px]" title="Cumulative spend attributed by the gateway (USD)">
             ${gateway.spend.toFixed(2)}
           </Badge>
         )}
@@ -84,7 +84,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-3">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-md bg-muted/40 border border-purple-500/20 py-2 text-center">
-            <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1">
+            <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
               <span className="cursor-help border-b border-dotted border-muted-foreground/40" title={t.tip}>{t.label}</span>
             </p>
             <p className={cn('text-base font-bold font-mono', t.warn && 'text-amber-600')}>{t.value ?? 0}</p>
@@ -102,7 +102,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
                   type="button"
                   onClick={() => onViewChange?.(v)}
                   className={cn(
-                    'rounded px-2 py-0.5 text-[11px] font-medium capitalize transition-colors',
+                    'rounded px-2 py-0.5 text-xs font-medium capitalize transition-colors',
                     view === v
                       ? 'bg-purple-600 text-white'
                       : 'bg-muted/40 text-muted-foreground hover:bg-accent'
@@ -113,14 +113,14 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
               ))}
             </div>
             <div className="flex items-center gap-1">
-              <span className="text-[11px] text-muted-foreground">Split by</span>
+              <span className="text-xs text-muted-foreground">Split by</span>
               {SPLIT_DIMS.map((d) => (
                 <button
                   key={d.key}
                   type="button"
                   onClick={() => onSplitChange?.(d.key)}
                   className={cn(
-                    'rounded px-2 py-0.5 text-[11px] font-medium transition-colors',
+                    'rounded px-2 py-0.5 text-xs font-medium transition-colors',
                     split === d.key
                       ? 'bg-purple-600 text-white'
                       : 'bg-muted/40 text-muted-foreground hover:bg-accent'
@@ -189,7 +189,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
                             <tr className="border-b border-purple-500/20 last:border-0 bg-purple-500/10">
                               <td />
                               <td colSpan={8} className="px-2 py-2">
-                                <p className="mb-1 font-sans text-[11px] font-medium text-muted-foreground">
+                                <p className="mb-1 font-sans text-xs font-medium text-muted-foreground">
                                   {colLabel}s using {m.model}
                                 </p>
                                 <table className="w-full text-xs">

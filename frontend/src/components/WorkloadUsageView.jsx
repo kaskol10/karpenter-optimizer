@@ -26,8 +26,8 @@ const COLUMNS = {
   type: { key: 'type', label: 'Type', defaultVisible: true, essential: true },
   replicas: { key: 'replicas', label: 'Replicas', defaultVisible: true, essential: false },
   runningPods: { key: 'runningPods', label: 'Running Pods', defaultVisible: true, essential: true },
-  cpuUsed: { key: 'cpuUsed', label: 'CPU Used', defaultVisible: true, essential: true },
-  memoryUsed: { key: 'memoryUsed', label: 'Memory Used', defaultVisible: true, essential: true },
+  cpuUsed: { key: 'cpuUsed', label: 'CPU requested', defaultVisible: true, essential: true },
+  memoryUsed: { key: 'memoryUsed', label: 'Memory requested', defaultVisible: true, essential: true },
   storageSize: { key: 'storageSize', label: 'Storage Size', defaultVisible: true, essential: false },
   pvcCount: { key: 'pvcCount', label: 'PVCs', defaultVisible: true, essential: false },
   cpuRequest: { key: 'cpuRequest', label: 'CPU Request', defaultVisible: false, essential: false },
@@ -451,11 +451,11 @@ function WorkloadUsageView() {
               <div className="mb-4 p-3 bg-muted/50 rounded-lg border">
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 text-sm">
                   <div>
-                    <span className="text-muted-foreground">Total CPU Used:</span>
+                    <span className="text-muted-foreground">CPU requested:</span>
                     <span className="ml-2 font-semibold text-primary">{summary.totalCPUUsed.toFixed(2)} cores</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Total Memory Used:</span>
+                    <span className="text-muted-foreground">Memory requested:</span>
                     <span className="ml-2 font-semibold text-primary">{summary.totalMemoryUsed.toFixed(2)} GiB</span>
                   </div>
                   <div>
@@ -488,8 +488,8 @@ function WorkloadUsageView() {
                     {visibleColumns.type && <th className="text-left p-2 font-semibold">Type</th>}
                     {visibleColumns.replicas && <th className="text-right p-2 font-semibold">Replicas</th>}
                     {visibleColumns.runningPods && <th className="text-right p-2 font-semibold">Running Pods</th>}
-                    {visibleColumns.cpuUsed && <th className="text-right p-2 font-semibold">CPU Used</th>}
-                    {visibleColumns.memoryUsed && <th className="text-right p-2 font-semibold">Memory Used</th>}
+                    {visibleColumns.cpuUsed && <th className="text-right p-2 font-semibold">CPU requested</th>}
+                    {visibleColumns.memoryUsed && <th className="text-right p-2 font-semibold">Memory requested</th>}
                     {visibleColumns.storageSize && <th className="text-right p-2 font-semibold">Storage Size</th>}
                     {visibleColumns.pvcCount && <th className="text-right p-2 font-semibold">PVCs</th>}
                     {visibleColumns.cpuRequest && <th className="text-right p-2 font-semibold">CPU Request</th>}

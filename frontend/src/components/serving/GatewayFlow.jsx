@@ -41,7 +41,7 @@ function FlowNode({ x, y, width, height, index, payload, metric, total }) {
           y={y + height / 2}
           textAnchor={isSource ? 'start' : 'end'}
           dominantBaseline="middle"
-          className="fill-foreground text-[11px]"
+          className="fill-foreground text-xs"
         >
           {payload.name}
           <tspan className="fill-muted-foreground">
@@ -133,7 +133,7 @@ export function GatewayFlow({ gateway, dimField = 'apps', dimLabel = 'App', widt
 
   return (
     <section aria-label="Gateway flow" className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>
           {dimLabel} → model, by
         </span>

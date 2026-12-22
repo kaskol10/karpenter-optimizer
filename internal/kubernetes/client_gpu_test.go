@@ -2,8 +2,10 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -65,6 +67,26 @@ func TestHasKarpenter(t *testing.T) {
 		}
 		if !c.KarpenterChecked() {
 			t.Fatal("expected KarpenterChecked to be true")
+		}
+	})
+
+	t.Run("no answer is not an answer", func(t *testing.T) {
+		t.Parallel()
+		dc := newTestDiscoveryClient(t, true)
+		dc.PrependReactor("get", "resource", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("timeout")
+		})
+		c := &Client{discoveryClient: dc}
+		if c.HasKarpenter(context.Background()) || c.KarpenterChecked() {
+			t.Fatal("an API server that does not answer says nothing about Karpenter")
+		}
+		c.discoveryClient = newTestDiscoveryClient(t, true)
+		if c.HasKarpenter(context.Background()) {
+			t.Fatal("expected the next attempt to wait")
+		}
+		c.karpenterTriedAt = time.Time{}
+		if !c.HasKarpenter(context.Background()) {
+			t.Fatal("expected Karpenter to be found once the API server answers")
 		}
 	})
 }

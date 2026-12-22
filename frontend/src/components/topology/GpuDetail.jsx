@@ -30,7 +30,7 @@ export function GpuDetail({ node, cardKey, servingPods, copyPod, copiedKey, onOp
     <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
       <div className="max-w-[14rem]">
         <GPUTanks layout={{ ...layout, gpus: [gpu], unplaced: [] }} copyPod={copyPod} copiedKey={copiedKey} gpuUsage={gpuUsage} />
-        <p className="mt-2 break-all font-mono text-[10px] text-muted-foreground">{gpu.uuid || 'UUID unknown (no placement annotation)'}</p>
+        <p className="mt-2 break-all font-mono text-[11px] text-muted-foreground">{gpu.uuid || 'UUID unknown (no placement annotation)'}</p>
       </div>
       <div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -62,7 +62,7 @@ export function GpuDetail({ node, cardKey, servingPods, copyPod, copiedKey, onOp
                       {seg.placed ? '' : ' · card not certain'}
                     </span>
                     {status && (
-                      <Badge variant="outline" className={cn('text-[10px] font-semibold', STATUS_TONE_CLASSES[status.tone])}>
+                      <Badge variant="outline" className={cn('text-[11px] font-semibold', STATUS_TONE_CLASSES[status.tone])}>
                         {status.label}
                       </Badge>
                     )}
