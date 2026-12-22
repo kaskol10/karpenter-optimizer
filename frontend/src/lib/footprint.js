@@ -1,5 +1,6 @@
-// Helpers for the provider-reported footprint card (/api/v1/footprint).
-// Nothing here estimates anything: it only formats what the provider gave.
+// Helpers for the two footprint cards: what the provider reports
+// (/api/v1/footprint) and the estimate for AWS nodes
+// (/api/v1/footprint/estimate). Nothing is computed here, only formatted.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -107,9 +108,70 @@ export function gpuModelSegments(gpuModels) {
   return out;
 }
 
+// categoryKind is what a product category is drawn as.
+function categoryKind(name) {
+  if (/storage/i.test(name || '')) return 'storage';
+  if (/instance|server|compute|metal/i.test(name || '')) return 'compute';
+  return 'other';
+}
+
+// footprintParts lists what the provider's total is made of: its product
+// categories, with the GPU instance types taken out of theirs and shown as
+// the models that held them, idle capacity and what could not be split.
+// Nothing is counted twice. Groups go from the heaviest down.
+export function footprintParts(data) {
+  if (!data) return [];
+  const gpu = gpuModelSegments(data.gpuModels);
+  const gpuSkus = new Set(gpu.length > 0 ? data.gpuModels.skus : []);
+  const taken = {};
+  (data.bySku || []).forEach((s) => {
+    if (gpuSkus.has(s.name)) taken[s.category] = (taken[s.category] || 0) + s.kgCO2e;
+  });
+  const groups = (data.byCategory || []).map((c) => {
+    const gpuKg = taken[c.name] || 0;
+    const rest = c.kgCO2e - gpuKg;
+    const label = categoryLabel(c.name);
+    return [{ key: `category:${c.name}`, label: gpuKg > 0 ? `Other ${label.toLowerCase()}` : label, kind: categoryKind(c.name), kgCO2e: rest > c.kgCO2e * 1e-6 ? rest : 0 }];
+  });
+  const kinds = { model: 'compute', idle: 'idle', unattributed: 'other' };
+  const short = { idle: 'Idle GPU', unattributed: 'Not recorded' };
+  if (gpu.length > 0) groups.push(gpu.map((s) => ({ key: s.key, label: s.label, short: short[s.kind], kind: kinds[s.kind], kgCO2e: s.kgCO2e, zoom: true })));
+  const weight = (group) => group.reduce((sum, p) => sum + p.kgCO2e, 0);
+  return groups.sort((a, b) => weight(b) - weight(a)).flat().filter((p) => p.kgCO2e > 0);
+}
+
+// estimateParts lists the estimate per instance type, with the region only
+// when there is more than one.
+export function estimateParts(byInstanceType) {
+  const types = byInstanceType || [];
+  const manyRegions = new Set(types.map((i) => i.region)).size > 1;
+  return types.map((i) => ({
+    key: `${i.instanceType}/${i.region}`,
+    label: manyRegions ? `${i.instanceType}, ${i.region}` : i.instanceType,
+    kind: 'estimate',
+    kgCO2e: i.kgCO2e,
+  }));
+}
+
 // formatShare writes a 0..1 fraction as a percentage.
 export function formatShare(fraction) {
   if (!Number.isFinite(fraction) || fraction <= 0) return '0%';
   const pct = fraction * 100;
   return pct < 1 ? '<1%' : `${pct.toFixed(0)}%`;
+}
+
+// notEstimatedReason says why node hours are outside the estimate.
+export function notEstimatedReason(reason) {
+  switch (reason) {
+    case 'unknown_instance_type':
+      return 'Prometheus does not say what instance type it was';
+    case 'no_hardware_profile':
+      return 'Boavizta has no profile for this type';
+    case 'no_daily_grid_data':
+      return 'no daily grid data for this region';
+    case 'grid_data_missing':
+      return 'grid data was not published for some days';
+    default:
+      return reason;
+  }
 }

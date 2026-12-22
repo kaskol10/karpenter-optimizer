@@ -1,0 +1,23 @@
+.carbon-road {
+  --road-storage: #257de0;
+  --road-compute: #00b894;
+  --road-idle: #f47230;
+  --road-other: #8a94a3;
+  --road-estimate: #d97706;
+}
+
+.dark .carbon-road {
+  --road-storage: #338ced;
+  --road-compute: #00a888;
+  --road-idle: #e76624;
+  --road-other: #7c8696;
+}
+
+.carbon-stretch {
+  outline: none;
+  transition: opacity 150ms;
+}
+
+.carbon-stretch[role='button'] {
+  cursor: pointer;
+}

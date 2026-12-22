@@ -2801,6 +2801,25 @@ func (c *Client) ListGPUNodes(ctx context.Context) ([]NodePlacement, error) {
 	return out, nil
 }
 
+// NodeType is a node's instance type and region, from its labels.
+type NodeType struct{ InstanceType, Region string }
+
+// NodeTypes returns the type and region of every node, by node name.
+func (c *Client) NodeTypes(ctx context.Context) (map[string]NodeType, error) {
+	nodes, err := c.clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list nodes: %w", err)
+	}
+	out := make(map[string]NodeType, len(nodes.Items))
+	for _, n := range nodes.Items {
+		out[n.Name] = NodeType{
+			InstanceType: n.Labels["node.kubernetes.io/instance-type"],
+			Region:       n.Labels["topology.kubernetes.io/region"],
+		}
+	}
+	return out, nil
+}
+
 // KarpenterPodInfo represents information about a Karpenter pod
 type KarpenterPodInfo struct {
 	Name      string `json:"name"`

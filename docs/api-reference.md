@@ -612,6 +612,76 @@ figures: it stores what the provider publishes and adds it up.
   history database), kept `FOOTPRINT_RETENTION_DAYS` days (default 400).
   Without a database it is held in memory and read again on start.
 
+### Estimated Footprint of AWS Nodes
+
+```http
+GET /api/v1/footprint/estimate?month=2026-03
+```
+
+The carbon of the cluster's AWS nodes, **estimated by Karpenter Optimizer**.
+AWS does not report these figures, and they are never part of
+`/api/v1/footprint`. Same `month` / `from` / `to` parameters.
+
+```json
+{
+  "enabled": true,
+  "from": "2026-03-01",
+  "to": "2026-03-15",
+  "store": "postgres",
+  "firstDay": "2026-03-01",
+  "lastDay": "2026-03-14",
+  "collectedAt": "2026-03-15T06:00:02Z",
+  "lifetimeYears": 6,
+  "totals": { "kgCO2e": 9.1, "kgManufacturing": 2.9, "kgElectricity": 6.2, "kWh": 28.4, "nodeHours": 3360 },
+  "byDay": [{ "day": "2026-03-01", "kgCO2e": 0.65, "kgManufacturing": 0.21, "kgElectricity": 0.44, "kWh": 2.0, "nodeHours": 240 }],
+  "byInstanceType": [{ "instanceType": "m5.large", "region": "eu-west-1", "kgCO2e": 4.2, "kgManufacturing": 1.3, "kgElectricity": 2.9, "kWh": 13.1, "nodeHours": 1680 }],
+  "regions": [{ "region": "eu-west-1", "pue": 1.1, "gramsPerKWh": 198.4 }],
+  "notEstimated": [{ "instanceType": "m5.large", "region": "us-east-1", "reason": "no_daily_grid_data", "nodeHours": 48 }],
+  "measuredGpuHours": 0,
+  "assumedLoadHours": 0
+}
+```
+
+For each node: `hours × (manufacturing per hour + kW × PUE × grid intensity of
+the day)`.
+
+| Input | Source |
+|-------|--------|
+| Node hours, instance type, region | Prometheus: kube-state-metrics (`kube_node_info`, `kube_node_labels`) |
+| CPU load | Prometheus: node-exporter. 50% when it is missing, counted in `assumedLoadHours` |
+| Manufacturing and power | BoaviztAPI, for the instance type at that load. Manufacturing is spread over `lifetimeYears` |
+| GPU power | Prometheus: DCGM exporter, when it covers at least half of the node's hours (`measuredGpuHours`). Otherwise Boavizta's fixed figure per card |
+| PUE | AWS's published figure for the region (2025), or its geography's average |
+| Grid intensity | Calculated: what each source generated that UTC day ([energy-charts.info](https://www.energy-charts.info), CC BY 4.0) times its emission factor, over the electricity generated |
+
+- Emission factors, in g CO₂e/kWh: the median lifecycle emissions of IPCC AR5
+  WGIII Annex III, Table A.III.2 (hard coal 820, gas 490, biomass 230, solar 48,
+  geothermal 38, hydro 24, nuclear 12, offshore wind 12, onshore wind 11).
+  Lignite (957) and oil (733) are not in that table: they are the fuel's IPCC
+  2006 combustion factor at an assumed plant efficiency of 38%. Peat is counted
+  as lignite. Sources without a factor ("others", waste) are left out of the
+  average. Imports and storage are not counted.
+- `enabled` is `false` unless `FOOTPRINT_ESTIMATE_BOAVIZTA_URL` and
+  `PROMETHEUS_URL` are set.
+- It covers nodes only: no EBS, load balancers, network, control plane or
+  managed services, and no water. Read it as an order of magnitude.
+- `notEstimated` is node time outside the totals. `reason` is
+  `unknown_instance_type` (kube-state-metrics does not export the node labels:
+  allow `node.kubernetes.io/instance-type` and `topology.kubernetes.io/region`
+  in its `metricLabelsAllowlist`), `no_hardware_profile`,
+  `no_daily_grid_data` (regions outside Europe, and London: the source
+  lacks most of the UK's generation) or `grid_data_missing` (the
+  source has less than 18 hours of a day, or no factor for over 15% of its
+  generation, three days after it ended).
+- A day is estimated once it is over, its grid data is published and
+  Prometheus still holds it from its first hour, so Prometheus must keep at
+  least two days. The last week is estimated again on every pass, at start and
+  every six hours.
+- Outside the cluster it calls only the Energy-Charts API, with a country code
+  and dates.
+- Storage: table `footprint_estimate_daily`, in the same database and with the
+  same retention as the provider footprint.
+
 ### Analyze Workloads
 
 ```http

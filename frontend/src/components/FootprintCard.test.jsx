@@ -31,8 +31,7 @@ describe('FootprintCard', () => {
     expect(screen.getByText(/as reported by Scaleway/)).toBeInTheDocument();
     expect(screen.getByText('40.4 kg')).toBeInTheDocument();
     expect(screen.getByText('31.0 L')).toBeInTheDocument();
-    expect(screen.getByText('Block storage')).toBeInTheDocument();
-    expect(screen.getByText(/26\.8 kg · 66%/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Block storage: 26\.8 kg CO₂e, 125 km by car, 66%$/)).toBeInTheDocument();
     expect(screen.getByText('/instance/server/gpu_large/zone-2')).toBeInTheDocument();
     expect(screen.getByText('2026-03-14')).toBeInTheDocument();
   });
@@ -57,8 +56,11 @@ describe('FootprintCard', () => {
     });
     render(<FootprintCard />);
     expect(await screen.findByText('GPU footprint per model')).toBeInTheDocument();
-    expect(screen.getByText('org/chat-model')).toBeInTheDocument();
-    expect(screen.getByText('Idle GPU capacity')).toBeInTheDocument();
+    expect(screen.getAllByText('org/chat-model').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Idle GPU capacity').length).toBeGreaterThan(0);
+    // The road takes the GPU out of its category, so nothing counts twice.
+    expect(screen.getByLabelText(/^Other instances: 10\.0 kg/)).toBeInTheDocument();
+    expect(screen.getByText('The whole trip: 20.0 kg CO₂e')).toBeInTheDocument();
     expect(screen.queryByText('Before placement was recorded')).not.toBeInTheDocument();
     expect(screen.getByText('7.50 kg')).toBeInTheDocument();
     expect(screen.getByText(/Scaleway does not report per model/)).toBeInTheDocument();

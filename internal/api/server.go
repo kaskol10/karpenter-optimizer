@@ -98,12 +98,15 @@ type Server struct {
 	// footprint is the environmental footprint the cloud provider reports
 	// (carbon, water) behind /footprint. Its provider is nil when none is
 	// configured.
-	footprint      *footprintState
-	gwMu           sync.Mutex
-	alertsManager  *alerts.Manager
-	metricsMu      sync.RWMutex
-	metricsSnap    *metricsSnapState
-	metricsHandler http.Handler
+	footprint *footprintState
+	// footprintEstimate is this project's own estimate for the AWS nodes
+	// behind /footprint/estimate, kept apart from what a provider reports.
+	footprintEstimate *footprintEstimateState
+	gwMu              sync.Mutex
+	alertsManager     *alerts.Manager
+	metricsMu         sync.RWMutex
+	metricsSnap       *metricsSnapState
+	metricsHandler    http.Handler
 	// sharedLearningAgent is a process singleton for the cost-optimization
 	// learning state. Constructing a new LearningAgent per request (the old
 	// behavior) re-read the history file, leaked an initial learn goroutine,
@@ -246,6 +249,7 @@ func NewServer(cfg *config.Config) *Server {
 		gatewayHistoryStoreName: gwStoreName,
 		gatewayUsage:            newGatewayUsageState(cfg),
 		footprint:               newFootprintState(cfg),
+		footprintEstimate:       newFootprintEstimateState(cfg, k8sClient),
 		alertsManager:           newAlertsManager(cfg),
 		hostedPrices:            hostedprices.New(hostedprices.DefaultURL),
 		usage:                   newUsageCollector(cfg, k8sClient),
@@ -288,6 +292,7 @@ func NewServer(cfg *config.Config) *Server {
 	// The provider footprint needs no cluster access: a no-op unless a
 	// provider is configured.
 	server.startFootprintCollector(rootCtx)
+	server.startFootprintEstimateCollector(rootCtx)
 
 	return server
 }
@@ -318,6 +323,11 @@ func (s *Server) Close() {
 	if s.footprint != nil && s.footprint.store != nil {
 		if err := s.footprint.store.Close(); err != nil {
 			log.Printf("warning: close footprint store: %v", err)
+		}
+	}
+	if s.footprintEstimate != nil && s.footprintEstimate.store != nil {
+		if err := s.footprintEstimate.store.Close(); err != nil {
+			log.Printf("warning: close footprint estimate store: %v", err)
 		}
 	}
 	if s.gatewayHistoryStore != nil {
@@ -488,6 +498,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/cluster/summary", s.getClusterSummary)
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)
+		protected.GET("/footprint/estimate", s.getFootprintEstimate)
 		protected.GET("/serving", s.getServing)
 		protected.GET("/serving/gateway", s.getServingGateway)
 		protected.GET("/serving/gateway/history", s.getServingGatewayHistory)

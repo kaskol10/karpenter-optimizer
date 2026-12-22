@@ -308,6 +308,34 @@ footprint:
   retentionDays: 400
   # How far back the first collection reaches.
   backfillDays: 90
+  # Estimated carbon of the cluster's AWS nodes, on its own Overview card. This
+  # is Karpenter Optimizer's estimate, not a figure AWS reports, and is never
+  # added to the reported one. Needs usage.prometheusUrl, with kube-state-metrics
+  # exporting the node labels node.kubernetes.io/instance-type and
+  # topology.kubernetes.io/region (metricLabelsAllowlist) and node-exporter.
+  # Prometheus must keep at least two days.
+  estimate:
+    enabled: false
+    # Years the hardware's manufacturing footprint is spread over.
+    lifetimeYears: 6
+    # Electricity generated per source, for the daily grid carbon intensity
+    # (European regions except London). Empty = the public Energy-Charts API:
+    # only a country code and dates are sent.
+    gridUrl: ""
+    # BoaviztAPI (hardware footprint and power model), run as a sidecar. Set
+    # url to use a server of your own instead.
+    boavizta:
+      url: ""
+      image:
+        repository: ghcr.io/boavizta/boaviztapi
+        tag: "3.0.0"
+        pullPolicy: IfNotPresent
+      resources:
+        requests:
+          cpu: 10m
+          memory: 160Mi
+        limits:
+          memory: 384Mi
 
 # Actual usage for the Topology tab (display only; recommendations never use
 # it). metrics-server is read automatically when installed (live CPU and
