@@ -88,6 +88,27 @@ List all NodePools with actual node data.
 ]
 ```
 
+Each NodePool with priced nodes also has `capacityWhatIf`: what its current nodes
+cost per hour now, all on Spot and all on-demand.
+
+```json
+{
+  "spotNodes": 0,
+  "onDemandNodes": 2,
+  "current": { "perHour": 0.38, "source": "aws-pricing-api" },
+  "allSpot": { "perHour": 0.15, "source": "spot-market" },
+  "allOnDemand": { "perHour": 0.38, "source": "aws-pricing-api" },
+  "byType": [
+    { "instanceType": "c5.xlarge", "spotNodes": 0, "onDemandNodes": 2, "spotPerHour": 0.075, "onDemandPerHour": 0.19,
+      "spotSource": "spot-market", "interruption": { "band": 0, "label": "<5%" } }
+  ]
+}
+```
+
+`perHour` is `null` when a node in the total has no price. `source` is the least
+certain price in the total: `spot-estimate` means Spot was taken as 25% of on-demand
+because no Spot market is configured (`SPOT_MARKET_URL`).
+
 ### Get NodePool Recommendations
 
 ```http

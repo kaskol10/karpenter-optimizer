@@ -1275,7 +1275,7 @@ func (s *Server) listNodePools(c *gin.Context) {
 	}
 
 	c.JSON(200, gin.H{
-		"nodepools": nodePools,
+		"nodepools": withWhatIf(nodePools, s.instancePricer(ctx), s.spotMarket),
 	})
 }
 

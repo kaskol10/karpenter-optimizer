@@ -19,6 +19,7 @@ import { EmptyState } from './ui/empty-state';
 import { useCurrencyFormatter } from '../lib/currency';
 import { API_URL } from '../lib/api';
 import { usePollingTick } from '../hooks/usePolling';
+import { CapacityWhatIf } from './CapacityWhatIf';
 
 function NodeUsageView() {
   const currency = useCurrencyFormatter();
@@ -565,6 +566,10 @@ function NodeUsageView() {
                     {groupName} ({groupNodes.length} node{groupNodes.length !== 1 ? 's' : ''})
                   </h3>
                   
+                  {groupBy === 'nodepool' && (
+                    <CapacityWhatIf whatIf={nodePools.find((np) => np.name === groupName)?.capacityWhatIf} />
+                  )}
+
                   {summary && summary.cpuAllocatable > 0 && (() => {
                     // Find NodePool info to get taints and cost
                     const nodePoolInfo = nodePools.find(np => np.name === groupName);
