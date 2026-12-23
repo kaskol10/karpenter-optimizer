@@ -175,7 +175,7 @@ func newPromMetrics(server *Server) *promMetrics {
 	m.descMemUsed = prometheus.NewDesc(metricPrefix+"cluster_memory_used", "Memory used, in GiB (pod requests).", nil, nil)
 	m.descMemAlloc = prometheus.NewDesc(metricPrefix+"cluster_memory_allocatable", "Memory allocatable, in GiB.", nil, nil)
 	m.descCostPerHour = prometheus.NewDesc(metricPrefix+"cluster_cost_per_hour", "Estimated cluster cost per hour in the configured region's currency.", nil, nil)
-	m.descWatts = prometheus.NewDesc(metricPrefix+"cluster_power_watts", "Estimated fleet power draw in watts (static per-family estimates).", nil, nil)
+	m.descWatts = prometheus.NewDesc(metricPrefix+"cluster_power_watts", "DEPRECATED: a fixed wattage per instance family, the same for every size. Use the measured energy of /api/v1/footprint/estimate.", nil, nil)
 	m.descPoolNodes = prometheus.NewDesc(metricPrefix+"nodepool_nodes", "Nodes currently running in a NodePool.", []string{"nodepool"}, nil)
 	m.descPoolCost = prometheus.NewDesc(metricPrefix+"nodepool_cost_per_hour", "Estimated cost per hour of a NodePool's current nodes, in the configured region's currency.", []string{"nodepool"}, nil)
 	m.descSrvOnline = prometheus.NewDesc(metricPrefix+"serving_pod_online", "1 when the LLM serving pod answered its last probe.", []string{"namespace", "pod", "model"}, nil)

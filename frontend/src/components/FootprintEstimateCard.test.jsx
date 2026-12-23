@@ -6,13 +6,13 @@ import FootprintEstimateCard from './FootprintEstimateCard';
 
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
 
-const impact = { kgCO2e: 3, kgManufacturing: 1, kgElectricity: 2, kWh: 9.5, nodeHours: 48 };
+const impact = { kgCO2e: 3, kgManufacturing: 1, kgElectricity: 2, kWh: 9.5, m3Water: 0.00019, nodeHours: 48 };
 const answer = {
   enabled: true, from: '2026-03-01', to: '2026-03-10', lifetimeYears: 6, measuredGpuHours: 0, assumedLoadHours: 12,
   totals: impact,
   byDay: [{ day: '2026-03-08', ...impact }],
   byInstanceType: [{ instanceType: 'm5.large', region: 'eu-west-1', ...impact }],
-  regions: [{ region: 'eu-west-1', pue: 1.1, gramsPerKWh: 194.2 }],
+  regions: [{ region: 'eu-west-1', pue: 1.1, gramsPerKWh: 194.2, wue: 0.02 }],
   notEstimated: [{ instanceType: 'm5.large', region: 'us-east-1', reason: 'no_daily_grid_data', nodeHours: 24 }],
 };
 
@@ -30,7 +30,9 @@ describe('FootprintEstimateCard', () => {
     const text = container.textContent;
     expect(text).toContain('Estimated by Karpenter Optimizer, not reported by AWS');
     expect(text).toContain('≈ 3.00 kg');
-    expect(text).toContain('eu-west-1 194 g/kWh, PUE 1.10');
+    expect(text).toContain('eu-west-1 194 g/kWh, PUE 1.10, 0.02 L/kWh');
+    expect(text).toContain('9.5 kWh by the servers, 396 W on average');
+    expect(text).toContain('≈ 0.19 L');
     expect(text).toContain('50% assumed for 12 h');
     expect(text).toContain('24 h of node time is not in this estimate');
     expect(text).toContain('m5.large in us-east-1, 24 h: no daily grid data for this region');

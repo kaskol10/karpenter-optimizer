@@ -9,8 +9,11 @@
 //
 //	manufacturing = node hours x hardware footprint per hour (Boavizta)
 //	electricity   = node hours x power (kW) x PUE x grid intensity of the day
+//	water         = node hours x power (kW) x WUE
 //
-// Water is not estimated: there is no usable source for its use phase.
+// Water is what the data centre evaporates to cool the servers, as AWS
+// publishes it per region. The water used to generate the electricity and to
+// make the hardware is not in it.
 package footprintestimate
 
 import (
@@ -70,6 +73,7 @@ type Impact struct {
 	KgManufacturing float64 `json:"kgManufacturing"`
 	KgElectricity   float64 `json:"kgElectricity"`
 	KWh             float64 `json:"kWh"`
+	M3Water         float64 `json:"m3Water"`
 	NodeHours       float64 `json:"nodeHours"`
 }
 
@@ -78,6 +82,8 @@ func (i *Impact) add(r Row) {
 	i.KgManufacturing += r.KgManufacturing
 	i.KgElectricity += r.KgElectricity
 	i.KWh += r.KWh
+	// Worked out here, not stored: it only needs the energy and the region.
+	i.M3Water += r.KWh * awsRegions[r.Region].WUE / 1000
 	i.NodeHours += r.NodeHours
 }
 
@@ -107,6 +113,7 @@ type Gap struct {
 type GridImpact struct {
 	Region       string  `json:"region"`
 	PUE          float64 `json:"pue"`
+	WUE          float64 `json:"wue"` // litres per kWh of the servers
 	GramsPerKWh  float64 `json:"gramsPerKWh"`
 	weight, gsum float64
 }
@@ -154,7 +161,7 @@ func Build(rows []Row) Report {
 		}
 		types[k].add(r)
 		if regions[r.Region] == nil {
-			regions[r.Region] = &GridImpact{Region: r.Region}
+			regions[r.Region] = &GridImpact{Region: r.Region, WUE: awsRegions[r.Region].WUE}
 		}
 		// Weighted by the electricity used, so the figure explains the
 		// total. Rows are in day order: the latest PUE wins.

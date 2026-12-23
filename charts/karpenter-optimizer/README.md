@@ -154,7 +154,7 @@ Exposed metrics (prefix `karpenter_optimizer_`): `up`,
 `cluster_pods`, `cluster_cpu_used` / `cluster_cpu_allocatable` in cores,
 `cluster_memory_used` / `cluster_memory_allocatable` in GiB,
 `cluster_cost_per_hour` in the configured region's currency,
-`cluster_power_watts`); per-NodePool `nodepool_nodes` /
+`cluster_power_watts`, deprecated: a fixed figure per instance family); per-NodePool `nodepool_nodes` /
 `nodepool_cost_per_hour` (`nodepool` label); serving pods
 (`serving_pod_online`, `serving_kv_cache_pct`, `serving_ttft_p95_seconds`,
 `serving_e2e_p95_seconds`, `serving_tokens_per_second`,
