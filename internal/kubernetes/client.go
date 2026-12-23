@@ -843,6 +843,10 @@ type NodeInfo struct {
 	// PodsUnknown is true when the pods could not be listed: the node then
 	// looks empty without being so.
 	PodsUnknown bool `json:"-"`
+	// Unschedulable is true for a cordoned node, and Taints are the node's own
+	// (NodePoolInfo.Taints are the NodePool's).
+	Unschedulable bool    `json:"-"`
+	Taints        []Taint `json:"-"`
 }
 
 // NodePodRequests splits a node's requests: DaemonSet pods, which every node
@@ -1129,6 +1133,11 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 			CPUUsage:     nil, // Explicitly initialize to nil
 			MemoryUsage:  nil, // Explicitly initialize to nil
 			NotReady:     nodeNotReady(&node),
+
+			Unschedulable: node.Spec.Unschedulable,
+		}
+		for _, t := range node.Spec.Taints {
+			nodeInfo.Taints = append(nodeInfo.Taints, Taint{Key: t.Key, Value: t.Value, Effect: string(t.Effect)})
 		}
 
 		// Extract CPU capacity and allocatable

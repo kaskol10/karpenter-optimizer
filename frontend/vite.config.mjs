@@ -10,7 +10,7 @@ export default defineConfig({
   server: {
     port: 3000,
     // Same-origin API in development, like nginx in the container.
-    proxy: { '/api': 'http://localhost:8080' },
+    proxy: { '/api': 'http://localhost:8080', '/mcp': 'http://localhost:8080' },
   },
   preview: { port: 3000 },
   build: {

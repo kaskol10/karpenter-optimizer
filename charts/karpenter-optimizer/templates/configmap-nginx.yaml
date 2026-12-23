@@ -43,6 +43,21 @@ data:
             proxy_intercept_errors on;
             error_page 502 503 504 /50x.html;
         }
+
+        # MCP server: the backend answers 404 unless it is turned on.
+        location = /mcp {
+            {{- if eq (.Values.frontend.backendConnection | default "localhost") "localhost" }}
+            proxy_pass http://127.0.0.1:{{ .Values.config.port }};
+            {{- else }}
+            proxy_pass http://{{ include "karpenter-optimizer.fullname" . }}:{{ .Values.config.port }};
+            {{- end }}
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_buffering off;
+            proxy_read_timeout {{ .Values.frontend.nginxReadTimeout | default "120s" }};
+        }
         
         # Error page for proxy errors
         location = /50x.html {

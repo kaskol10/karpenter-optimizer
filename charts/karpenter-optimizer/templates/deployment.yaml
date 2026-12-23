@@ -225,6 +225,24 @@ spec:
             - name: API_AUTH_TOKEN
               value: {{ .Values.config.apiAuthToken | quote }}
             {{- end }}
+            {{- if .Values.mcp.authTokenSecret }}
+            # Turns on the read-only MCP server at /mcp. Reference an existing
+            # Secret; the key must be mcp-auth-token.
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mcp.authTokenSecret }}
+                  key: mcp-auth-token
+                  optional: true
+            {{- else if .Values.mcp.authToken }}
+            # Dev-only: plain token (visible in the pod spec).
+            - name: MCP_AUTH_TOKEN
+              value: {{ .Values.mcp.authToken | quote }}
+            {{- end }}
+            {{- with .Values.mcp.publicUrl }}
+            - name: PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

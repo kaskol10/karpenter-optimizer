@@ -11,7 +11,8 @@ import (
 
 func newAuthTestServer(token string) *Server {
 	gin.SetMode(gin.TestMode)
-	cfg := &config.Config{APIPort: "8080", APIAuthToken: token}
+	// No cluster: a developer's own kubeconfig would start the samplers.
+	cfg := &config.Config{APIPort: "8080", APIAuthToken: token, KubeconfigPath: "/nonexistent/kubeconfig-test"}
 	return NewServer(cfg)
 }
 

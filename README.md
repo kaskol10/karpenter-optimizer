@@ -23,6 +23,7 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 📈 **Cost Savings Analysis**: Detailed cost breakdown showing potential savings per NodePool and cluster-wide
 - 🖥️ **Modern Web UI**: React-based interface with real-time updates and progress tracking
 - 🚨 **Disruption Tracking**: Monitor Karpenter node disruptions and identify blocked deletions
+- 🔌 **MCP server**: ask an AI assistant "what is wrong with the cluster?" or "would three more pods of 4 GiB fit?". Six read-only tools at `/mcp`, off until you set a token. See [Connect an AI assistant](#connect-an-ai-assistant-mcp)
 - 🔔 **Alerting Engine**: Opt-in condition monitoring (cost spike, blocked disruptions, serving under pressure, gateway errors, serving pod offline) with a pending→firing→cleared state machine and fan-out to **ntfy, Discord, Slack, or a generic JSON webhook** — all channels SSRF-validated (public http(s) only, no redirects, resolve-then-pin). Configure via the UI's Alerts settings or `GET/PUT /api/v1/alerts/config`; channel URLs are treated as credentials (masked in the API, stored in a secret/state file)
 - 📡 **Prometheus `/metrics` Exporter**: Opt-in (`METRICS_ENABLED` / `metrics.enabled`) text-0.0.4 endpoint exposing cluster, per-NodePool, serving-pod, LiteLLM gateway, and disruption gauges (`karpenter_optimizer_*`) — refreshed by the existing samplers, so a scrape makes zero extra Kubernetes or AWS Pricing API calls. Works with the chart's optional ServiceMonitor
 - 💾 **Durable Serving History**: per-pod serving samples persisted to Postgres/CNPG (same instance as the gateway cost history) when `SERVING_HISTORY_DSN` (or `GATEWAY_HISTORY_DB_*`) is set — the Serving tab's trend window gains **7d** alongside 1h/6h/24h, surviving restarts; without a DSN it stays in-memory as before
@@ -335,6 +336,57 @@ make swagger
 
 For complete API documentation with request/response schemas, see the [Swagger UI](http://localhost:8080/api/swagger/index.html) or generate the docs with `make swagger`.
 
+
+## Connect an AI assistant (MCP)
+
+The app has an [MCP](https://modelcontextprotocol.io) server at `/mcp` (Streamable HTTP), so an assistant can answer questions about the cluster. It is off until you give it a token:
+
+```bash
+kubectl create secret generic karpenter-optimizer-mcp \
+  --namespace karpenter-optimizer --from-literal=mcp-auth-token="$(openssl rand -hex 32)"
+helm upgrade karpenter-optimizer karpenter-optimizer/karpenter-optimizer --reuse-values \
+  --set mcp.authTokenSecret=karpenter-optimizer-mcp \
+  --set mcp.publicUrl=https://karpenter-optimizer.example.com
+```
+
+Outside Kubernetes, set `MCP_AUTH_TOKEN` and, for full links in the answers, `PUBLIC_URL`.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http karpenter-optimizer https://karpenter-optimizer.example.com/mcp \
+  --header "Authorization: Bearer $MCP_AUTH_TOKEN"
+```
+
+Clients with a JSON file (the name of the keys differs a little between clients):
+
+```json
+{
+  "mcpServers": {
+    "karpenter-optimizer": {
+      "type": "http",
+      "url": "https://karpenter-optimizer.example.com/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+| Tool | Question | Arguments |
+|------|----------|-----------|
+| `whats_wrong` | What needs attention, the most urgent first? | |
+| `explain_node` | What is this node, is it healthy, what runs on it, what does it cost? | `node` |
+| `find_savings` | Which NodePools can run on cheaper nodes, and what do I change? | `nodepool` (optional) |
+| `can_it_fit` | Do pods of this size fit now, and where? | `cpu`, `memory_gib`, `gpus` or `gpu_memory_gib`, `replicas` |
+| `what_changed` | Which nodes came and went, and which pods moved? | `hours` (24) |
+| `inference_status` | How are the model servers and the gateway? | `model` (optional) |
+
+- **Read-only.** No tool changes the cluster or the settings of the app.
+- **Answers are short text**, say what is measured and what is estimated, and link to the page with the details.
+- **Its own token.** `API_AUTH_TOKEN` does not open `/mcp`: the UI hands that token to every browser that loads it.
+- **What the assistant sees goes to its model provider**: names of nodes, namespaces and pods, sizes, costs and error messages. API keys, team names and logs are not in any answer.
+
+If a sign-in proxy (oauth2-proxy, Cloudflare Access) stands in front of the app, let `/mcp` through it; the token protects it.
 
 ## Recommendation Output
 

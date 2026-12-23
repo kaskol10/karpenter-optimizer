@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The API token was written to the frontend's log**: the container printed the generated `config.js`, token included, at startup. If you set `REACT_APP_API_TOKEN`, consider changing the token.
 - **Recommendations ignored the limits of the NodePool**: a pool that asks for at least 16 GiB per node could be offered an 8 GiB type. Limits on category, family, size, generation, vCPUs, memory, CPU maker, hypervisor and named types are now kept. A pool with a limit that cannot be checked gets no recommendation, and says why.
 - **"Karpenter not detected" until the next restart**: when the Kubernetes API did not answer at startup, Karpenter was taken as absent for the life of the process. Only an answer counts now; otherwise it is asked again.
 - **The page was wider than a phone screen**, and the smallest text was 9 to 11 pixels.
@@ -34,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
+- **MCP server at `/mcp`** (optional): AI assistants can ask what is wrong, explain a node, find savings, check whether pods fit, list what changed and read the state of the model servers. Six read-only tools with short text answers that say what is measured or estimated and link to the page. Off until `MCP_AUTH_TOKEN` (chart value `mcp.authTokenSecret`) is set; `PUBLIC_URL` (`mcp.publicUrl`) makes the links absolute.
 - **Water and average power in the estimated footprint of AWS nodes**: the litres that cool the servers, as their energy times the water usage effectiveness AWS publishes per region. It is the formula Scaleway documents for its own figures. On-site cooling only. Days already collected get it too. API: `m3Water` in every total of `/footprint/estimate`, and `wue` per region.
 - **Spot or on-demand, per NodePool**: each NodePool on the Nodes page says what its current nodes would cost all on Spot and all on-demand next to what they cost now, per hour and per month, and opens to the prices and the interruption rate of each instance type. It prices the same nodes differently; it does not predict which types Karpenter would launch. When a type has no price the total is left out, not understated. API: `capacityWhatIf` per NodePool in `/nodepools`.
 - **Real Spot prices and interruption rates** (optional): with `SPOT_MARKET_URL` (chart value `spotMarket.url`, e.g. `https://canispot.ai`) Spot nodes are priced at the current market price of their type and region.

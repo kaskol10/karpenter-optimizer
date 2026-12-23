@@ -290,6 +290,7 @@ func NewServer(cfg *config.Config) *Server {
 	// auth key (empty = unauthenticated).
 	litellmProber = litellm.NewProber(cfg.LiteLLMMetricsAPIKey)
 	server.setupRoutes()
+	server.setupMCP()
 	server.initMetrics()
 
 	if cfg.APIAuthToken == "" {
@@ -490,7 +491,7 @@ func (s *Server) setupRoutes() {
 	protected := api
 	if s.config.APIAuthToken != "" {
 		protected = api.Group("")
-		protected.Use(bearerAuthMiddleware(s.config.APIAuthToken))
+		protected.Use(bearerAuthMiddleware(s.config.APIAuthToken, "API_AUTH_TOKEN"))
 	}
 	{
 		protected.GET("/config", s.getConfig)
@@ -1628,6 +1629,10 @@ type TopologyNode struct {
 	// Interruption is how often AWS takes this instance type back. Spot nodes
 	// only, and only with a Spot market configured.
 	Interruption *NodeInterruption `json:"interruption,omitempty"`
+	// Where pods can go, for the fit check.
+	PodsUnknown   bool               `json:"-"`
+	Unschedulable bool               `json:"-"`
+	Taints        []kubernetes.Taint `json:"-"`
 }
 
 func (s *Server) topologyRequestsFromPod(p kubernetes.PodInfo) TopologyPodResources {
@@ -1774,6 +1779,9 @@ func (s *Server) buildTopologyNodes(ctx context.Context, maxPodsPerNode int) ([]
 			GPUPods:            node.GPUPods,
 			HamiDetected:       node.HamiDetected,
 			NotReady:           node.NotReady,
+			PodsUnknown:        node.PodsUnknown,
+			Unschedulable:      node.Unschedulable,
+			Taints:             node.Taints,
 		})
 	}
 	return out, nil

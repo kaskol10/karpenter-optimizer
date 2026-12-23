@@ -88,6 +88,13 @@ type Config struct {
 	// enabled). Empty = API left open (legacy behavior, logged as a warning);
 	// /health stays open either way for probes.
 	APIAuthToken string
+	// MCPAuthToken turns on the MCP server at /mcp and is the bearer token it
+	// asks for. It is not APIAuthToken because the UI hands that one to every
+	// browser that opens it.
+	MCPAuthToken string
+	// PublicURL is the address people open this app at, for links in MCP
+	// answers. Empty = links are paths.
+	PublicURL string
 }
 
 func Load() *Config {
@@ -182,6 +189,8 @@ func Load() *Config {
 		AgentHistoryFile:          getEnv("AGENT_HISTORY_FILE", "/tmp/karpenter-optimizer-history.json"),
 		Debug:                     getEnvBool("DEBUG", false),
 		APIAuthToken:              getEnv("API_AUTH_TOKEN", ""),
+		MCPAuthToken:              strings.TrimSpace(getEnv("MCP_AUTH_TOKEN", "")),
+		PublicURL:                 getEnv("PUBLIC_URL", ""),
 	}
 }
 
