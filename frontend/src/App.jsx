@@ -503,6 +503,7 @@ function App() {
               <GlobalClusterSummary
                 onRecommendationsGenerated={setRecommendations}
                 onClusterCostUpdate={setClusterCost}
+                onOpenNode={(node) => navigate('topology', { node })}
               />
               <FootprintCard />
               <FootprintEstimateCard />

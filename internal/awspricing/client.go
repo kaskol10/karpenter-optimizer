@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -166,23 +165,21 @@ func pricingIndexBaseURL(region string) string {
 
 // Client handles AWS Pricing API requests
 type Client struct {
-	httpClient         *http.Client
-	longHttpClient     *http.Client // Longer timeout for large downloads (instance types list)
-	baseURL            string
-	region             string
-	cache              map[string]cachedPrice
-	cacheMu            sync.RWMutex
-	cacheTTL           time.Duration
-	instanceTypesCache map[string]cachedInstanceTypes // Cache for instance types list
-	instanceTypesMu    sync.RWMutex                   // Mutex for instance types cache
-	pricingClient      *pricing.Client                // AWS SDK Pricing client (REQUIRED)
-	pricingClients     []*pricing.Client              // Ordered regional clients for transient-error failover
-	useGetProducts     bool                           // Always true - GetProducts API is the only option
-}
-
-type cachedInstanceTypes struct {
-	instanceTypes []string
-	expiresAt     time.Time
+	httpClient     *http.Client
+	longHttpClient *http.Client // Longer timeout for large downloads (instance types list)
+	baseURL        string
+	region         string
+	cache          map[string]cachedPrice
+	cacheMu        sync.RWMutex
+	cacheTTL       time.Duration
+	catalogMu      sync.Mutex
+	catalog        *instanceCatalog // instance types, sizes and on-demand prices; nil until loaded
+	catalogLoad    *catalogLoad     // the download in progress, if any
+	catalogErr     error            // why the last download failed
+	catalogRetryAt time.Time
+	pricingClient  *pricing.Client   // AWS SDK Pricing client (REQUIRED)
+	pricingClients []*pricing.Client // Ordered regional clients for transient-error failover
+	useGetProducts bool              // Always true - GetProducts API is the only option
 }
 
 type cachedPrice struct {
@@ -204,14 +201,13 @@ func NewClient(region, accessKeyID, secretAccessKey, sessionToken string) (*Clie
 			Timeout: 10 * time.Second,
 		},
 		longHttpClient: &http.Client{
-			Timeout: 60 * time.Second, // For instance types list queries (if needed)
+			Timeout: catalogLoadTimeout, // Includes reading the price index
 		},
-		baseURL:            pricingIndexBaseURL(region),
-		region:             region,
-		cache:              make(map[string]cachedPrice),
-		instanceTypesCache: make(map[string]cachedInstanceTypes),
-		cacheTTL:           24 * time.Hour, // Cache prices for 24 hours
-		useGetProducts:     true,           // Always use GetProducts API
+		baseURL:        pricingIndexBaseURL(region),
+		region:         region,
+		cache:          make(map[string]cachedPrice),
+		cacheTTL:       24 * time.Hour, // Cache prices for 24 hours
+		useGetProducts: true,           // Always use GetProducts API
 	}
 
 	// Initialize AWS SDK clients for the preferred endpoint and its failover
@@ -293,6 +289,14 @@ func (c *Client) GetProductPrice(ctx context.Context, instanceType, capacityType
 		}
 	}
 	c.cacheMu.RUnlock()
+
+	// A loaded catalog already holds the region's on-demand prices.
+	if spec, ok := c.InstanceSpec(instanceType); ok && spec.OnDemandPrice > 0 {
+		if capacityType == "spot" {
+			return spec.OnDemandPrice * SpotDiscountFactor, nil
+		}
+		return spec.OnDemandPrice, nil
+	}
 
 	// Use GetProducts API only (requires AWS credentials)
 	if !c.useGetProducts || c.pricingClient == nil {
@@ -742,139 +746,4 @@ func (c *Client) QueryPricingAPIWithFilters(ctx context.Context, instanceType st
 	}
 
 	return 0, fmt.Errorf("instance type %s not found", instanceType)
-}
-
-// GetAvailableEC2InstanceTypes retrieves available EC2 instance types from AWS Pricing API
-// This queries the AWS Pricing API to get a list of all available instance types for a given architecture
-// The result is cached for 24 hours to avoid repeated large downloads
-func (c *Client) GetAvailableEC2InstanceTypes(ctx context.Context, architecture string) ([]string, error) {
-	// Check cache first
-	cacheKey := architecture
-	if cacheKey == "" {
-		cacheKey = "all"
-	}
-
-	c.instanceTypesMu.RLock()
-	if cached, ok := c.instanceTypesCache[cacheKey]; ok {
-		if time.Now().Before(cached.expiresAt) {
-			c.instanceTypesMu.RUnlock()
-			return cached.instanceTypes, nil
-		}
-	}
-	c.instanceTypesMu.RUnlock()
-
-	// Query AWS Pricing API for EC2 products
-	// The pricing index contains all products, we'll filter for EC2 instance types
-	apiURL := fmt.Sprintf("%s/offers/v1.0/aws/AmazonEC2/current/%s/index.json", c.baseURL, c.region)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	// Use the longer timeout HTTP client for this large download
-	resp, err := c.longHttpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query pricing API: %w", err)
-	}
-	defer func() {
-		_ = resp.Body.Close() // Ignore close errors
-	}()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("pricing API returned status %d: %s", resp.StatusCode, string(body))
-	}
-
-	// Parse the pricing index JSON
-	// Use a streaming decoder to handle large files more efficiently
-	var pricingIndex struct {
-		Products map[string]interface{} `json:"products"`
-	}
-
-	// Read body with progress tracking for large files
-	decoder := json.NewDecoder(resp.Body)
-	if err := decoder.Decode(&pricingIndex); err != nil {
-		return nil, fmt.Errorf("failed to decode pricing index: %w", err)
-	}
-
-	// Extract instance types from products
-	instanceTypeSet := make(map[string]bool)
-	architectureLower := strings.ToLower(architecture)
-
-	for _, productData := range pricingIndex.Products {
-		productMap, ok := productData.(map[string]interface{})
-		if !ok {
-			continue
-		}
-
-		attributes, ok := productMap["attributes"].(map[string]interface{})
-		if !ok {
-			continue
-		}
-
-		// The index can include offerings outside the target location. Never
-		// advertise those as candidates for this region (especially China).
-		location, _ := attributes["location"].(string)
-		if location != getLocationForRegion(c.region) {
-			continue
-		}
-
-		// Check if this is an EC2 instance (not a reserved instance or other product)
-		productFamily, _ := attributes["productFamily"].(string)
-		if productFamily != "Compute Instance" && productFamily != "Dedicated Host" {
-			continue
-		}
-
-		// Get instance type
-		instanceType, ok := attributes["instanceType"].(string)
-		if !ok || instanceType == "" {
-			continue
-		}
-
-		// Filter by architecture if specified
-		if architecture != "" {
-			productArch, _ := attributes["processorArchitecture"].(string)
-			isARM := strings.Contains(strings.ToLower(productArch), "arm")
-			if architectureLower == "arm64" {
-				// AWS product metadata distinguishes ARM from x86 instance types.
-				if !isARM {
-					continue
-				}
-			} else if architectureLower == "amd64" || architectureLower == "x86_64" {
-				// x86 instances (exclude ARM)
-				if isARM {
-					continue
-				}
-			}
-		}
-
-		// Filter out GPU instances unless specifically requested
-		if strings.HasPrefix(strings.ToLower(instanceType), "g") ||
-			strings.HasPrefix(strings.ToLower(instanceType), "p") ||
-			strings.HasPrefix(strings.ToLower(instanceType), "inf") {
-			continue
-		}
-
-		instanceTypeSet[instanceType] = true
-	}
-
-	// Convert set to sorted slice
-	instanceTypes := make([]string, 0, len(instanceTypeSet))
-	for it := range instanceTypeSet {
-		instanceTypes = append(instanceTypes, it)
-	}
-
-	// Sort alphabetically
-	sort.Strings(instanceTypes)
-
-	// Cache the result for 24 hours
-	c.instanceTypesMu.Lock()
-	c.instanceTypesCache[cacheKey] = cachedInstanceTypes{
-		instanceTypes: instanceTypes,
-		expiresAt:     time.Now().Add(24 * time.Hour),
-	}
-	c.instanceTypesMu.Unlock()
-
-	return instanceTypes, nil
 }

@@ -3,9 +3,11 @@ package recommender
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -612,7 +614,9 @@ func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory
 		// If AWS API fails, fall back to hardcoded list
 		if err != nil {
 			// Only log if it's not a context timeout (which is expected on slow connections)
-			if !strings.Contains(err.Error(), "context deadline exceeded") && !strings.Contains(err.Error(), "timeout") {
+			if errors.Is(err, awspricing.ErrCatalogLoading) {
+				log.Printf("Info: the EC2 instance catalog is still loading. Using the built-in instance types for now.")
+			} else if !strings.Contains(err.Error(), "context deadline exceeded") && !strings.Contains(err.Error(), "timeout") {
 				if isChinaRegion {
 					log.Printf("Warning: Failed to get region-specific instance types from AWS API: %v. Using filtered hardcoded candidates for China.", err)
 				} else {
@@ -654,22 +658,36 @@ func filterUnavailableChinaInstanceTypes(instanceTypes []string) []string {
 	return filtered
 }
 
+// generalPurposeFamily matches the compute (c), general (m) and memory (r, x)
+// families. Others are not interchangeable with them: accelerators and storage
+// types cost more for hardware the pool may not use, and burstable t types
+// only sustain a fraction of their vCPUs.
+var generalPurposeFamily = regexp.MustCompile(`^[cmrx]\d`)
+
+// The sizes worth proposing, as in the built-in list: smaller nodes lose too
+// much to DaemonSets, and larger ones put too many pods on one machine. Pools
+// over 64 vCPUs may use nodes of up to a quarter of the pool.
+const (
+	minCandidateVCPU = 4
+	maxCandidateVCPU = 16
+)
+
 // filterInstanceTypesByRequirements filters AWS instance types based on CPU/Memory requirements
 func (r *Recommender) filterInstanceTypesByRequirements(availableTypes []string, architecture string, cpu, memory float64) []string {
 	memoryToCPURatio := memory / cpu
 	var candidates []string
 
 	for _, it := range availableTypes {
-		itLower := strings.ToLower(it)
-
-		// Skip GPU instances
-		if strings.HasPrefix(itLower, "g") || strings.HasPrefix(itLower, "p") || strings.HasPrefix(itLower, "inf") {
+		if !generalPurposeFamily.MatchString(strings.ToLower(it)) {
 			continue
 		}
 
 		// Get instance capacity
 		instanceCPU, instanceMemory := r.estimateInstanceCapacity(it)
 		if instanceCPU == 0 || instanceMemory == 0 {
+			continue
+		}
+		if instanceCPU < minCandidateVCPU || instanceCPU > math.Max(maxCandidateVCPU, cpu/4) {
 			continue
 		}
 

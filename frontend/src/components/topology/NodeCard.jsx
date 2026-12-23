@@ -9,7 +9,7 @@ import { GPUTanks } from './GPUTanks';
 import { NodeActions } from './NodeActions';
 import { BlastRadiusNote } from './BlastRadius';
 import { NodePodBar } from './NodePodBar';
-import { GpuSummaryBadge, MetaLine } from '../NodeBits';
+import { GpuSummaryBadge, MetaLine, NotReadyBadge } from '../NodeBits';
 import { getPodKey, formatNodeAge, hashToHue, isDaemonSetPod } from './podUtils';
 import { nodeGpus } from '../../lib/gpuFit';
 
@@ -52,6 +52,7 @@ export function NodeCard({
       <CardHeader className="pb-2 space-y-1">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <CardTitle className="text-sm font-mono">{node.name}</CardTitle>
+          <NotReadyBadge node={node} />
           <GpuSummaryBadge node={node} />
         </div>
         <MetaLine

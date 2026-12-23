@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -34,10 +35,10 @@ func TestCheckBlockingConstraintsPDBGrouping(t *testing.T) {
 
 	np := &nodePods{
 		checks: []*podCheckInfo{
-			{namespace: "prod", name: "api-1", labels: map[string]string{"app": "api"}},   // matched by blocking PDB
-			{namespace: "prod", name: "api-2", labels: map[string]string{"app": "api"}},   // same PDB, second pod
-			{namespace: "prod", name: "web-1", labels: map[string]string{"app": "web"}},   // matched by healthy PDB (not blocking)
-			{namespace: "prod", name: "other", labels: map[string]string{"app": "other"}}, // matches no PDB, not deleting
+			{namespace: "prod", name: "api-1", labels: map[string]string{"app": "api"}},                   // matched by blocking PDB
+			{namespace: "prod", name: "api-2", labels: map[string]string{"app": "api"}},                   // same PDB, second pod
+			{namespace: "prod", name: "web-1", labels: map[string]string{"app": "web"}},                   // matched by healthy PDB (not blocking)
+			{namespace: "prod", name: "other", labels: map[string]string{"app": "other"}},                 // matches no PDB, not deleting
 			{namespace: "prod", name: "dying", labels: map[string]string{"app": "other"}, deleting: true}, // stuck terminating
 		},
 	}
@@ -73,6 +74,52 @@ func TestCheckBlockingConstraintsPDBGrouping(t *testing.T) {
 	// Neither PDB in this fixture sets minAvailable/maxUnavailable
 	if detail.MinAvailable != "" || detail.MaxUnavailable != "" {
 		t.Errorf("expected empty minAvailable/maxUnavailable, got %q/%q", detail.MinAvailable, detail.MaxUnavailable)
+	}
+}
+
+// Two namespaces with the same labels: each PDB covers only its own pod.
+func TestCheckBlockingConstraintsPDBNamespace(t *testing.T) {
+	pdb := func(ns string) policyv1.PodDisruptionBudget {
+		return policyv1.PodDisruptionBudget{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "db"},
+			Spec:       policyv1.PodDisruptionBudgetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "db"}}},
+			Status:     policyv1.PodDisruptionBudgetStatus{CurrentHealthy: 1, DesiredHealthy: 1},
+		}
+	}
+	np := &nodePods{checks: []*podCheckInfo{{namespace: "team-a", name: "db-1", labels: map[string]string{"app": "db"}}}}
+
+	disruption := &NodeDisruptionInfo{NodeName: "node-1"}
+	(&Client{}).checkBlockingConstraints(disruption, np, []policyv1.PodDisruptionBudget{pdb("team-a"), pdb("team-b")})
+	if len(disruption.BlockingPDBs) != 1 || disruption.BlockingPDBs[0] != "team-a/db" {
+		t.Errorf("BlockingPDBs = %v, want [team-a/db]", disruption.BlockingPDBs)
+	}
+
+	other := &NodeDisruptionInfo{NodeName: "node-1"}
+	(&Client{}).checkBlockingConstraints(other, np, []policyv1.PodDisruptionBudget{pdb("team-b")})
+	if other.IsBlocked {
+		t.Errorf("blocked by another namespace's PDB: %v", other.BlockingPDBs)
+	}
+}
+
+func TestNodeNotReady(t *testing.T) {
+	since := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	node := func(conds ...corev1.NodeCondition) *corev1.Node {
+		return &corev1.Node{Status: corev1.NodeStatus{Conditions: conds}}
+	}
+	ready := func(s corev1.ConditionStatus) corev1.NodeCondition {
+		return corev1.NodeCondition{Type: corev1.NodeReady, Status: s, Reason: "R", LastTransitionTime: since}
+	}
+	if got := nodeNotReady(node(ready(corev1.ConditionTrue))); got != nil {
+		t.Errorf("ready node = %+v, want nil", got)
+	}
+	if got := nodeNotReady(node()); got != nil {
+		t.Errorf("node without conditions = %+v, want nil", got)
+	}
+	for _, status := range []corev1.ConditionStatus{corev1.ConditionFalse, corev1.ConditionUnknown} {
+		got := nodeNotReady(node(corev1.NodeCondition{Type: corev1.NodeMemoryPressure, Status: corev1.ConditionTrue}, ready(status)))
+		if got == nil || got.Reason != "R" || got.Since != "2026-01-02T03:04:05Z" {
+			t.Errorf("Ready=%s gives %+v", status, got)
+		}
 	}
 }
 

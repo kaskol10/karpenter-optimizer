@@ -52,6 +52,67 @@ export function GpuSummaryBadge({ node }) {
   );
 }
 
+// notReadyText says how long a node has been down ("Not ready for 4h").
+export function notReadyText(notReady, now = Date.now()) {
+  const secs = (now - new Date(notReady?.since).getTime()) / 1000;
+  if (!notReady?.since || Number.isNaN(secs)) return 'Not ready';
+  if (secs < 60) return 'Not ready for under 1m';
+  if (secs < 5400) return `Not ready for ${Math.round(secs / 60)}m`;
+  if (secs < 172800) return `Not ready for ${Math.round(secs / 3600)}h`;
+  return `Not ready for ${Math.round(secs / 86400)}d`;
+}
+
+const NOT_READY_REASONS = {
+  NodeStatusUnknown: 'The node stopped reporting to Kubernetes.',
+  KubeletNotReady: 'The node reports that it cannot run pods.',
+};
+
+export function notReadyReason(notReady) {
+  return NOT_READY_REASONS[notReady?.reason] || notReady?.reason || '';
+}
+
+// NotReadyBadge marks a node whose Ready condition is not True. Renders
+// nothing for a healthy node.
+export function NotReadyBadge({ node }) {
+  if (!node.notReady) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-red-500 bg-red-500/10 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300"
+      title={notReadyReason(node.notReady)}
+    >
+      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+      {notReadyText(node.notReady)}
+    </span>
+  );
+}
+
+// NotReadyNodes is the Overview's warning: which nodes are down, since when,
+// and a way to each one. Renders nothing when every node is ready.
+export function NotReadyNodes({ nodes, onOpenNode }) {
+  if (!nodes?.length) return null;
+  return (
+    <div role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-4">
+      <p className="flex items-center gap-2 font-semibold">
+        <AlertTriangle className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+        {nodes.length === 1 ? '1 node is not ready' : `${nodes.length} nodes are not ready`}
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Pods with disks attached to a node that is down cannot start elsewhere until the node is removed or comes back.
+      </p>
+      <ul className="mt-2 space-y-1 text-sm">
+        {nodes.map((n) => (
+          <li key={n.name} className="flex flex-wrap items-baseline gap-x-2">
+            <button type="button" onClick={() => onOpenNode?.(n.name)} className="break-all text-left font-mono font-semibold underline underline-offset-2">
+              {n.name}
+            </button>
+            <MetaLine items={[notReadyText(n), n.nodePool && `NodePool ${n.nodePool}`, notReadyReason(n)]} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const PRICING_SOURCE_LABELS = {
   'aws-pricing-api': 'AWS Pricing API',
   hardcoded: 'Estimated (hardcoded)',
