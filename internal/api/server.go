@@ -65,6 +65,7 @@ import (
 	"github.com/karpenter-optimizer/internal/recommender"
 	"github.com/karpenter-optimizer/internal/servingdurable"
 	"github.com/karpenter-optimizer/internal/servinghistory"
+	"github.com/karpenter-optimizer/internal/spotmarket"
 	"github.com/karpenter-optimizer/internal/usage"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -125,6 +126,8 @@ type Server struct {
 	// finds serving pods, so clusters without LLMs never call out.
 	hostedPrices     *hostedprices.Catalog
 	hostedPricesOnce sync.Once
+	// spotMarket has Spot prices and interruption rates; nil when off.
+	spotMarket *spotmarket.Market
 
 	// usage reads actual pod and GPU usage for the Topology tab (display
 	// only): Prometheus when PROMETHEUS_URL is set, then metrics-server.
@@ -205,6 +208,13 @@ func NewServer(cfg *config.Config) *Server {
 	}
 
 	rec := recommender.NewRecommender(cfg)
+	spotMarket, err := spotmarket.New(cfg.SpotMarketURL, cfg.AWSRegion)
+	if err != nil {
+		log.Printf("Warning: %v; Spot prices are estimated", err)
+	}
+	if spotMarket != nil {
+		rec.SetSpotMarket(spotMarket)
+	}
 	karpenterDetected := false
 	if k8sClient != nil {
 		rec.SetK8sClient(k8sClient)
@@ -251,6 +261,7 @@ func NewServer(cfg *config.Config) *Server {
 		footprint:               newFootprintState(cfg),
 		footprintEstimate:       newFootprintEstimateState(cfg, k8sClient),
 		alertsManager:           newAlertsManager(cfg),
+		spotMarket:              spotMarket,
 		hostedPrices:            hostedprices.New(hostedprices.DefaultURL),
 		usage:                   newUsageCollector(cfg, k8sClient),
 		placementInterval:       placementIntervalFromEnv(),
@@ -268,6 +279,7 @@ func NewServer(cfg *config.Config) *Server {
 	rootCtx, cancelRoot := context.WithCancel(context.Background())
 	server.cancelRoot = cancelRoot
 	server.rootCtx = rootCtx
+	go spotMarket.Run(rootCtx)
 
 	// Configure the process-wide LiteLLM gateway prober with the metrics
 	// auth key (empty = unauthenticated).
@@ -1233,12 +1245,7 @@ func (s *Server) listNodePools(c *gin.Context) {
 							// the pool's cost, so the total is flagged unknown.
 							costUnknown = true
 						}
-						// Prioritize AWS Pricing API as the overall source if any node used it
-						if pricingResult.Source == recommender.PricingSourceAWSPricingAPI {
-							overallPricingSource = recommender.PricingSourceAWSPricingAPI
-						} else if overallPricingSource == recommender.PricingSourceUnknown {
-							overallPricingSource = pricingResult.Source
-						}
+						overallPricingSource = recommender.CombinePricingSources(overallPricingSource, pricingResult.Source)
 					}
 				}
 			} else if len(np.InstanceTypes) > 0 && np.CurrentNodes > 0 {
@@ -1591,12 +1598,15 @@ type TopologyNode struct {
 	HamiDetected       bool                  `json:"hamiDetected,omitempty"`
 	// NotReady is set when the node's Ready condition is not True.
 	NotReady *kubernetes.NodeNotReady `json:"notReady,omitempty"`
-	// CostPerHour is the node's hourly price from the pricing cache (spot
-	// estimated at the usual discount); nil when it cannot be priced. Feeds
+	// CostPerHour is the node's hourly price (Spot at the market price when
+	// a Spot market is configured); nil when it cannot be priced. Feeds
 	// the Topology Cost lens.
 	CostPerHour *float64 `json:"costPerHour"`
-	CostSource  string   `json:"costSource,omitempty"` // aws-pricing-api, hardcoded, regional-fallback, family-estimate
+	CostSource  string   `json:"costSource,omitempty"` // recommender.PricingSource
 	PricedAs    string   `json:"pricedAs,omitempty"`   // capacity type the price assumes
+	// Interruption is how often AWS takes this instance type back. Spot nodes
+	// only, and only with a Spot market configured.
+	Interruption *NodeInterruption `json:"interruption,omitempty"`
 }
 
 func (s *Server) topologyRequestsFromPod(p kubernetes.PodInfo) TopologyPodResources {
@@ -1799,6 +1809,7 @@ func (s *Server) getTopology(c *gin.Context) {
 	if price := s.instancePricer(ctx); price != nil {
 		attachTopologyCost(out, price)
 	}
+	spot := s.attachTopologyInterruption(out)
 	usageCtx, cancelUsage := context.WithTimeout(ctx, 15*time.Second)
 	snap := s.usage.Get(usageCtx)
 	cancelUsage()
@@ -1806,11 +1817,12 @@ func (s *Server) getTopology(c *gin.Context) {
 	debugLog(s.config.Debug, "[topology] returning topology response with %d nodes\n", len(out))
 
 	c.JSON(200, gin.H{
-		"currency": awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
-		"nodes":    out,
-		"count":    len(out),
-		"usage":    snap,
-		"gpuUsage": gpuUsageOf(snap),
+		"currency":   awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+		"nodes":      out,
+		"count":      len(out),
+		"usage":      snap,
+		"gpuUsage":   gpuUsageOf(snap),
+		"spotMarket": spot,
 	})
 }
 
@@ -1949,12 +1961,7 @@ func (s *Server) getClusterSummary(c *gin.Context) {
 					costUnknown = true
 				}
 				debugLog(s.config.Debug, "Node %s (%s): %.4f/hr (source: %s)\n", node.Name, node.InstanceType, nodeCost, pricingResult.Source)
-				// Prioritize AWS Pricing API as the overall source if any node used it
-				if pricingResult.Source == recommender.PricingSourceAWSPricingAPI {
-					overallPricingSource = recommender.PricingSourceAWSPricingAPI
-				} else if overallPricingSource == recommender.PricingSourceUnknown {
-					overallPricingSource = pricingResult.Source
-				}
+				overallPricingSource = recommender.CombinePricingSources(overallPricingSource, pricingResult.Source)
 			}
 		}
 		debugLog(s.config.Debug, "Total cluster cost: %.4f/hr (source: %s)\n", totalClusterCost, overallPricingSource)

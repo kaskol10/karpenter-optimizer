@@ -231,6 +231,20 @@ Returns every node (same metadata as `/api/v1/nodes`) plus the pods scheduled on
 
 Pods in terminal phases (`Succeeded`, `Failed`) are omitted.
 
+With `SPOT_MARKET_URL` set, Spot nodes also carry how often AWS took back their
+instance type in the region over the last month, and the response names the source:
+
+```json
+{
+  "nodes": [{ "capacityType": "spot", "interruption": { "band": 3, "label": "15-20%", "change7d": 1 } }],
+  "spotMarket": { "source": "canispot.ai", "asOf": "2026-12-22T02:28:01Z" }
+}
+```
+
+`band` goes from 0 (<5%) to 4 (>20%); `change7d` is the change in bands over a week
+and is left out when unknown. `spotMarket` is `null` when it is off or its data is
+over a week old.
+
 ### Get Node Disruptions
 
 ```http

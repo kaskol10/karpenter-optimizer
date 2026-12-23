@@ -337,6 +337,14 @@ footprint:
         limits:
           memory: 384Mi
 
+# Current EC2 Spot prices and interruption rates (AWS Spot Instance Advisor),
+# from canispot.ai or a server with the same API. Off by default because it is
+# an outside service: set url to https://canispot.ai to use it. Read hourly;
+# only the AWS region is sent. Without it Spot prices are estimated at 25% of
+# the on-demand price and no interruption rate is shown. Not for China regions.
+spotMarket:
+  url: ""
+
 # Actual usage for the Topology tab (display only; recommendations never use
 # it). metrics-server is read automatically when installed (live CPU and
 # memory per pod). Set prometheusUrl to an in-cluster Prometheus to show the

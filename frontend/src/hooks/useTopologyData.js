@@ -18,6 +18,7 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
     nodes: [],
     currency: 'USD',
     usageMeta: null, // {source, window} or null
+    spotMarket: null, // {source, asOf} or null
     gpuUsage: null, // UUID -> MiB in use (DCGM)
     loading: false,
     error: null,
@@ -35,6 +36,7 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
         currency: data.currency || 'USD',
         usageMeta: data.usage || null,
         gpuUsage: data.gpuUsage || null,
+        spotMarket: data.spotMarket || null,
         loading: false,
       }));
     } catch (err) {

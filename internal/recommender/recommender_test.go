@@ -8,6 +8,7 @@ import (
 
 	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/config"
+	"github.com/karpenter-optimizer/internal/spotmarket"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -323,4 +324,54 @@ func TestInstanceCapacityPrefersTheRealSize(t *testing.T) {
 	cpu, mem := rec.estimateInstanceCapacity("m6a.12xlarge")
 	assert.Equal(t, 48.0, cpu)
 	assert.Equal(t, 192.0, mem)
+}
+
+type fakeSpotMarket map[string]spotmarket.Offer
+
+func (f fakeSpotMarket) Lookup(it string) (spotmarket.Offer, bool) {
+	o, ok := f[it]
+	return o, ok
+}
+
+func TestSpotPriceSources(t *testing.T) {
+	// The pricing client answers spot with its discount already applied.
+	rec := &Recommender{
+		config:     &config.Config{AWSRegion: "eu-west-1"},
+		awsPricing: &fakePricingProvider{prices: map[string]float64{"c5.xlarge": 0.05, "m5.large": 0.03}},
+	}
+	rec.SetSpotMarket(fakeSpotMarket{"c5.xlarge": {PricePerHour: 0.075}, "m5.large": {Band: 1}})
+
+	// A market price is used as it is, not discounted again.
+	res, _ := rec.EstimateCostWithSource(context.Background(), []string{"c5.xlarge"}, "spot", 2)
+	assert.InDelta(t, 0.15, res.Cost, 1e-9)
+	assert.Equal(t, PricingSourceSpotMarket, res.Source)
+
+	// On-demand never takes the Spot price.
+	res, _ = rec.EstimateCostWithSource(context.Background(), []string{"c5.xlarge"}, "on-demand", 1)
+	assert.Equal(t, PricingSourceAWSPricingAPI, res.Source)
+
+	// Without a market price the discount is a guess, and says so.
+	res, _ = rec.EstimateCostWithSource(context.Background(), []string{"m5.large"}, "spot", 1)
+	assert.InDelta(t, 0.03, res.Cost, 1e-9)
+	assert.Equal(t, PricingSourceSpotEstimate, res.Source)
+
+	// One guess in a total makes the total a guess.
+	res, _ = rec.EstimateCostWithSource(context.Background(), []string{"c5.xlarge", "m5.large"}, "spot", 2)
+	assert.Equal(t, PricingSourceSpotEstimate, res.Source)
+}
+
+func TestSpotMarketBeatsTheUSEast1Snapshot(t *testing.T) {
+	rec := &Recommender{config: &config.Config{AWSRegion: "us-east-1"}}
+	rec.SetSpotMarket(fakeSpotMarket{"m6i.large": {PricePerHour: 0.04}})
+	res, _ := rec.EstimateCostWithSource(context.Background(), []string{"m6i.large"}, "spot", 1)
+	assert.InDelta(t, 0.04, res.Cost, 1e-9)
+	res, _ = rec.EstimateCostWithSource(context.Background(), []string{"m6i.large"}, "on-demand", 1)
+	assert.InDelta(t, 0.096, res.Cost, 1e-9)
+}
+
+func TestCombinePricingSources(t *testing.T) {
+	assert.Equal(t, PricingSourceAWSPricingAPI, CombinePricingSources(PricingSourceUnknown, PricingSourceAWSPricingAPI))
+	assert.Equal(t, PricingSourceSpotMarket, CombinePricingSources(PricingSourceSpotMarket, PricingSourceAWSPricingAPI))
+	assert.Equal(t, PricingSourceSpotEstimate, CombinePricingSources(PricingSourceAWSPricingAPI, PricingSourceSpotEstimate))
+	assert.Equal(t, PricingSourceHardcoded, CombinePricingSources(PricingSourceHardcoded, PricingSourceUnknown))
 }

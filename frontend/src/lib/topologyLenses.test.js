@@ -8,6 +8,8 @@ import {
   servingByNode,
   disruptionsByNode,
   lensContext,
+  bandText,
+  interruptionText,
   nodeUsageRatio,
   lensColor,
   lensLegend,
@@ -88,6 +90,23 @@ describe('lensColor', () => {
     expect(lensColor('capacity', {}, ctx).fill).toBe(NO_DATA);
   });
 
+  test('interruption rate: a band per Spot node, on-demand apart', () => {
+    const node = (band, label, change7d) => ({ instanceType: 'c6a.xlarge', capacityType: 'spot', interruption: { band, label, change7d } });
+    const low = lensColor('interruption', node(0, '<5%'), ctx);
+    const high = lensColor('interruption', node(3, '15-20%', 1), ctx);
+    expect(low.value).toBe('<5%');
+    expect(high.value).toBe('15–20%');
+    expect(high.fill).not.toBe(low.fill);
+    expect(high.title).toBe('AWS took back 15–20% of c6a.xlarge Spot capacity in this region last month; higher than a week ago');
+    expect(lensColor('interruption', node(1, '5-10%', -1), ctx).title).toContain('lower than a week ago');
+    expect(lensColor('interruption', n788, ctx).value).toBe('on-demand');
+    expect(lensColor('interruption', { capacityType: 'spot' }, ctx).fill).toBe(NO_DATA);
+    expect(lensColor('interruption', node(9, 'x'), ctx).fill).toBe(NO_DATA);
+    expect(interruptionText(node(1, '5-10%'))).toBe('5–10% interrupted last month');
+    expect(interruptionText({})).toBe('');
+    expect(bandText(null)).toBe('');
+  });
+
   test('age buckets', () => {
     expect(lensColor('age', n412, ctx).value).toBe('4d');
     expect(lensColor('age', { creationTime: '2026-11-07T09:30:00Z' }, ctx).value).toBe('30m');
@@ -100,6 +119,7 @@ describe('lensColor', () => {
     const dear = lensColor('cost', { costPerHour: 10 }, ctx);
     expect(cheap.value).toBe('$2.50/h');
     expect(cheap.title).toContain('spot, estimated');
+    expect(lensColor('cost', { costPerHour: 2.5, pricedAs: 'spot', costSource: 'spot-market' }, ctx).title).toBe('$2.50/h (spot market price)');
     expect(cheap.fill).not.toBe(dear.fill);
     expect(lensColor('cost', {}, ctx).fill).toBe(NO_DATA);
     const cny = lensContext([{ costPerHour: 3 }], { currency: 'CNY' });

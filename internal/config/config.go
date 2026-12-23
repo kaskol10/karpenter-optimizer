@@ -51,6 +51,10 @@ type Config struct {
 	FootprintScalewayProjectIDs     []string
 	FootprintRetentionDays          int // default 400
 	FootprintBackfillDays           int // default 90
+	// SpotMarketURL is a server with canispot.ai's API, for current Spot
+	// prices and interruption rates. Empty = off: nothing is sent outside and
+	// Spot prices are estimated from the on-demand price.
+	SpotMarketURL string
 	// Estimated footprint of the AWS nodes, this project's own and separate
 	// from the reported one. On when a BoaviztAPI server
 	// (FOOTPRINT_ESTIMATE_BOAVIZTA_URL) and PROMETHEUS_URL are set.
@@ -161,6 +165,7 @@ func Load() *Config {
 		FootprintScalewayProjectIDs:     splitList(getEnv("FOOTPRINT_SCALEWAY_PROJECT_IDS", "")),
 		FootprintRetentionDays:          getEnvInt("FOOTPRINT_RETENTION_DAYS", 400),
 		FootprintBackfillDays:           getEnvInt("FOOTPRINT_BACKFILL_DAYS", 90),
+		SpotMarketURL:                   getEnv("SPOT_MARKET_URL", ""),
 		FootprintEstimateBoaviztaURL:    getEnv("FOOTPRINT_ESTIMATE_BOAVIZTA_URL", ""),
 		FootprintEstimateGridURL:        getEnv("FOOTPRINT_ESTIMATE_GRID_URL", ""),
 		FootprintEstimateLifetimeYears:  getEnvFloat("FOOTPRINT_ESTIMATE_LIFETIME_YEARS", 6),

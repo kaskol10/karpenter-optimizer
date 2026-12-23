@@ -218,6 +218,7 @@ The following table lists the configurable parameters and their default values:
 | `footprint.scaleway.projectIds` | Limit the footprint to these project IDs (empty = every project) | `[]` |
 | `footprint.retentionDays` | Days of footprint history to keep (`FOOTPRINT_RETENTION_DAYS`) | `400` |
 | `footprint.backfillDays` | How far back the first collection reaches (`FOOTPRINT_BACKFILL_DAYS`) | `90` |
+| `spotMarket.url` | Server with current Spot prices and interruption rates, e.g. `https://canispot.ai`. Only the AWS region is sent. Empty = Spot prices are estimated | `""` |
 | `footprint.estimate.enabled` | Estimate the carbon of the AWS nodes, on its own card. Needs `usage.prometheusUrl` | `false` |
 | `footprint.estimate.lifetimeYears` | Years the hardware's manufacturing footprint is spread over | `6` |
 | `footprint.estimate.gridUrl` | Energy-Charts API with the electricity generated per source (empty = the public one) | `""` |

@@ -115,17 +115,25 @@ export function NotReadyNodes({ nodes, onOpenNode }) {
 
 const PRICING_SOURCE_LABELS = {
   'aws-pricing-api': 'AWS Pricing API',
+  'spot-market': 'Spot market price',
+  'spot-estimate': 'Spot estimated at 25% of on-demand',
   hardcoded: 'Estimated (hardcoded)',
   'family-estimate': 'Estimated (family-based)',
   'ollama-cache': 'Estimated (cached)',
   ollama: 'Estimated (LLM)',
 };
 
-// PricingSourceLabel says where a cost figure came from: live AWS pricing
+export const pricingSourceText = (source) => PRICING_SOURCE_LABELS[source] || 'Estimated';
+
+// livePrice is true for prices read from AWS or the Spot market, false for
+// estimates. A total carries the least certain source among its parts.
+export const livePrice = (source) => source === 'aws-pricing-api' || source === 'spot-market';
+
+// PricingSourceLabel says where a cost figure came from: a live price
 // (check) or an estimate (warning), with the kind of estimate.
 export function PricingSourceLabel({ source, className }) {
   if (!source) return null;
-  const live = source === 'aws-pricing-api';
+  const live = livePrice(source);
   const Icon = live ? Check : AlertTriangle;
   return (
     <span
@@ -136,7 +144,7 @@ export function PricingSourceLabel({ source, className }) {
       )}
     >
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      {PRICING_SOURCE_LABELS[source] || 'Estimated'}
+      {pricingSourceText(source)}
     </span>
   );
 }

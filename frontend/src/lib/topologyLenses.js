@@ -22,6 +22,8 @@ const TONE_FILL = {
 export const LENSES = [
   { id: 'requests', label: 'Requests', needs: null },
   { id: 'capacity', label: 'Capacity type', needs: null },
+  // Shown only when /topology reports a Spot market source.
+  { id: 'interruption', label: 'Interruption rate', needs: 'spotMarket' },
   { id: 'age', label: 'Age', needs: null },
   { id: 'cost', label: 'Cost', needs: null },
   { id: 'serving', label: 'Serving health', needs: 'serving' },
@@ -31,6 +33,16 @@ export const LENSES = [
   { id: 'usage', label: 'Usage', needs: 'usage' },
 ];
 export const LENS_IDS = LENSES.map((l) => l.id);
+
+const ON_DEMAND = 'hsl(262 52% 55%)';
+
+// bandText writes an interruption band with a real dash ("5–10%").
+export const bandText = (interruption) => (interruption?.label || '').replace('-', '–');
+
+// interruptionText is a node's interruption rate as a short fact, or '' when
+// it has none (on-demand, or no Spot market configured).
+export const interruptionText = (node) =>
+  node.interruption ? `${bandText(node.interruption)} interrupted last month` : '';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const sumPods = (node, key) => (node.pods || []).reduce((s, p) => s + (p.requests?.[key] || 0), 0);
@@ -130,8 +142,19 @@ export function lensColor(lensId, node, ctx) {
   switch (lensId) {
     case 'capacity': {
       if (node.capacityType === 'spot') return { fill: 'hsl(174 62% 38%)', value: 'spot', title: 'Spot capacity' };
-      if (node.capacityType === 'on-demand') return { fill: 'hsl(262 52% 55%)', value: 'on-demand', title: 'On-demand capacity' };
+      if (node.capacityType === 'on-demand') return { fill: ON_DEMAND, value: 'on-demand', title: 'On-demand capacity' };
       return { fill: NO_DATA, value: 'unknown', title: 'Capacity type unknown' };
+    }
+    case 'interruption': {
+      if (node.capacityType === 'on-demand') return { fill: ON_DEMAND, value: 'on-demand', title: 'On-demand: AWS does not take it back' };
+      const r = node.interruption;
+      if (!r) return { fill: NO_DATA, value: '?', title: 'No interruption rate for this node' };
+      const week = r.change7d > 0 ? '; higher than a week ago' : r.change7d < 0 ? '; lower than a week ago' : '';
+      return {
+        fill: FULLNESS[r.band] || NO_DATA,
+        value: bandText(r),
+        title: `AWS took back ${bandText(r)} of ${node.instanceType} Spot capacity in this region last month${week}`,
+      };
     }
     case 'age': {
       const h = nodeAgeHours(node, ctx.now);
@@ -144,7 +167,7 @@ export function lensColor(lensId, node, ctx) {
       if (node.costPerHour == null) return { fill: NO_DATA, value: '?', title: 'No price for this node' };
       const share = ctx.maxCost > 0 ? node.costPerHour / ctx.maxCost : 0;
       const i = Math.min(Math.floor(share * VIOLET.length), VIOLET.length - 1);
-      const spot = node.pricedAs === 'spot' ? ' (spot, estimated)' : '';
+      const spot = node.pricedAs !== 'spot' ? '' : node.costSource === 'spot-market' ? ' (spot market price)' : ' (spot, estimated)';
       return {
         fill: VIOLET[i],
         value: `${money(node.costPerHour, ctx.currency)}/h`,
@@ -195,8 +218,18 @@ export function lensLegend(lensId) {
     case 'capacity':
       return [
         { fill: 'hsl(174 62% 38%)', label: 'spot' },
-        { fill: 'hsl(262 52% 55%)', label: 'on-demand' },
+        { fill: ON_DEMAND, label: 'on-demand' },
         { fill: NO_DATA, label: 'unknown' },
+      ];
+    case 'interruption':
+      return [
+        { fill: FULLNESS[0], label: '< 5% a month' },
+        { fill: FULLNESS[1], label: '5–10%' },
+        { fill: FULLNESS[2], label: '10–15%' },
+        { fill: FULLNESS[3], label: '15–20%' },
+        { fill: FULLNESS[4], label: '> 20%' },
+        { fill: ON_DEMAND, label: 'on-demand' },
+        { fill: NO_DATA, label: 'no data' },
       ];
     case 'age':
       return [
