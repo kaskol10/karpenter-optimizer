@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Nodes being removed were invisible**: a node marked for deletion was left out everywhere except the Disruptions page, even when a disruption budget kept it running for weeks. It now counts in nodes, pods, capacity and cost, and is marked "Being removed for 30d" on the Nodes and Topology pages (`leavingSince` on `/nodes` and `/topology`, `explain_node` over MCP). Expect higher totals if your cluster has such nodes, and for the minutes in which a node and its replacement both run.
+  - **Its free room is not offered:** not by the fit checks, the drain simulator or the placement planner, and a node that stops answering while it shuts down is not reported as down.
+  - **Recommendations make room for its pods:** before, the pods on it were missing from the sizing. The node itself is not counted as a current cost, so its removal is not claimed as a saving.
+  - **"Karpenter cannot remove node" says since when it is being removed**, not since the oldest event Kubernetes still remembers.
+  - **Time travel shows a node until it is really gone:** the node stays on the map while it drains, and its removal shows how many pods it had before the drain, with the reason and failed drains even if that took weeks.
 - **The API token was written to the frontend's log**: the container printed the generated `config.js`, token included, at startup. If you set `REACT_APP_API_TOKEN`, consider changing the token.
 - **Recommendations ignored the limits of the NodePool**: a pool that asks for at least 16 GiB per node could be offered an 8 GiB type. Limits on category, family, size, generation, vCPUs, memory, CPU maker, hypervisor and named types are now kept. A pool with a limit that cannot be checked gets no recommendation, and says why.
 - **"Karpenter not detected" until the next restart**: when the Kubernetes API did not answer at startup, Karpenter was taken as absent for the life of the process. Only an answer counts now; otherwise it is asked again.

@@ -18,11 +18,10 @@ type LifecycleStep struct {
 	Message string    `json:"message,omitempty"`
 }
 
-// Lifecycles are tracked only for nodes that left the samples. Karpenter
-// marks a node for deletion when it decides to disrupt it, and a node
-// marked for deletion is not listed, so the node leaves the samples as soon
-// as it starts draining; the rest of its way out (failed drains, the
-// instance terminating, the Node object going) happens afterwards and only
+// Lifecycles are tracked only for nodes on their way out (LeavingSince) and
+// nodes that left the samples. Karpenter marks a node for deletion when it
+// decides to disrupt it; the rest of its way out (failed drains, the
+// instance terminating, the Node object going) can take minutes or weeks and
 // shows in its events. The sampler passes the steps it read every tick
 // (Snapshot.Lifecycles); the store merges them so they outlive the events
 // (about an hour), and saves the changed ones with the sample so a restart
@@ -97,31 +96,43 @@ func lastSeen(steps []LifecycleStep) time.Time {
 	return t
 }
 
-// trackDepartures records the nodes that left between prev and next, and
-// forgets the departure and lifecycle of a node listed again (a new node
-// under a reused name). Called with s.mu held, by Add and Load.
+// trackDepartures records the nodes that are on their way out in next or left
+// since prev, and forgets the departure and lifecycle of the ones that stay (a
+// new node under a reused name). Called with s.mu held, by Add and Load.
 func (s *Store) trackDepartures(prev, next *Snapshot) {
-	for name := range next.Nodes {
-		delete(s.departed, name)
-		delete(s.lifecycles, name)
+	for name, n := range next.Nodes {
+		s.trackListed(name, n, next.At)
 	}
 	if prev == nil {
 		return
 	}
 	for name := range prev.Nodes {
 		if _, still := next.Nodes[name]; !still {
-			if s.departed == nil {
-				s.departed = map[string]time.Time{}
-			}
-			s.departed[name] = next.At
+			s.depart(name, next.At)
 		}
 	}
 }
 
+func (s *Store) trackListed(name string, n Node, at time.Time) {
+	if n.LeavingSince != "" {
+		s.depart(name, at)
+		return
+	}
+	delete(s.departed, name)
+	delete(s.lifecycles, name)
+}
+
+func (s *Store) depart(name string, at time.Time) {
+	if s.departed == nil {
+		s.departed = map[string]time.Time{}
+	}
+	s.departed[name] = at
+}
+
 // mergeLifecycles folds the steps passed with a sample into the store and
 // returns the ones that changed, to save with it (nil when none did). Only
-// nodes that left (trackDepartures) are kept: steps of live nodes (a
-// blocked consolidation, say) and of nodes this history never saw are
+// nodes that left or are leaving (trackDepartures) are kept: steps of nodes
+// that stay (a blocked consolidation, say) and of nodes this history never saw are
 // dropped. Called with s.mu held, after trackDepartures.
 func (s *Store) mergeLifecycles(fresh map[string][]LifecycleStep) map[string][]LifecycleStep {
 	var changed map[string][]LifecycleStep
@@ -183,19 +194,13 @@ func copyDeparted(m map[string]time.Time) map[string]time.Time {
 }
 
 // departures is trackDepartures for a delta about to be applied to state,
-// without rebuilding the next snapshot: the deleted nodes left, the set ones
-// that were not in state are new (or a reused name).
-func (d *delta) departures(s *Store, at time.Time, state *Snapshot) {
-	for name := range d.nodesSet {
-		if _, was := state.Nodes[name]; !was {
-			delete(s.departed, name)
-			delete(s.lifecycles, name)
-		}
+// without rebuilding the next snapshot. Nodes the delta does not mention did
+// not change.
+func (d *delta) departures(s *Store, at time.Time) {
+	for name, n := range d.nodesSet {
+		s.trackListed(name, n, at)
 	}
 	for _, name := range d.nodesDel {
-		if s.departed == nil {
-			s.departed = map[string]time.Time{}
-		}
-		s.departed[name] = at
+		s.depart(name, at)
 	}
 }

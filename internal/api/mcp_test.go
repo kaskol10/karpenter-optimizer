@@ -227,7 +227,7 @@ func TestSavingsText(t *testing.T) {
 func TestCanItFitText(t *testing.T) {
 	res := fitResult{nodes: []nodeFit{{node: "a", arch: "arm64", copies: 1}, {node: "b", copies: 1, uncertain: 2, tolerations: []string{"gpu"}}}, tooSmall: map[string]int{"CPU": 2}, skipped: 1, unknown: 1}
 	for replicas, want := range map[int]string{0: "Yes. There is room for 1 pod", 2: "Yes, if the pods tolerate", 4: "Maybe. There is sure room for 2 of 4", 5: "No. There is room for 2 of 5"} {
-		wantAll(t, canItFitText(canItFitArgs{CPU: 1, Replicas: replicas}, res, true, noLink), want, "a, arm64: 1", "b: 1, maybe 2 more, must tolerate gpu", "Not enough free CPU: 2 nodes", "down or cordoned: 1 node", "could not be read: 1 node", "Karpenter may start")
+		wantAll(t, canItFitText(canItFitArgs{CPU: 1, Replicas: replicas}, res, true, noLink), want, "a, arm64: 1", "b: 1, maybe 2 more, must tolerate gpu", "Not enough free CPU: 2 nodes", "down, cordoned or being removed: 1 node", "could not be read: 1 node", "Karpenter may start")
 	}
 	for _, in := range []canItFitArgs{{}, {CPU: -1}, {GPUs: 1, GPUMemoryGiB: 2}} {
 		if in.check() == nil {

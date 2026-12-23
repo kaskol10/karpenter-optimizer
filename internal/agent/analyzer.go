@@ -25,6 +25,8 @@ func NewAnalyzer(rec *recommender.Recommender, k8sClient *kubernetes.Client) *An
 
 // AnalyzeNodePool analyzes a NodePool and returns analysis results
 func (a *Analyzer) AnalyzeNodePool(ctx context.Context, np kubernetes.NodePoolInfo) (*AnalysisResult, error) {
+	np.ActualNodes = kubernetes.StayingNodes(np.ActualNodes)
+
 	// Calculate current state
 	state := a.calculateNodePoolState(ctx, np)
 

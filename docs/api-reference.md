@@ -272,6 +272,8 @@ GET /api/v1/topology
 
 Returns every node (same metadata as `/api/v1/nodes`) plus the pods scheduled on that node, with **CPU and memory requests** parsed to floats for visualization.
 
+`leavingSince` (RFC3339, here and on `/api/v1/nodes`) is set on a node that is marked for deletion. It takes no new pods, but it runs and costs money until it is gone, so it is part of the counts and totals.
+
 **Query parameters**:
 - `maxPodsPerNode` (optional): Maximum pods returned per node after sorting by CPU request (default `200`, max `1000`). Use this to cap payload size on large nodes.
 

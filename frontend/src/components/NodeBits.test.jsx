@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { GpuSummaryBadge, MetaLine, NotReadyBadge, PricingSourceLabel, gpuSummaryText, notReadyText } from './NodeBits';
+import { GpuSummaryBadge, LeavingBadge, MetaLine, NotReadyBadge, PricingSourceLabel, gpuSummaryText, leavingText, nodeStateText, notReadyText } from './NodeBits';
 import { topologyNodes } from '../test/fixtures';
 
 describe('gpuSummaryText', () => {
@@ -33,6 +33,29 @@ describe('nodes that are not ready', () => {
   test('nothing is shown while every node is ready', () => {
     const { container } = render(<NotReadyBadge node={{ name: 'a' }} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('nodes that are being removed', () => {
+  const now = Date.parse('2026-01-31T12:00:00Z');
+
+  test('says for how long', () => {
+    expect(leavingText('2026-01-31T11:59:30Z', now)).toBe('Being removed');
+    expect(leavingText('2026-01-31T11:35:00Z', now)).toBe('Being removed for 25m');
+    expect(leavingText('2026-01-31T08:00:00Z', now)).toBe('Being removed for 4h');
+    expect(leavingText('2026-01-01T12:00:00Z', now)).toBe('Being removed for 30d');
+  });
+
+  test('the badge shows only on them', () => {
+    const { container, rerender } = render(<LeavingBadge node={{ name: 'a' }} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<LeavingBadge node={{ name: 'a', leavingSince: '2020-01-01T00:00:00Z' }} />);
+    expect(screen.getByText(/^Being removed for \d+d$/)).toBeInTheDocument();
+  });
+
+  test('a node can be down and on its way out', () => {
+    expect(nodeStateText({})).toBe('');
+    expect(nodeStateText({ notReady: {}, leavingSince: 'unknown' })).toBe('Not ready, Being removed');
   });
 });
 

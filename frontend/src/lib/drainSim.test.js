@@ -92,6 +92,12 @@ describe('simulateDrain', () => {
   });
 });
 
+test('pods are not moved to a node that is being removed', () => {
+  const r = simulateDrain([node('src', [pod('p', { cpuCores: 1 })]), node('old', [], { leavingSince: '2026-01-01T00:00:00Z' })], ['src']);
+  expect(r.moves).toEqual([]);
+  expect(r.unplaced).toHaveLength(1);
+});
+
 test('parseDrainParam and the not-modelled list', () => {
   expect(parseDrainParam('a, b,,c ')).toEqual(['a', 'b', 'c']);
   expect(parseDrainParam('')).toEqual([]);

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { ChevronRight, TriangleAlert } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { notReadyText } from '../NodeBits';
+import { nodeStateText } from '../NodeBits';
 import { groupNodes, lensColor, tileSize } from '../../lib/topologyLenses';
 
 // tileRange is the smallest and largest tile side (px) for a cluster size.
@@ -65,12 +65,13 @@ export function ClusterMap({ nodes, lens, ctx, onSelectNode, onSelectPool, drain
                         <button
                           type="button"
                           onClick={() => onSelectNode(node.name)}
-                          aria-label={`${node.name}: ${ghost ? 'removed since then' : c.value}${node.notReady ? `, ${notReadyText(node.notReady)}` : ''}${CHANGE_LABEL[node.change] || ''}${drained.has(node.name) ? ' (simulated drain)' : ''}`}
-                          title={`${node.name}\n${node.instanceType || ''}\n${c.title}${node.notReady ? `\n${notReadyText(node.notReady)}` : ''}`}
+                          aria-label={`${node.name}: ${ghost ? 'removed since then' : c.value}${nodeStateText(node) ? `, ${nodeStateText(node)}` : ''}${CHANGE_LABEL[node.change] || ''}${drained.has(node.name) ? ' (simulated drain)' : ''}`}
+                          title={`${node.name}\n${node.instanceType || ''}\n${c.title}${nodeStateText(node) ? `\n${nodeStateText(node)}` : ''}`}
                           className={cn(
                             'block rounded-sm ring-offset-background transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
                             drained.has(node.name) && 'opacity-30 outline outline-2 outline-dashed outline-sky-500',
                             node.change === 'added' && 'ring-2 ring-emerald-500 ring-offset-2',
+                            node.leavingSince && !drained.has(node.name) && 'outline outline-2 outline-offset-2 outline-dashed outline-amber-500',
                             node.notReady && 'flex items-center justify-center ring-2 ring-red-500 ring-offset-2',
                             ghost && 'border-2 border-dashed border-red-500',
                           )}

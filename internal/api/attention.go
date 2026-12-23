@@ -359,6 +359,11 @@ func blockedItems(in attentionInput, dead map[string]bool) []AttentionItem {
 			Action: "See what blocks it",
 			Path:   "/cluster/disruptions",
 		}
+		// Kubernetes forgets events after an hour or so: the node knows better
+		// since when it is being removed.
+		if d.DeletionTime != "" {
+			item.Since = d.DeletionTime
+		}
 		var pdbs []string
 		for _, p := range d.BlockingPDBDetails {
 			pdbs = append(pdbs, p.PDBName)
@@ -487,7 +492,7 @@ func spotRiskItems(in attentionInput) []AttentionItem {
 	nodes := map[string]int{}
 	total := 0
 	for _, n := range in.nodes {
-		if n.CapacityType != "spot" {
+		if n.CapacityType != "spot" || n.LeavingSince != "" {
 			continue
 		}
 		if r := interruptionOf(in.spot, n.InstanceType); r != nil && r.Band >= riskyBand {
@@ -512,7 +517,7 @@ func spotRiskItems(in attentionInput) []AttentionItem {
 func idleGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
 	var items []AttentionItem
 	for _, n := range in.nodes {
-		if n.GPUCapacity <= 0 || n.GPUAllocated > 0 || n.GPUPods > 0 || n.PodsUnknown || dead[n.Name] {
+		if n.GPUCapacity <= 0 || n.GPUAllocated > 0 || n.GPUPods > 0 || n.PodsUnknown || n.LeavingSince != "" || dead[n.Name] {
 			continue
 		}
 		created, err := time.Parse(time.RFC3339, n.CreationTime)

@@ -114,6 +114,11 @@ describe('gpuFits and clusterFit', () => {
     expect(clusterFit(topologyNodes, 50000)).toEqual({ gpus: 0, nodes: 0, maybeGpus: 0, largestGapMiB: 46000 });
   });
 
+  test('a node that is being removed has no room to offer', () => {
+    const leaving = { ...node412, leavingSince: '2026-01-01T00:00:00Z' };
+    expect(clusterFit([leaving], 40960)).toEqual({ gpus: 0, nodes: 0, maybeGpus: 0, largestGapMiB: 0 });
+  });
+
   test('uncertain cards are maybes and do not count as a sure gap; nodes without memory are skipped', () => {
     const uncertain = node([pod('a', { gpu: 1, gpuMemMiB: 4000 }), pod('b', { gpu: 1, gpuMemMiB: 4000 })]);
     expect(clusterFit([uncertain, { gpuCapacity: 0 }], 10000)).toEqual({ gpus: 0, nodes: 0, maybeGpus: 2, largestGapMiB: 0 });

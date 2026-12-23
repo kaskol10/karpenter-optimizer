@@ -70,15 +70,15 @@ type Node struct {
 	GPUPods            int     `json:"gpuPods,omitempty"`
 	HamiDetected       bool    `json:"hami,omitempty"`
 	DisruptionReason   string  `json:"reason,omitempty"`
+	LeavingSince       string  `json:"leaving,omitempty"` // marked for deletion (RFC3339)
 }
 
 // Snapshot is the cluster's placement at one moment.
 //
 // Gone holds the disruption reason of nodes that left since the previous
-// sample, read at the moment they left. It is needed because Karpenter marks
-// a node for deletion in the same instant it logs "Disrupting Node:
-// Underutilized", and a node marked for deletion is no longer listed, so no
-// earlier sample ever saw the reason on the node itself. Callers may pass
+// sample, read at the moment they left. It is needed because a node can be
+// disrupted and gone between two samples, so that no earlier sample saw the
+// reason on the node itself. Callers may pass
 // every reason they know; Add keeps only the nodes that actually just left.
 type Snapshot struct {
 	At    time.Time
@@ -88,7 +88,7 @@ type Snapshot struct {
 
 	// Lifecycles are the steps read from Node events at this sample, by node
 	// name (see lifecycle.go). Input only: Add keeps those of nodes that
-	// left and stores them beside the sample, not in it.
+	// left or are leaving and stores them beside the sample, not in it.
 	Lifecycles map[string][]LifecycleStep
 }
 
@@ -137,8 +137,8 @@ type Store struct {
 	last      *Snapshot
 	sinceKey  int
 	forceKey  bool
-	// departed is when each node left the samples, and lifecycles how it
-	// went, by name (see lifecycle.go).
+	// departed is when each node left the samples (or was last seen leaving),
+	// and lifecycles how it went, by name (see lifecycle.go).
 	departed   map[string]time.Time
 	lifecycles map[string][]LifecycleStep
 }
@@ -320,11 +320,10 @@ type Event struct {
 	InstanceType string    `json:"instanceType,omitempty"`
 	CapacityType string    `json:"capacityType,omitempty"`
 	Reason       string    `json:"reason,omitempty"` // last Karpenter disruption reason seen (node-removed)
-	Pods         int       `json:"pods,omitempty"`   // pods on the node when it went (node-removed)
+	Pods         int       `json:"pods,omitempty"`   // pods on the node before it was drained (node-removed)
 	// Lifecycle is how the node went, oldest step first (node-removed, when
 	// its events were seen); GoneAt is when its Node object was deleted.
-	// At is when it left the samples: usually when Karpenter marked it for
-	// deletion and it started draining.
+	// At is the first sample without it.
 	Lifecycle []LifecycleStep `json:"lifecycle,omitempty"`
 	GoneAt    *time.Time      `json:"goneAt,omitempty"`
 	Pod       string          `json:"pod,omitempty"` // pod-moved
@@ -340,6 +339,7 @@ func (s *Store) Events(since time.Time) []Event {
 	defer s.mu.RUnlock()
 	var out []Event
 	var state *Snapshot
+	drained := map[string]int{} // pods on a node when its removal began
 	for _, e := range s.entries {
 		var next *Snapshot
 		if e.key != nil {
@@ -349,20 +349,37 @@ func (s *Store) Events(since time.Time) []Event {
 			e.d.apply(next)
 		}
 		next.At = e.at
-		if state != nil && e.at.After(since) {
-			out = append(out, changes(state, next, s.lifecycles)...)
+		if state != nil {
+			podsOn := state.podsPerNode()
+			for name, n := range next.Nodes {
+				if n.LeavingSince == "" {
+					delete(drained, name)
+				} else if _, seen := drained[name]; !seen {
+					drained[name] = podsOn[name]
+				}
+			}
+			if e.at.After(since) {
+				out = append(out, changes(state, next, s.lifecycles, drained)...)
+			}
 		}
 		state = next
 	}
 	return out
 }
 
-func changes(prev, next *Snapshot, lifecycles map[string][]LifecycleStep) []Event {
-	var out []Event
+func (s *Snapshot) podsPerNode() map[string]int {
 	podsOn := map[string]int{}
-	for _, p := range prev.Pods {
+	for _, p := range s.Pods {
 		podsOn[p.Node]++
 	}
+	return podsOn
+}
+
+// changes lists what happened between two samples. drained is how many pods a
+// node had when its removal began, for the nodes seen on their way out.
+func changes(prev, next *Snapshot, lifecycles map[string][]LifecycleStep, drained map[string]int) []Event {
+	var out []Event
+	podsOn := prev.podsPerNode()
 	for _, name := range sortedKeys(next.Nodes) {
 		if _, ok := prev.Nodes[name]; !ok {
 			n := next.Nodes[name]
@@ -372,12 +389,13 @@ func changes(prev, next *Snapshot, lifecycles map[string][]LifecycleStep) []Even
 	for _, name := range sortedKeys(prev.Nodes) {
 		if _, ok := next.Nodes[name]; !ok {
 			n := prev.Nodes[name]
-			reason := next.Gone[name] // read when it left: the usual case, see Snapshot
+			reason := next.Gone[name] // read when it left, see Snapshot
 			if reason == "" {
 				reason = n.DisruptionReason
 			}
+			pods := max(podsOn[name], drained[name])
 			ev := Event{At: next.At, Type: "node-removed", Node: name, NodePool: n.NodePool, InstanceType: n.InstanceType,
-				CapacityType: n.CapacityType, Reason: reason, Pods: podsOn[name]}
+				CapacityType: n.CapacityType, Reason: reason, Pods: pods}
 			if steps := lifecycles[name]; len(steps) > 0 {
 				ev.Lifecycle = append([]LifecycleStep(nil), steps...)
 				for _, st := range steps {

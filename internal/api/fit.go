@@ -32,7 +32,7 @@ type nodeFit struct {
 type fitResult struct {
 	nodes    []nodeFit      // with room, the most first, without taints before with
 	tooSmall map[string]int // what is missing -> nodes
-	skipped  int            // nodes that are down or take no pods
+	skipped  int            // nodes that are down, cordoned or being removed
 	unknown  int            // nodes whose free room is not known
 }
 
@@ -40,7 +40,7 @@ type fitResult struct {
 func fitPods(nodes []TopologyNode, req fitRequest) fitResult {
 	res := fitResult{tooSmall: map[string]int{}}
 	for _, n := range nodes {
-		if n.NotReady != nil || n.Unschedulable {
+		if n.NotReady != nil || n.Unschedulable || n.LeavingSince != "" {
 			res.skipped++
 			continue
 		}

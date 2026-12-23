@@ -161,7 +161,7 @@ export function gpuFits(gpu, requestMiB) {
 export function clusterFit(nodes, requestMiB) {
   const result = { gpus: 0, nodes: 0, maybeGpus: 0, largestGapMiB: 0 };
   nodes.forEach((node) => {
-    const layout = nodeGpus(node);
+    const layout = node.leavingSince ? null : nodeGpus(node); // takes no new pods
     if (!layout) return;
     let fitsHere = 0;
     layout.gpus.forEach((g) => {

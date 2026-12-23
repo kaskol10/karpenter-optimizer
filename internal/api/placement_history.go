@@ -158,9 +158,8 @@ func restorePlacement(store placementdurable.Store, mem *placementhistory.Store,
 
 // snapshotFromTopology converts topology nodes to a placement snapshot,
 // stamping each node with its latest Karpenter disruption reason and
-// keeping the reasons of unlisted nodes in Gone: a node Karpenter disrupts
-// is marked for deletion at once and drops off the list, so its reason is
-// usually only known after it left.
+// keeping the reasons of unlisted nodes in Gone: a node can be disrupted and
+// gone between two samples, so its reason may only be known after it left.
 func snapshotFromTopology(at time.Time, nodes []TopologyNode, reasons map[string]string) *placementhistory.Snapshot {
 	snap := &placementhistory.Snapshot{
 		At:    at,
@@ -179,7 +178,7 @@ func snapshotFromTopology(at time.Time, nodes []TopologyNode, reasons map[string
 			CapacityType: n.CapacityType, Architecture: n.Architecture, CreationTime: n.CreationTime,
 			PodCount: n.PodCount, GPUCapacity: n.GPUCapacity, GPUAllocated: n.GPUAllocated, GPUModel: n.GPUModel,
 			GPUMemTotalMiB: n.GPUMemTotalMiB, GPUMemAllocatedMiB: n.GPUMemAllocatedMiB, GPUPods: n.GPUPods,
-			HamiDetected: n.HamiDetected, DisruptionReason: reasons[n.Name],
+			HamiDetected: n.HamiDetected, DisruptionReason: reasons[n.Name], LeavingSince: n.LeavingSince,
 		}
 		if u := n.CPUUsage; u != nil {
 			hn.CPUUsed, hn.CPUCapacity, hn.CPUAllocatable, hn.CPUPercent = u.Used, u.Capacity, u.Allocatable, u.Percent
@@ -233,7 +232,7 @@ func topologyFromSnapshot(snap *placementhistory.Snapshot) []TopologyNode {
 			CPUUsage:    &kubernetes.NodeUsage{Used: n.CPUUsed, Capacity: n.CPUCapacity, Allocatable: n.CPUAllocatable, Percent: n.CPUPercent},
 			MemoryUsage: &kubernetes.NodeUsage{Used: n.MemUsed, Capacity: n.MemCapacity, Allocatable: n.MemAllocatable, Percent: n.MemPercent},
 			GPUCapacity: n.GPUCapacity, GPUAllocated: n.GPUAllocated, GPUModel: n.GPUModel, GPUMemTotalMiB: n.GPUMemTotalMiB,
-			GPUMemAllocatedMiB: n.GPUMemAllocatedMiB, GPUPods: n.GPUPods, HamiDetected: n.HamiDetected,
+			GPUMemAllocatedMiB: n.GPUMemAllocatedMiB, GPUPods: n.GPUPods, HamiDetected: n.HamiDetected, LeavingSince: n.LeavingSince,
 		})
 	}
 	return out

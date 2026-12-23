@@ -838,6 +838,10 @@ type NodeInfo struct {
 	// NotReady is set when the node's Ready condition is not True: the kubelet
 	// reports a problem or has stopped reporting.
 	NotReady *NodeNotReady `json:"notReady,omitempty"`
+	// LeavingSince is when the node was marked for deletion (RFC3339). It
+	// takes no new pods, but its pods run and it is paid for until it is gone,
+	// which can take weeks when something blocks the drain.
+	LeavingSince string `json:"leavingSince,omitempty"`
 	// Pods is what sizing needs to know about the node's pods.
 	Pods NodePodRequests `json:"-"`
 	// PodsUnknown is true when the pods could not be listed: the node then
@@ -847,6 +851,17 @@ type NodeInfo struct {
 	// (NodePoolInfo.Taints are the NodePool's).
 	Unschedulable bool    `json:"-"`
 	Taints        []Taint `json:"-"`
+}
+
+// StayingNodes leaves out the nodes that are being removed.
+func StayingNodes(nodes []NodeInfo) []NodeInfo {
+	staying := make([]NodeInfo, 0, len(nodes))
+	for _, n := range nodes {
+		if n.LeavingSince == "" {
+			staying = append(staying, n)
+		}
+	}
+	return staying
 }
 
 // NodePodRequests splits a node's requests: DaemonSet pods, which every node
@@ -1101,7 +1116,9 @@ func (c *Client) fetchPodsForNodeWithRetry(ctx context.Context, nodeName string,
 	return nil, fmt.Errorf("failed after %d retries: %w", maxRetries, lastErr)
 }
 
-// GetAllNodesWithUsage gets all nodes with resource usage information
+// GetAllNodesWithUsage gets all nodes with resource usage information. Nodes
+// that are being removed are included, with LeavingSince set: callers that look
+// for room or judge a pool's size must leave them out (StayingNodes).
 func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 	nodes, err := c.clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	if err != nil {
@@ -1111,11 +1128,6 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 	// Pre-allocate slice with known capacity to reduce memory allocations
 	nodeInfos := make([]NodeInfo, 0, len(nodes.Items))
 	for _, node := range nodes.Items {
-		// Skip nodes that are being deleted
-		if node.DeletionTimestamp != nil {
-			continue
-		}
-
 		// Extract zone from labels (try both standard and beta labels)
 		zone := node.Labels["topology.kubernetes.io/zone"]
 		if zone == "" {
@@ -1135,6 +1147,9 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 			NotReady:     nodeNotReady(&node),
 
 			Unschedulable: node.Spec.Unschedulable,
+		}
+		if node.DeletionTimestamp != nil {
+			nodeInfo.LeavingSince = node.DeletionTimestamp.UTC().Format(time.RFC3339)
 		}
 		for _, t := range node.Spec.Taints {
 			nodeInfo.Taints = append(nodeInfo.Taints, Taint{Key: t.Key, Value: t.Value, Effect: string(t.Effect)})

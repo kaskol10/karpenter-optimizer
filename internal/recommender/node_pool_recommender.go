@@ -99,7 +99,20 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			progressCallback(fmt.Sprintf("Analyzing NodePool '%s' (%d/%d)", np.Name, i+1, totalNodePools), progress)
 		}
 
+		// Nodes being removed are neither a current cost to save on nor room to
+		// use, but their pods still need a place.
+		withPods := np.ActualNodes
+		np.ActualNodes = kubernetes.StayingNodes(withPods)
+		leaving := len(withPods) - len(np.ActualNodes)
+		if leaving > 0 {
+			np.CurrentNodes = len(np.ActualNodes)
+		}
+
 		if len(np.ActualNodes) == 0 {
+			reasoning := "No nodes currently exist in this NodePool."
+			if leaving > 0 {
+				reasoning = "All nodes of this NodePool are being removed."
+			}
 			// Include NodePools with no nodes but mark as no recommendation
 			recommendations = append(recommendations, NodePoolCapacityRecommendation{
 				NodePoolName:             np.Name,
@@ -118,7 +131,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 				RecommendedCost:          0,
 				CostSavings:              0,
 				CostSavingsPercent:       0,
-				Reasoning:                "No nodes currently exist in this NodePool.",
+				Reasoning:                reasoning,
 				Architecture:             np.Architecture,
 				CapacityType:             np.CapacityType,
 				Taints:                   np.Taints,
@@ -221,7 +234,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			spotShare, bestCapacityType = 1, "spot"
 		}
 
-		demand := demandOf(np.ActualNodes, snap)
+		demand := demandOf(withPods, snap)
 		if rules, unchecked := instanceRulesOf(np.RawRequirements); unchecked == "" {
 			demand.rules = rules
 		} else if demand.skip == "" {
@@ -304,6 +317,10 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 				progress := float64(i+1) / float64(totalNodePools) * 100.0
 				progressCallback(fmt.Sprintf("No recommendation for NodePool '%s' (%s%.2f/hr now)", np.Name, currencySymbol, currentCost), progress)
 			}
+		}
+
+		if leaving > 0 {
+			reasoning += fmt.Sprintf(" Nodes being removed: %d, not counted as current nodes or cost, but there has to be room for their pods.", leaving)
 		}
 
 		rec := NodePoolCapacityRecommendation{

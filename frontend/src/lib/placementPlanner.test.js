@@ -75,3 +75,9 @@ describe('planPlacement', () => {
     expect(planPlacement(nodes, 20 * GiB, 1).placed[0]).toEqual(expect.objectContaining({ node: 'a', label: 'a0', zone: '' }));
   });
 });
+
+test('no replica goes to a node that is being removed', () => {
+  const leaving = gpuNode('old', 'a', [40 * GiB], { leavingSince: '2026-01-01T00:00:00Z' });
+  expect(planPlacement([leaving], 10 * GiB).placed).toEqual([]);
+  expect(planPlacement([leaving, gpuNode('new', 'a', [40 * GiB])], 10 * GiB).placed.map((p) => p.node)).toEqual(['new']);
+});

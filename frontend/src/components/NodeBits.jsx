@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Check, Gpu } from 'lucide-react';
+import { AlertTriangle, Check, Gpu, LogOut } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { cn } from '../lib/utils';
 
@@ -82,6 +82,37 @@ export function NotReadyBadge({ node }) {
     >
       <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
       {notReadyText(node.notReady)}
+    </span>
+  );
+}
+
+// leavingText says how long a node has been on its way out ("Being removed
+// for 30d").
+export function leavingText(since, now = Date.now()) {
+  const secs = (now - new Date(since).getTime()) / 1000;
+  if (Number.isNaN(secs) || secs < 60) return 'Being removed';
+  if (secs < 5400) return `Being removed for ${Math.round(secs / 60)}m`;
+  if (secs < 172800) return `Being removed for ${Math.round(secs / 3600)}h`;
+  return `Being removed for ${Math.round(secs / 86400)}d`;
+}
+
+// nodeStateText is what a tile adds to its label for a node that is down or
+// on its way out; empty for the others.
+export function nodeStateText(node) {
+  return [node.notReady && notReadyText(node.notReady), node.leavingSince && leavingText(node.leavingSince)].filter(Boolean).join(', ');
+}
+
+// LeavingBadge marks a node that is being removed. Renders nothing for the
+// others.
+export function LeavingBadge({ node }) {
+  if (!node.leavingSince) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-amber-500 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300"
+      title="It takes no new pods. Its pods run, and it costs money, until it is gone."
+    >
+      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+      {leavingText(node.leavingSince)}
     </span>
   );
 }

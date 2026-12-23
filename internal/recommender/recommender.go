@@ -296,7 +296,7 @@ func (r *Recommender) GenerateRecommendationsFromClusterSummary(clusterCPUUsed, 
 
 	// Group nodes by NodePool for accurate counting
 	nodesByNodePool := make(map[string][]kubernetes.NodeInfo)
-	for _, node := range allNodesWithUsage {
+	for _, node := range kubernetes.StayingNodes(allNodesWithUsage) {
 		if node.NodePool != "" {
 			nodesByNodePool[node.NodePool] = append(nodesByNodePool[node.NodePool], node)
 		}

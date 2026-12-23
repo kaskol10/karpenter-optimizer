@@ -175,3 +175,20 @@ func TestAllocatableLeavesRoomForTheKubelet(t *testing.T) {
 }
 
 var _ spotOffers = (*spotmarket.Market)(nil)
+
+func TestNodesBeingRemovedLeaveTheirPodsBehind(t *testing.T) {
+	n := sizedNode("m5.2xlarge", "on-demand", 2, 5)
+	old := sizedNode("m5.2xlarge", "on-demand", 7, 25)
+	old.LeavingSince = "2026-01-01T00:00:00Z"
+
+	got := recommend(t, sizingRecommender(), n, n, n, n, old)
+	assert.Equal(t, 4, got.CurrentNodes)
+	assert.InDelta(t, 0.96, got.CurrentCost, 1e-9, "removing the old node is not a saving of the new setup")
+	assert.Contains(t, got.Reasoning, "Nodes being removed: 1")
+	require.True(t, got.HasRecommendation, got.Reasoning)
+	assert.GreaterOrEqual(t, got.RecommendedTotalCPU, 15*sizingHeadroom, "its pods need a place too")
+
+	got = recommend(t, sizingRecommender(), old)
+	assert.False(t, got.HasRecommendation)
+	assert.Equal(t, "All nodes of this NodePool are being removed.", got.Reasoning)
+}
