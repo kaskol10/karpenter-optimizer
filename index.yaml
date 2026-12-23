@@ -3,10 +3,10 @@ entries:
   karpenter-optimizer:
   - apiVersion: v2
     appVersion: 0.0.51
-    created: "2026-12-23T08:15:55.636776407Z"
+    created: "2026-12-23T08:59:05.532347773Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
-    digest: 7e5643277e57e9ae02753b5b07563ed8bd997b7b2c36e7b3937a355cb87508a4
+    digest: 5a80d40f4d940b11b5c08b06989a50e47b058a936d7632517a69f432d8b53954
     home: https://github.com/kaskol10/karpenter-optimizer
     icon: https://raw.githubusercontent.com/kaskol10/karpenter-optimizer/main/docs/logo.png
     keywords:
@@ -24,7 +24,7 @@ entries:
     version: 0.0.51
   - apiVersion: v2
     appVersion: 0.0.50
-    created: "2026-12-23T08:15:55.635544007Z"
+    created: "2026-12-23T08:59:05.531322651Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: d651559fa85dde35f12f37ce5175f3c675ec01a3aa365026554428d3e6255f29
@@ -45,7 +45,7 @@ entries:
     version: 0.0.50
   - apiVersion: v2
     appVersion: 0.0.49
-    created: "2026-12-23T08:15:55.634616751Z"
+    created: "2026-12-23T08:59:05.530411919Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 9ac5f2ab2052d7c96397473d70738179483026502b24764bf7cf67f6449d457c
@@ -66,7 +66,7 @@ entries:
     version: 0.0.49
   - apiVersion: v2
     appVersion: 0.0.48
-    created: "2026-12-23T08:15:55.63368627Z"
+    created: "2026-12-23T08:59:05.529418391Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: c00adabb162e63824a3e650d3c9211966e99ccd090489a4a5c3b4ab654499d73
@@ -87,7 +87,7 @@ entries:
     version: 0.0.48
   - apiVersion: v2
     appVersion: 0.0.47
-    created: "2026-12-23T08:15:55.632769794Z"
+    created: "2026-12-23T08:59:05.528539805Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 6ff3b50b5ab7b9e4923f91dc95b6c7d9804d3138412f80a0fd99db36110efdd1
@@ -108,7 +108,7 @@ entries:
     version: 0.0.47
   - apiVersion: v2
     appVersion: 0.0.46
-    created: "2026-12-23T08:15:55.631806591Z"
+    created: "2026-12-23T08:59:05.527582242Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 164ca0f86ca9e8566840e5ef2fdd4ff954e71e5fc3803ccb2ac2cd6f6b91dd41
@@ -129,7 +129,7 @@ entries:
     version: 0.0.46
   - apiVersion: v2
     appVersion: 0.0.45
-    created: "2026-12-23T08:15:55.630174495Z"
+    created: "2026-12-23T08:59:05.526800478Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 988fc29a6ed563993ae054c48b9bb0250d78aaae5cbc994f6da2cfed63a7e650
@@ -150,7 +150,7 @@ entries:
     version: 0.0.45
   - apiVersion: v2
     appVersion: 0.0.44
-    created: "2026-12-23T08:15:55.629407852Z"
+    created: "2026-12-23T08:59:05.52528943Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 8d3d3957fd3163b0a21868f1878b2814a78b180fc0da1fb1acd4bd9a23146a1d
@@ -171,7 +171,7 @@ entries:
     version: 0.0.44
   - apiVersion: v2
     appVersion: 0.0.43
-    created: "2026-12-23T08:15:55.628759812Z"
+    created: "2026-12-23T08:59:05.52465025Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 6b323acc294c8c889775ddd195cd35690824517fe71d5003482091d515883d12
@@ -192,7 +192,7 @@ entries:
     version: 0.0.43
   - apiVersion: v2
     appVersion: 0.0.42
-    created: "2026-12-23T08:15:55.628089751Z"
+    created: "2026-12-23T08:59:05.524027701Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: d1abb9ddf3a2e7693c478adaed008ac435fb7262226fda993ab8242b84905b46
@@ -213,7 +213,7 @@ entries:
     version: 0.0.42
   - apiVersion: v2
     appVersion: 0.0.41
-    created: "2026-12-23T08:15:55.627416142Z"
+    created: "2026-12-23T08:59:05.523405171Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: bb8b4be5bf3857e04982e6e761dcbc97ab6b8676ca70b876f403c644d33e8275
@@ -234,7 +234,7 @@ entries:
     version: 0.0.41
   - apiVersion: v2
     appVersion: 0.0.40
-    created: "2026-12-23T08:15:55.626755268Z"
+    created: "2026-12-23T08:59:05.522595661Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: c0f1ee2055477963e9ea2e6ef9c5eaff0a3d101ec07872f92bc2e5bdfa814751
@@ -255,7 +255,7 @@ entries:
     version: 0.0.40
   - apiVersion: v2
     appVersion: 0.0.38
-    created: "2026-12-23T08:15:55.626067183Z"
+    created: "2026-12-23T08:59:05.521995696Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 9c0daedd3bafe79616a1de850015e1e5a8a044347dff1f0e28f11be26338649f
@@ -276,7 +276,7 @@ entries:
     version: 0.0.38
   - apiVersion: v2
     appVersion: 0.0.37
-    created: "2026-12-23T08:15:55.62539645Z"
+    created: "2026-12-23T08:59:05.521400481Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 44afd3d71c55383138175b53bc364935923e529569a1b6bb57e3e0eb05138ea1
@@ -297,7 +297,7 @@ entries:
     version: 0.0.37
   - apiVersion: v2
     appVersion: 0.0.36
-    created: "2026-12-23T08:15:55.624757157Z"
+    created: "2026-12-23T08:59:05.520783627Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: afddf5762267c171f991600d58e00de7c2c175a32a9ee6bee89ddf5e8a869c69
@@ -318,7 +318,7 @@ entries:
     version: 0.0.36
   - apiVersion: v2
     appVersion: 0.0.35
-    created: "2026-12-23T08:15:55.62406847Z"
+    created: "2026-12-23T08:59:05.52017531Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 7a07c5c3ddba4663870b31cf6cfb5efe3be058d8eb5f36b6a5235954b636bbdc
@@ -339,7 +339,7 @@ entries:
     version: 0.0.35
   - apiVersion: v2
     appVersion: 0.0.34
-    created: "2026-12-23T08:15:55.623374534Z"
+    created: "2026-12-23T08:59:05.519539361Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: e1df04de93ef05b7389720ae94fb4b999ffc5a60459579edfda862fdd07f2223
@@ -360,7 +360,7 @@ entries:
     version: 0.0.34
   - apiVersion: v2
     appVersion: 0.0.33
-    created: "2026-12-23T08:15:55.622696527Z"
+    created: "2026-12-23T08:59:05.518845118Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 27508806363a17b73cca97716539f151bcab415fa89221083cc647e9d53d97c7
@@ -381,7 +381,7 @@ entries:
     version: 0.0.33
   - apiVersion: v2
     appVersion: 0.0.32
-    created: "2026-12-23T08:15:55.621344192Z"
+    created: "2026-12-23T08:59:05.518113488Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 17ec99c13896b6b42a78f223aee4096cf35c36c9aaf6691aef11f88d2c65d260
@@ -402,7 +402,7 @@ entries:
     version: 0.0.32
   - apiVersion: v2
     appVersion: 0.0.31
-    created: "2026-12-23T08:15:55.620201611Z"
+    created: "2026-12-23T08:59:05.516921857Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 0599b2ebb72e54b6d87beebee07cff543ba73d15ab40818a022c513136a8626d
@@ -423,7 +423,7 @@ entries:
     version: 0.0.31
   - apiVersion: v2
     appVersion: 0.0.30
-    created: "2026-12-23T08:15:55.6195744Z"
+    created: "2026-12-23T08:59:05.516129996Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 8b338616e7a4341ea1362e8521899f7bc3820a116ecd786cb364054e42211708
@@ -444,7 +444,7 @@ entries:
     version: 0.0.30
   - apiVersion: v2
     appVersion: 0.0.29
-    created: "2026-12-23T08:15:55.618937691Z"
+    created: "2026-12-23T08:59:05.515524694Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 3c49b924a59fbacf51e6def4783ac2ec778b46d86ab177063708e5e79e254b87
@@ -465,7 +465,7 @@ entries:
     version: 0.0.29
   - apiVersion: v2
     appVersion: 0.0.28
-    created: "2026-12-23T08:15:55.618303397Z"
+    created: "2026-12-23T08:59:05.514884304Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 727915ca263ef7fbef2cba0ab79e9d71c505ed84d22223e5ab3414b9ebba3cdf
@@ -486,7 +486,7 @@ entries:
     version: 0.0.28
   - apiVersion: v2
     appVersion: 0.0.27
-    created: "2026-12-23T08:15:55.617676998Z"
+    created: "2026-12-23T08:59:05.514285172Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 313cf9e9766819ac5e848e1549f6adcd1695b93d0f0a3fdab289029509cd06c5
@@ -507,7 +507,7 @@ entries:
     version: 0.0.27
   - apiVersion: v2
     appVersion: 0.0.26
-    created: "2026-12-23T08:15:55.617022165Z"
+    created: "2026-12-23T08:59:05.513684642Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 6278b75f9d55a55a171ff5719403402a767cf5bf89e74ce26b00cae5094ee8c2
@@ -528,7 +528,7 @@ entries:
     version: 0.0.26
   - apiVersion: v2
     appVersion: 0.0.25
-    created: "2026-12-23T08:15:55.61632905Z"
+    created: "2026-12-23T08:59:05.513065414Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 11a7dd457bec2c3ad972ac47db13de169f985c482d3957a613b778a15a94cc29
@@ -549,7 +549,7 @@ entries:
     version: 0.0.25
   - apiVersion: v2
     appVersion: 0.0.24
-    created: "2026-12-23T08:15:55.615658408Z"
+    created: "2026-12-23T08:59:05.512443373Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 9a3938d86c0e461b267ab2e11f5e5efd269622940912709228e87fe6691a1eda
@@ -570,7 +570,7 @@ entries:
     version: 0.0.24
   - apiVersion: v2
     appVersion: 0.0.23
-    created: "2026-12-23T08:15:55.614973428Z"
+    created: "2026-12-23T08:59:05.511790102Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 362649e639f17d75aa5b495247fdad6e41544c133deadc4a5af27a753977f9bc
@@ -591,7 +591,7 @@ entries:
     version: 0.0.23
   - apiVersion: v2
     appVersion: 0.0.22
-    created: "2026-12-23T08:15:55.614223697Z"
+    created: "2026-12-23T08:59:05.511114295Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: c9fdcbf29f842909ea07e68593bd1adc890b4d1c6c068fc7678e5f6aecee9ffc
@@ -612,7 +612,7 @@ entries:
     version: 0.0.22
   - apiVersion: v2
     appVersion: 0.0.21
-    created: "2026-12-23T08:15:55.613495536Z"
+    created: "2026-12-23T08:59:05.510222873Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 2e3c8ef393dd228674015db03f1a3fe4f9d23ffeb1ca0513d8975818f0aa3017
@@ -633,7 +633,7 @@ entries:
     version: 0.0.21
   - apiVersion: v2
     appVersion: 0.0.19
-    created: "2026-12-23T08:15:55.612210105Z"
+    created: "2026-12-23T08:59:05.509413873Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: b7ab861db42944e7f6eb9eb69dba799a1f1c23fb32b4364e47ff066dc0a17b05
@@ -654,7 +654,7 @@ entries:
     version: 0.0.19
   - apiVersion: v2
     appVersion: 0.0.18
-    created: "2026-12-23T08:15:55.6113574Z"
+    created: "2026-12-23T08:59:05.507801845Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 54be8d2bf0250cdffaddf183a54cf9b7594365fdcfe3dd1b30daca8fb2bbe554
@@ -675,7 +675,7 @@ entries:
     version: 0.0.18
   - apiVersion: v2
     appVersion: 0.0.17
-    created: "2026-12-23T08:15:55.610675155Z"
+    created: "2026-12-23T08:59:05.50706866Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 833cf0988d568525a51f9d289956c45573bf9b2ad7613a55baf77956869f6433
@@ -696,7 +696,7 @@ entries:
     version: 0.0.17
   - apiVersion: v2
     appVersion: 0.0.16
-    created: "2026-12-23T08:15:55.610004663Z"
+    created: "2026-12-23T08:59:05.506441431Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 43fdc29e5d665a5809eac8725ca6d77c230eee60b73936627e3588b2b76c9218
@@ -717,7 +717,7 @@ entries:
     version: 0.0.16
   - apiVersion: v2
     appVersion: 0.0.15
-    created: "2026-12-23T08:15:55.609320455Z"
+    created: "2026-12-23T08:59:05.505836313Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: d72ab8f747aa65f699afdaa04cfa9afa38b9acb301c01004c55ab7df71c2db67
@@ -738,7 +738,7 @@ entries:
     version: 0.0.15
   - apiVersion: v2
     appVersion: 0.0.14
-    created: "2026-12-23T08:15:55.60866989Z"
+    created: "2026-12-23T08:59:05.50522703Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 2406369095cdcc07545c9a14a11ec09a309622b348dd9840380755a63fb317f0
@@ -759,7 +759,7 @@ entries:
     version: 0.0.14
   - apiVersion: v2
     appVersion: 0.0.13
-    created: "2026-12-23T08:15:55.607992385Z"
+    created: "2026-12-23T08:59:05.504565884Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: e2e0ada7aed38fde1103ef4156d50b8cbf3edff2b0c690bb821f076ad80728e7
@@ -780,7 +780,7 @@ entries:
     version: 0.0.13
   - apiVersion: v2
     appVersion: 0.0.12
-    created: "2026-12-23T08:15:55.607306013Z"
+    created: "2026-12-23T08:59:05.503813902Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: a4882721ff84c5ec73a92177483a00fe1c3708eb32deeaea9515571847b867df
@@ -801,7 +801,7 @@ entries:
     version: 0.0.12
   - apiVersion: v2
     appVersion: 0.0.11
-    created: "2026-12-23T08:15:55.606590275Z"
+    created: "2026-12-23T08:59:05.503062633Z"
     description: A Helm chart for Karpenter Optimizer - Cost optimization tool for
       Karpenter NodePools
     digest: 32a3e54cb48faf89f2c7a629fb4dc0e8b9d2fcb34c54ff15f98c82af3a168570
@@ -820,4 +820,4 @@ entries:
     urls:
     - https://kaskol10.github.io/karpenter-optimizer/karpenter-optimizer-0.0.11.tgz
     version: 0.0.11
-generated: "2026-12-23T08:15:55.605530851Z"
+generated: "2026-12-23T08:59:05.502250949Z"
