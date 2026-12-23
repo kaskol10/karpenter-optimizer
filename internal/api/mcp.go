@@ -248,7 +248,9 @@ func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, 
 	for _, p := range problems {
 		fmt.Fprintf(&b, "[%s] %s. %s\n", p.Severity, p.Title, strings.Join(p.Evidence, " "))
 	}
-	if n.Unschedulable {
+	if n.LeavingSince != "" {
+		fmt.Fprintf(&b, "It is being removed since %s and takes no new pods. It costs money until it is gone.\n", utc(n.LeavingSince))
+	} else if n.Unschedulable {
 		b.WriteString("It takes no new pods (cordoned).\n")
 	}
 	// On a node that is down the pods no longer count as running, so the
@@ -442,7 +444,7 @@ func canItFitText(in canItFitArgs, res fitResult, karpenter bool, link func(stri
 		fmt.Fprintf(&b, "Not enough free %s: %s.\n", missing, count(res.tooSmall[missing], "node"))
 	}
 	if res.skipped > 0 {
-		fmt.Fprintf(&b, "Left out because down or cordoned: %s.\n", count(res.skipped, "node"))
+		fmt.Fprintf(&b, "Left out because down, cordoned or being removed: %s.\n", count(res.skipped, "node"))
 	}
 	if res.unknown > 0 {
 		fmt.Fprintf(&b, "Left out because their pods could not be read: %s.\n", count(res.unknown, "node"))

@@ -122,7 +122,7 @@ func (s *Store) Load(records []Record, now time.Time) int {
 			s.departed = copyDeparted(e.departed)
 			s.lifecycles = copyLifecycles(e.lc)
 		} else {
-			e.d.departures(s, e.at, state)
+			e.d.departures(s, e.at)
 			e.d.apply(state)
 			state.At = e.at
 			s.sinceKey++

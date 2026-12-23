@@ -1620,6 +1620,9 @@ type TopologyNode struct {
 	HamiDetected       bool                  `json:"hamiDetected,omitempty"`
 	// NotReady is set when the node's Ready condition is not True.
 	NotReady *kubernetes.NodeNotReady `json:"notReady,omitempty"`
+	// LeavingSince is when the node was marked for deletion; it takes no new
+	// pods but runs, and costs, until it is gone.
+	LeavingSince string `json:"leavingSince,omitempty"`
 	// CostPerHour is the node's hourly price (Spot at the market price when
 	// a Spot market is configured); nil when it cannot be priced. Feeds
 	// the Topology Cost lens.
@@ -1779,6 +1782,7 @@ func (s *Server) buildTopologyNodes(ctx context.Context, maxPodsPerNode int) ([]
 			GPUPods:            node.GPUPods,
 			HamiDetected:       node.HamiDetected,
 			NotReady:           node.NotReady,
+			LeavingSince:       node.LeavingSince,
 			PodsUnknown:        node.PodsUnknown,
 			Unschedulable:      node.Unschedulable,
 			Taints:             node.Taints,
@@ -2077,7 +2081,8 @@ type NotReadyNode struct {
 func notReadyNodes(nodes []kubernetes.NodeInfo, now time.Time) []NotReadyNode {
 	var out []NotReadyNode
 	for _, n := range nodes {
-		if n.NotReady == nil {
+		// A node on its way out stops answering as part of leaving.
+		if n.NotReady == nil || n.LeavingSince != "" {
 			continue
 		}
 		if since, err := time.Parse(time.RFC3339, n.NotReady.Since); err == nil && now.Sub(since) < notReadyGrace {

@@ -101,8 +101,8 @@ func (a *CostOptimizationAgent) GenerateRecommendations(ctx context.Context) ([]
 	var plans []*OptimizationPlan
 
 	for _, np := range nodePools {
-		// Skip NodePools with no nodes
-		if len(np.ActualNodes) == 0 {
+		// Skip NodePools with no nodes, or only nodes that are being removed
+		if len(kubernetes.StayingNodes(np.ActualNodes)) == 0 {
 			continue
 		}
 

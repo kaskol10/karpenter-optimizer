@@ -5,6 +5,7 @@
 // Model: every pod on a drained node except DaemonSet pods (they go with
 // the node) is re-placed with first-fit decreasing (largest first) on the
 // remaining nodes, preferring the pod's own NodePool:
+//   - nodes that are already being removed take no pods;
 //   - CPU and memory requests must fit under allocatable;
 //   - a fractional GPU pod (nvidia.com/gpumem) needs that much free memory on
 //     one card; a whole-GPU pod needs that many completely free cards (or, on
@@ -101,7 +102,7 @@ function bySizeDesc(a, b) {
 export function simulateDrain(nodes, drainNames, { currency = 'USD' } = {}) {
   const drainSet = new Set(drainNames);
   const drained = nodes.filter((n) => drainSet.has(n.name));
-  const targets = nodes.filter((n) => !drainSet.has(n.name)).map(capacityOf);
+  const targets = nodes.filter((n) => !drainSet.has(n.name) && !n.leavingSince).map(capacityOf);
 
   const toMove = [];
   const goesWithNode = [];

@@ -10,7 +10,7 @@ import { Switch } from './ui/switch';
 import { Separator } from './ui/separator';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { ChevronDown, RefreshCw, Loader2, Package, Search, X, Regex, Server } from 'lucide-react';
-import { GpuSummaryBadge, MetaLine, NotReadyBadge, PricingSourceLabel } from './NodeBits';
+import { GpuSummaryBadge, LeavingBadge, MetaLine, NotReadyBadge, PricingSourceLabel } from './NodeBits';
 import { cn, formatGPUMem } from '../lib/utils';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -676,6 +676,11 @@ function NodeUsageView() {
                           {node.notReady && (
                             <div className="mt-2">
                               <NotReadyBadge node={node} />
+                            </div>
+                          )}
+                          {node.leavingSince && (
+                            <div className="mt-2">
+                              <LeavingBadge node={node} />
                             </div>
                           )}
                           {(node.gpuCapacity > 0 || node.gpuAllocated > 0) && (

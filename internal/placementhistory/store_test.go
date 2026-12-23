@@ -243,3 +243,54 @@ func TestEventsReasonReadWhenTheNodeLeft(t *testing.T) {
 		}
 	}
 }
+
+func TestEventsCountThePodsFromBeforeTheDrain(t *testing.T) {
+	st := New(24*time.Hour, 2)
+	a, marked := Node{Name: "a"}, Node{Name: "a", LeavingSince: "2026-01-01T00:01:00Z"}
+	st.Add(snap(0, []Node{a}, []Pod{pod("web-0", "a"), pod("web-1", "a"), pod("agent", "a")}))
+	st.Add(snap(1, []Node{marked}, []Pod{pod("web-0", "a"), pod("agent", "a")}))
+	st.Add(snap(2, []Node{marked}, []Pod{pod("agent", "a")}))
+	st.Add(snap(3, nil, nil))
+
+	ev := st.Events(t0.Add(2 * time.Minute))
+	if len(ev) != 1 || ev[0].Type != "node-removed" || ev[0].Pods != 3 {
+		t.Fatalf("events = %+v, want one removal with 3 pods", ev)
+	}
+}
+
+// A blocked drain outlives its events (about an hour): what was read while the
+// node was on its way out has to be there when it finally goes, also after a
+// restart.
+func TestLongDrainKeepsItsStory(t *testing.T) {
+	st := New(24*time.Hour, 2)
+	marked := Node{Name: "a", LeavingSince: "2026-01-01T00:01:00Z"}
+	steps := []LifecycleStep{
+		{Kind: "disrupted", At: t0.Add(time.Minute), Last: t0.Add(time.Minute), Message: "Expired"},
+		{Kind: "drain-failed", At: t0.Add(time.Minute), Last: t0.Add(2 * time.Minute), Count: 4},
+	}
+	var recs []Record
+	add := func(s *Snapshot) {
+		rec, ok := st.Add(s)
+		if !ok {
+			t.Fatal("sample ignored")
+		}
+		recs = append(recs, rec)
+	}
+	add(snap(0, []Node{{Name: "a"}}, nil))
+	first := snap(1, []Node{marked}, nil)
+	first.Lifecycles = map[string][]LifecycleStep{"a": steps}
+	add(first)
+	for i := 2; i < 6; i++ {
+		add(snap(i, []Node{marked}, nil)) // its events have expired
+	}
+	add(snap(6, nil, nil))
+
+	restarted := New(24*time.Hour, 2)
+	restarted.Load(recs, t0.Add(6*time.Minute))
+	for name, s := range map[string]*Store{"live": st, "restarted": restarted} {
+		ev := s.Events(t0)
+		if len(ev) != 1 || ev[0].Reason != "Expired" || len(ev[0].Lifecycle) != 2 || ev[0].Lifecycle[1].Count != 4 {
+			t.Errorf("%s: events = %+v", name, ev)
+		}
+	}
+}

@@ -28,7 +28,8 @@ export function candidateGpus(nodes, memMiB) {
 // planPlacement returns:
 //   { replicas, placed: [{ replica, node, zone, key, label }],
 //     candidates, spread: { nodes, zones }, complete, message }
-export function planPlacement(nodes, memMiB, replicas = 1) {
+export function planPlacement(allNodes, memMiB, replicas = 1) {
+  const nodes = allNodes.filter((n) => !n.leavingSince); // those take no new pods
   const candidates = candidateGpus(nodes, memMiB);
   // Free memory per card as replicas land (a card may take two if it can).
   const free = new Map(candidates.map((c) => [`${c.node}|${c.key}`, c.freeMiB]));
