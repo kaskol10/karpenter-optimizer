@@ -49,7 +49,8 @@ type Recommender struct {
 	k8sClient  *kubernetes.Client
 	llmClient  *ollama.Client
 	awsPricing pricingProvider
-	spotMarket spotOffers // nil = Spot prices are estimated
+	usage      usageSource // nil = sized from requests only
+	spotMarket spotOffers  // nil = Spot prices are estimated
 }
 
 type pricingProvider interface {

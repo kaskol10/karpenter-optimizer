@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	
+
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/recommender"
 )
@@ -41,12 +41,12 @@ func (s *AggressiveStrategy) GetName() string {
 func (s *AggressiveStrategy) GenerateRecommendations(ctx context.Context, analysis *AnalysisResult, np kubernetes.NodePoolInfo) ([]recommender.NodePoolCapacityRecommendation, error) {
 	// Use existing recommender to generate base recommendations
 	nodePools := []kubernetes.NodePoolInfo{np}
-	
-	recommendations, err := s.recommender.GenerateRecommendationsFromNodePools(ctx, nodePools, nil)
+
+	recommendations, err := s.recommender.GenerateSpotRecommendationsFromNodePools(ctx, nodePools)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Filter and prioritize spot recommendations with significant savings
 	filtered := make([]recommender.NodePoolCapacityRecommendation, 0)
 	for _, rec := range recommendations {
@@ -58,7 +58,7 @@ func (s *AggressiveStrategy) GenerateRecommendations(ctx context.Context, analys
 			}
 		}
 	}
-	
+
 	return filtered, nil
 }
 
@@ -87,7 +87,7 @@ func (s *BalancedStrategy) GenerateRecommendations(ctx context.Context, analysis
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Filter with balanced criteria - require at least 15% savings and good confidence
 	filtered := make([]recommender.NodePoolCapacityRecommendation, 0)
 	for _, rec := range recommendations {
@@ -95,7 +95,7 @@ func (s *BalancedStrategy) GenerateRecommendations(ctx context.Context, analysis
 			filtered = append(filtered, rec)
 		}
 	}
-	
+
 	return filtered, nil
 }
 
@@ -124,18 +124,18 @@ func (s *ConservativeStrategy) GenerateRecommendations(ctx context.Context, anal
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Very conservative filtering - only right-sizing, no spot conversion, high confidence
 	filtered := make([]recommender.NodePoolCapacityRecommendation, 0)
 	for _, rec := range recommendations {
 		// Only right-sizing (same capacity type), high savings, high confidence
-		if rec.CostSavingsPercent >= 20 && 
-		   rec.CapacityType == analysis.NodePoolState.CapacityType &&
-		   analysis.Confidence > 0.8 {
+		if rec.CostSavingsPercent >= 20 &&
+			rec.CapacityType == analysis.NodePoolState.CapacityType &&
+			analysis.Confidence > 0.8 {
 			filtered = append(filtered, rec)
 		}
 	}
-	
+
 	return filtered, nil
 }
 
@@ -159,24 +159,20 @@ func (s *SpotFirstStrategy) GetName() string {
 }
 
 func (s *SpotFirstStrategy) GenerateRecommendations(ctx context.Context, analysis *AnalysisResult, np kubernetes.NodePoolInfo) ([]recommender.NodePoolCapacityRecommendation, error) {
-	// Force spot capacity type for recommendations
-	npSpot := np
-	npSpot.CapacityType = "spot"
-	
-	nodePools := []kubernetes.NodePoolInfo{npSpot}
-	recommendations, err := s.recommender.GenerateRecommendationsFromNodePools(ctx, nodePools, nil)
+	nodePools := []kubernetes.NodePoolInfo{np}
+	recommendations, err := s.recommender.GenerateSpotRecommendationsFromNodePools(ctx, nodePools)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Filter for spot recommendations only
 	filtered := make([]recommender.NodePoolCapacityRecommendation, 0)
 	for _, rec := range recommendations {
-		if rec.CapacityType == "spot" {
+		if rec.HasRecommendation && rec.CapacityType == "spot" {
 			filtered = append(filtered, rec)
 		}
 	}
-	
+
 	return filtered, nil
 }
 
@@ -206,17 +202,16 @@ func (s *RightSizeStrategy) GenerateRecommendations(ctx context.Context, analysi
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Filter for right-sizing opportunities (reduced nodes, same capacity type)
 	filtered := make([]recommender.NodePoolCapacityRecommendation, 0)
 	for _, rec := range recommendations {
 		if rec.CapacityType == analysis.NodePoolState.CapacityType &&
-		   rec.RecommendedNodes < analysis.NodePoolState.CurrentNodes &&
-		   rec.CostSavingsPercent > 10 {
+			rec.RecommendedNodes < analysis.NodePoolState.CurrentNodes &&
+			rec.CostSavingsPercent > 10 {
 			filtered = append(filtered, rec)
 		}
 	}
-	
+
 	return filtered, nil
 }
-

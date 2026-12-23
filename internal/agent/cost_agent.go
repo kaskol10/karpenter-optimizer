@@ -132,8 +132,6 @@ func (a *CostOptimizationAgent) GenerateRecommendations(ctx context.Context) ([]
 
 		// Apply learning insights
 		if a.useLearning && a.learningAgent != nil {
-			plan.LearnedFromHistory = true
-
 			// Get optimal configuration if learned
 			optimalConfig := a.learningAgent.GetOptimalConfiguration(np.Name)
 			if optimalConfig != nil && optimalConfig.Confidence > 0.7 {
@@ -151,6 +149,8 @@ func (a *CostOptimizationAgent) GenerateRecommendations(ctx context.Context) ([]
 				plan.LearningInsights = append(plan.LearningInsights,
 					fmt.Sprintf("Strategy '%s' has %.0f%% success rate historically", strategy, strategyRate*100))
 			}
+			// Only true when past outcomes changed something in this plan.
+			plan.LearnedFromHistory = strategy != a.strategy || len(plan.LearningInsights) > 0
 		}
 
 		// Enhance recommendations with LLM if available and enabled

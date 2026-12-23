@@ -290,10 +290,12 @@ func TestChinaOptimizationSkipsUnpricedCandidate(t *testing.T) {
 		},
 	}
 
-	got, nodes, cost, _ := rec.findOptimalInstanceTypesWithCapacityType(context.Background(), 2, 4, "amd64", false, false)
-	assert.Equal(t, []string{"m6i.xlarge"}, got)
-	assert.Equal(t, 1, nodes)
-	assert.Equal(t, 0.2, cost)
+	best, ok := rec.cheapestSetup(context.Background(), poolDemand{cpu: 2, memory: 4}, "amd64", 0, 1, false)
+	assert.True(t, ok)
+	assert.Equal(t, "m6i.xlarge", best.instanceType)
+	assert.Equal(t, 1, best.nodes)
+	assert.Equal(t, 0.2, best.cost)
+	assert.Empty(t, best.alternatives)
 }
 
 func TestDiscoveredCandidatesAreInterchangeableSizes(t *testing.T) {

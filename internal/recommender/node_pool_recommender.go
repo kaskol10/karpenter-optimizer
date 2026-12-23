@@ -14,6 +14,7 @@ import (
 
 	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/usage"
 )
 
 // NodePoolCapacityRecommendation represents a recommendation based on actual node capacity
@@ -30,7 +31,8 @@ type NodePoolCapacityRecommendation struct {
 	Currency                 string             `json:"currency"`
 	RecommendedNodes         int                `json:"recommendedNodes"`
 	RecommendedInstanceTypes []string           `json:"recommendedInstanceTypes"`
-	RecommendedTotalCPU      float64            `json:"recommendedTotalCPU"`
+	AlternativeInstanceTypes []string           `json:"alternativeInstanceTypes,omitempty"` // types that could replace the recommended one, node for node
+	RecommendedTotalCPU      float64            `json:"recommendedTotalCPU"`                // allocatable, like the current capacity
 	RecommendedTotalMemory   float64            `json:"recommendedTotalMemory"`
 	RecommendedCost          float64            `json:"recommendedCost"`
 	CostSavings              float64            `json:"costSavings"`        // Hourly cost savings
@@ -39,8 +41,13 @@ type NodePoolCapacityRecommendation struct {
 	AIReasoning              string             `json:"aiReasoning,omitempty"` // AI-enhanced explanation (if Ollama is available)
 	Architecture             string             `json:"architecture"`
 	CapacityType             string             `json:"capacityType"`
-	Taints                   []kubernetes.Taint `json:"taints,omitempty"`  // Node taints
-	HasRecommendation        bool               `json:"hasRecommendation"` // true if a cost-saving recommendation exists
+	Taints                   []kubernetes.Taint `json:"taints,omitempty"`        // Node taints
+	HasRecommendation        bool               `json:"hasRecommendation"`       // true if a cost-saving recommendation exists
+	PricingSource            PricingSource      `json:"pricingSource,omitempty"` // least certain price in either cost
+	Interruption             string             `json:"interruption,omitempty"`  // how often AWS took back the recommended type last month ("5-10%"), Spot only
+	UsedCPU                  float64            `json:"usedCPU,omitempty"`       // cores the pods really use, when a usage source exists
+	UsedMemory               float64            `json:"usedMemory,omitempty"`    // GiB the pods really use
+	UsageWindow              string             `json:"usageWindow,omitempty"`   // "p95 over 24h" or "live"
 }
 
 func costCurrencySymbol(region string) string {
@@ -50,8 +57,25 @@ func costCurrencySymbol(region string) string {
 	return "$"
 }
 
-// GenerateRecommendationsFromNodePools generates recommendations based on actual node capacity data
+// GenerateRecommendationsFromNodePools finds, for each NodePool, a cheaper set
+// of nodes that holds the same pods. It keeps the pool's mix of Spot and
+// on-demand: that is a choice about risk, not about size.
 func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo, progressCallback func(string, float64)) ([]NodePoolCapacityRecommendation, error) {
+	return r.generateFromNodePools(ctx, nodePools, false, progressCallback)
+}
+
+// GenerateSpotRecommendationsFromNodePools does the same with every node on Spot.
+func (r *Recommender) GenerateSpotRecommendationsFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo) ([]NodePoolCapacityRecommendation, error) {
+	return r.generateFromNodePools(ctx, nodePools, true, nil)
+}
+
+func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kubernetes.NodePoolInfo, allSpot bool, progressCallback func(string, float64)) ([]NodePoolCapacityRecommendation, error) {
+	var snap *usage.Snapshot
+	if r.usage != nil {
+		usageCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		snap = r.usage.Get(usageCtx)
+		cancel()
+	}
 	var recommendations []NodePoolCapacityRecommendation
 	totalNodePools := len(nodePools)
 
@@ -101,6 +125,7 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 		currentInstanceTypes := make(map[string]int) // instance type -> count
 		currentCost := 0.0
 		currentCostUnknown := false
+		pricingSource := PricingSourceUnknown
 		architecture := np.Architecture
 		capacityType := np.CapacityType
 
@@ -132,6 +157,7 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 				}
 				nodePricingResult, _ := r.estimateCostWithSource(ctx, []string{node.InstanceType}, nodeCapacityType, 1)
 				currentCost += nodePricingResult.Cost
+				pricingSource = CombinePricingSources(pricingSource, nodePricingResult.Source)
 				if nodePricingResult.Source == PricingSourceUnknown {
 					// Unpriced node counted as $0 understates the pool's
 					// current cost; flag it so totals don't fake savings.
@@ -150,6 +176,7 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 		for it, count := range currentInstanceTypes {
 			currentTypesList = append(currentTypesList, fmt.Sprintf("%s (%d)", it, count))
 		}
+		sort.Strings(currentTypesList)
 
 		// Analyze actual node capacity types to determine best recommendation
 		// Count spot vs on-demand nodes
@@ -170,35 +197,27 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 			}
 		}
 
-		// Try both spot and on-demand to find the best cost option
-		// If all nodes are already spot, prefer spot. If there are on-demand nodes, try converting to spot for savings.
-		bestTypes, bestNodes, bestCost, bestCapacityType := r.findOptimalInstanceTypesWithCapacityType(ctx,
-			currentCPUCapacity,
-			currentMemoryCapacity,
-			architecture,
-			spotNodes > 0,     // Prefer spot if already using spot
-			onDemandNodes > 0, // Consider converting on-demand to spot
-		)
-
-		// Calculate recommended capacity (distribute nodes across instance types)
-		var recommendedTotalCPU, recommendedTotalMemory float64
-		if len(bestTypes) > 0 && bestNodes > 0 {
-			nodesPerType := bestNodes / len(bestTypes)
-			remainder := bestNodes % len(bestTypes)
-			for i, it := range bestTypes {
-				cpu, mem := r.estimateInstanceCapacity(it)
-				nodesForThisType := nodesPerType
-				if i < remainder {
-					nodesForThisType++
-				}
-				recommendedTotalCPU += cpu * float64(nodesForThisType)
-				recommendedTotalMemory += mem * float64(nodesForThisType)
-			}
-		} else {
-			// If no recommendation, use current capacity
-			recommendedTotalCPU = currentCPUCapacity
-			recommendedTotalMemory = currentMemoryCapacity
+		currentCapacityType := "mixed"
+		if onDemandNodes == 0 {
+			currentCapacityType = "spot"
+		} else if spotNodes == 0 {
+			currentCapacityType = "on-demand"
 		}
+		spotShare := float64(spotNodes) / float64(spotNodes+onDemandNodes)
+		bestCapacityType := currentCapacityType
+		if allSpot {
+			spotShare, bestCapacityType = 1, "spot"
+		}
+
+		demand := demandOf(np.ActualNodes, snap)
+		var best setup
+		found := false
+		if demand.skip == "" {
+			best, found = r.cheapestSetup(ctx, demand, architecture, spotShare, min(len(np.ActualNodes), minNodesKept), r.hasSpotPrices(np.ActualNodes))
+		}
+		bestNodes, bestCost := best.nodes, best.cost
+		bestTypes := []string{best.instanceType}
+		recommendedTotalCPU, recommendedTotalMemory := best.cpu, best.memory
 
 		// Calculate utilization percentages
 		cpuUtilization := 0.0
@@ -211,7 +230,10 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 		}
 
 		// Check if there's cost savings
-		hasRecommendation := bestCost < currentCost
+		// An unpriced node counts as $0 in the current cost, so no saving can be
+		// claimed against it.
+		hasRecommendation := found && !currentCostUnknown && currentCost > 0 &&
+			(currentCost-bestCost)/currentCost*100 >= minSavingsPercent
 		var costSavings, costSavingsPercent float64
 		var reasoning string
 
@@ -220,19 +242,18 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 			costSavingsPercent = (costSavings / currentCost) * 100
 
 			capacityTypeNote := ""
-			if bestCapacityType == "spot" && onDemandNodes > 0 {
-				capacityTypeNote = fmt.Sprintf(" Converting %d on-demand nodes to spot for additional savings. ", onDemandNodes)
-			} else if bestCapacityType == "spot" && spotNodes > 0 {
-				capacityTypeNote = " Maintaining spot instances. "
+			if allSpot && onDemandNodes > 0 {
+				capacityTypeNote = fmt.Sprintf(" This moves %d on-demand nodes to Spot.", onDemandNodes)
 			}
 
 			currencySymbol := costCurrencySymbol(r.config.AWSRegion)
-			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% used) and %.1f GiB memory (%.1f%% used) at %s%.2f/hr. ",
+			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
 				np.CurrentNodes, currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
-			reasoning += fmt.Sprintf("Recommended: %d nodes with %v (%s) providing %.1f CPU cores and %.1f GiB memory at %s%.2f/hr.%s",
-				bestNodes, bestTypes, bestCapacityType, recommendedTotalCPU, recommendedTotalMemory, currencySymbol, bestCost, capacityTypeNote)
-			reasoning += fmt.Sprintf("Potential savings: %s%.2f/hr (%.1f%%).",
+			reasoning += fmt.Sprintf("Recommended: %d x %s (%s) providing %.1f CPU cores and %.1f GiB memory at %s%.2f/hr.%s ",
+				bestNodes, best.instanceType, bestCapacityType, recommendedTotalCPU, recommendedTotalMemory, currencySymbol, bestCost, capacityTypeNote)
+			reasoning += fmt.Sprintf("Potential savings: %s%.2f/hr (%.1f%%). ",
 				currencySymbol, costSavings, costSavingsPercent)
+			reasoning += fmt.Sprintf("It holds everything the pods request (or use, if more) plus %.0f%%, with DaemonSets on every node.", (sizingHeadroom-1)*100)
 
 			if progressCallback != nil {
 				// Calculate progress: ensure it's based on completion
@@ -244,22 +265,27 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 			bestNodes = np.CurrentNodes
 			bestTypes = currentTypesList
 			bestCost = currentCost
-			bestCapacityType = capacityType
-			if bestCapacityType == "" {
-				bestCapacityType = "on-demand"
-			}
+			bestCapacityType = currentCapacityType
+			best = setup{}
 			recommendedTotalCPU = currentCPUCapacity
 			recommendedTotalMemory = currentMemoryCapacity
 
 			currencySymbol := costCurrencySymbol(r.config.AWSRegion)
-			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% used) and %.1f GiB memory (%.1f%% used) at %s%.2f/hr. ",
+			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
 				np.CurrentNodes, currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
-			reasoning += "No cost-saving recommendations available. Current configuration is already optimal."
+			switch {
+			case demand.skip != "":
+				reasoning += demand.skip
+			case currentCostUnknown:
+				reasoning += "Some nodes have no known price, so no saving can be worked out."
+			default:
+				reasoning += fmt.Sprintf("No setup of one instance type is at least %.0f%% cheaper.", minSavingsPercent)
+			}
 
 			if progressCallback != nil {
 				// Calculate progress: ensure it's based on completion
 				progress := float64(i+1) / float64(totalNodePools) * 100.0
-				progressCallback(fmt.Sprintf("No recommendation for NodePool '%s' - current cost (%s%.2f/hr) is already optimal", np.Name, currencySymbol, currentCost), progress)
+				progressCallback(fmt.Sprintf("No recommendation for NodePool '%s' (%s%.2f/hr now)", np.Name, currencySymbol, currentCost), progress)
 			}
 		}
 
@@ -286,6 +312,14 @@ func (r *Recommender) GenerateRecommendationsFromNodePools(ctx context.Context, 
 			CapacityType:             bestCapacityType,
 			Taints:                   np.Taints,
 			HasRecommendation:        hasRecommendation,
+			AlternativeInstanceTypes: best.alternatives,
+			PricingSource:            CombinePricingSources(pricingSource, best.source),
+			UsedCPU:                  demand.usedCPU,
+			UsedMemory:               demand.usedMemory,
+			UsageWindow:              demand.usageWindow,
+		}
+		if hasRecommendation && spotShare > 0 {
+			rec.Interruption = r.interruptionLabel(best.instanceType)
 		}
 
 		// Generate AI-enhanced reasoning if Ollama is available
@@ -495,100 +529,6 @@ Respond with JSON:
 	return enhanced, nil
 }
 
-// findOptimalInstanceTypesWithCapacityType finds the best instance type combination and capacity type
-// It tries both spot and on-demand to find the optimal cost
-func (r *Recommender) findOptimalInstanceTypesWithCapacityType(ctx context.Context, requiredCPU, requiredMemory float64, architecture string, preferSpot, hasOnDemand bool) ([]string, int, float64, string) {
-	// Add 10% headroom for bin-packing efficiency
-	targetCPU := requiredCPU * 1.1
-	targetMemory := requiredMemory * 1.1
-
-	// Get candidate instance types based on architecture
-	candidates := r.getCandidateInstanceTypes(architecture, requiredCPU, requiredMemory)
-
-	if len(candidates) == 0 {
-		return []string{}, 0, 0.0, "on-demand"
-	}
-
-	bestCost := math.MaxFloat64
-	bestTypes := []string{}
-	bestNodes := 0
-	bestCapacityType := "on-demand"
-
-	// Try both spot and on-demand capacity types
-	capacityTypesToTry := []string{"on-demand"}
-	if preferSpot || hasOnDemand {
-		// If already using spot or have on-demand nodes, try spot for cost savings
-		capacityTypesToTry = append([]string{"spot"}, capacityTypesToTry...)
-	}
-
-	for _, capType := range capacityTypesToTry {
-		// Try different combinations of instance types (1-3 types)
-		// Try single instance type
-		for _, it := range candidates {
-			cpu, mem := r.estimateInstanceCapacity(it)
-			if cpu == 0 || mem == 0 {
-				continue
-			}
-			nodesNeeded := int(math.Ceil(math.Max(targetCPU/cpu, targetMemory/mem)))
-			priceResult, _ := r.estimateCostWithSource(ctx, []string{it}, capType, nodesNeeded)
-			if priceResult.Source == PricingSourceUnknown || priceResult.Cost <= 0 {
-				continue
-			}
-			cost := priceResult.Cost
-			if cost < bestCost {
-				bestCost = cost
-				bestTypes = []string{it}
-				bestNodes = nodesNeeded
-				bestCapacityType = capType
-			}
-		}
-
-		// Try combinations of 2-3 instance types
-		for numTypes := 2; numTypes <= 3 && numTypes <= len(candidates); numTypes++ {
-			combinations := r.generateCombinations(candidates, numTypes)
-			for _, combo := range combinations {
-				// Calculate average capacity per instance type
-				avgCPU, avgMemory := 0.0, 0.0
-				for _, it := range combo {
-					cpu, mem := r.estimateInstanceCapacity(it)
-					avgCPU += cpu
-					avgMemory += mem
-				}
-				avgCPU /= float64(len(combo))
-				avgMemory /= float64(len(combo))
-
-				if avgCPU == 0 || avgMemory == 0 {
-					continue
-				}
-
-				nodesNeeded := int(math.Ceil(math.Max(targetCPU/avgCPU, targetMemory/avgMemory)))
-				priceResult, sources := r.estimateCostWithSource(ctx, combo, capType, nodesNeeded)
-				if priceResult.Source == PricingSourceUnknown || priceResult.Cost <= 0 || len(sources) != len(combo) {
-					continue
-				}
-				cost := priceResult.Cost
-				if cost < bestCost {
-					bestCost = cost
-					bestTypes = combo
-					bestNodes = nodesNeeded
-					bestCapacityType = capType
-				}
-			}
-		}
-	}
-
-	return bestTypes, bestNodes, bestCost, bestCapacityType
-}
-
-// findOptimalInstanceTypes finds the best instance type combination to match required capacity at lowest cost
-// Deprecated: Use findOptimalInstanceTypesWithCapacityType instead
-//
-//nolint:unused // Kept for backward compatibility
-func (r *Recommender) findOptimalInstanceTypes(requiredCPU, requiredMemory float64, architecture, capacityType string) ([]string, int, float64) {
-	types, nodes, cost, _ := r.findOptimalInstanceTypesWithCapacityType(context.Background(), requiredCPU, requiredMemory, architecture, capacityType == "spot", capacityType != "spot")
-	return types, nodes, cost
-}
-
 // getCandidateInstanceTypes returns candidate instance types based on architecture and requirements
 // Queries AWS Pricing API for available instance types instead of hardcoding
 func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory float64) []string {
@@ -602,8 +542,7 @@ func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory
 
 		availableTypes, err := r.awsPricing.GetAvailableEC2InstanceTypes(ctx, architecture)
 		if err == nil && len(availableTypes) > 0 {
-			// Filter by CPU/Memory ratio and requirements
-			candidates := r.filterInstanceTypesByRequirements(availableTypes, architecture, cpu, memory)
+			candidates := r.filterInstanceTypesBySize(availableTypes, cpu)
 			if isChinaRegion {
 				candidates = filterUnavailableChinaInstanceTypes(candidates)
 			}
@@ -672,9 +611,9 @@ const (
 	maxCandidateVCPU = 16
 )
 
-// filterInstanceTypesByRequirements filters AWS instance types based on CPU/Memory requirements
-func (r *Recommender) filterInstanceTypesByRequirements(availableTypes []string, architecture string, cpu, memory float64) []string {
-	memoryToCPURatio := memory / cpu
+// filterInstanceTypesBySize keeps the interchangeable types of a sensible size.
+// Which one fits best is cheapestSetup's job: it prices them all.
+func (r *Recommender) filterInstanceTypesBySize(availableTypes []string, cpu float64) []string {
 	var candidates []string
 
 	for _, it := range availableTypes {
@@ -691,51 +630,8 @@ func (r *Recommender) filterInstanceTypesByRequirements(availableTypes []string,
 			continue
 		}
 
-		// Filter based on CPU/Memory ratio
-		instanceRatio := instanceMemory / instanceCPU
-
-		if memoryToCPURatio > 8 {
-			// Memory optimized: ratio > 8
-			if instanceRatio > 6 {
-				candidates = append(candidates, it)
-			}
-		} else if cpu > 8 {
-			// CPU optimized: high CPU requirement
-			if instanceCPU >= 4 && instanceRatio < 4 {
-				candidates = append(candidates, it)
-			}
-		} else {
-			// General purpose: balanced
-			if instanceRatio >= 2 && instanceRatio <= 8 {
-				candidates = append(candidates, it)
-			}
-		}
+		candidates = append(candidates, it)
 	}
-
-	// Sort by cost efficiency, placing candidates without a known regional
-	// price last so they cannot crowd valid types out of the bounded search.
-	sort.Slice(candidates, func(i, j int) bool {
-		costI, sourcesI := r.estimateCostWithSource(context.Background(), []string{candidates[i]}, "on-demand", 1)
-		costJ, sourcesJ := r.estimateCostWithSource(context.Background(), []string{candidates[j]}, "on-demand", 1)
-		knownI := costI.Source != PricingSourceUnknown && costI.Cost > 0 && len(sourcesI) == 1
-		knownJ := costJ.Source != PricingSourceUnknown && costJ.Cost > 0 && len(sourcesJ) == 1
-		if knownI != knownJ {
-			return knownI
-		}
-		cpuI, memI := r.estimateInstanceCapacity(candidates[i])
-		cpuJ, memJ := r.estimateInstanceCapacity(candidates[j])
-		efficiencyI := math.MaxFloat64
-		efficiencyJ := math.MaxFloat64
-		if knownI {
-			efficiencyI = costI.Cost / (cpuI*0.7 + memI*0.3)
-			efficiencyJ = costJ.Cost / (cpuJ*0.7 + memJ*0.3)
-		}
-		return efficiencyI < efficiencyJ
-	})
-	if len(candidates) > 20 {
-		candidates = candidates[:20]
-	}
-
 	return candidates
 }
 
@@ -819,37 +715,4 @@ func (r *Recommender) getHardcodedCandidateInstanceTypes(architecture string, cp
 		return validCandidates[:10]
 	}
 	return validCandidates
-}
-
-// generateCombinations generates all combinations of n items from the candidates list
-func (r *Recommender) generateCombinations(candidates []string, n int) [][]string {
-	if n > len(candidates) {
-		return [][]string{}
-	}
-	if n == 0 {
-		return [][]string{{}}
-	}
-	if n == len(candidates) {
-		return [][]string{candidates}
-	}
-
-	var result [][]string
-	var helper func([]string, int, int, []string)
-
-	helper = func(arr []string, start, depth int, current []string) {
-		if depth == n {
-			combo := make([]string, n)
-			copy(combo, current)
-			result = append(result, combo)
-			return
-		}
-		for i := start; i < len(arr); i++ {
-			current[depth] = arr[i]
-			helper(arr, i+1, depth+1, current)
-		}
-	}
-
-	current := make([]string, n)
-	helper(candidates, 0, 0, current)
-	return result
 }

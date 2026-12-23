@@ -61,7 +61,7 @@ type Config struct {
 	FootprintEstimateBoaviztaURL   string
 	FootprintEstimateGridURL       string  // default: the public Energy-Charts API
 	FootprintEstimateLifetimeYears float64 // default 6
-	// PrometheusURL, when set, is read (display only) for p95 pod usage over
+	// PrometheusURL, when set, is read for p95 pod usage over
 	// 24h and DCGM GPU memory; metrics-server is tried otherwise. Never used
 	// for recommendations.
 	PrometheusURL string
