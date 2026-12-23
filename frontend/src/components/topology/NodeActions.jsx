@@ -25,12 +25,12 @@ export function NodeActions({ node, onOpenLogs, onOpenDisruptions, onToggleDrain
         <MoreHorizontal className="inline h-4 w-4" aria-hidden="true" /> Actions
       </summary>
       <div className="absolute left-0 z-20 mt-1 w-max max-w-[min(34rem,85vw)] rounded-md border bg-popover p-1 shadow-md">
-        <p className="px-2 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Copy</p>
+        <p className="px-2 pb-0.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Copy</p>
         {nodeKubectlCommands(node.name).map(({ label, command }) => (
           <button key={command} type="button" onClick={() => copy(command)} className={item} title="Click to copy">
             {copied === command ? <Check className="h-3.5 w-3.5 text-green-600" aria-hidden="true" /> : <Terminal className="h-3.5 w-3.5" aria-hidden="true" />}
             <span className="w-28 shrink-0 text-muted-foreground">{copied === command ? 'Copied' : label}</span>
-            <code className="truncate font-mono text-[11px]">{command}</code>
+            <code className="truncate font-mono text-xs">{command}</code>
           </button>
         ))}
         {onToggleDrain && (
@@ -46,7 +46,7 @@ export function NodeActions({ node, onOpenLogs, onOpenDisruptions, onToggleDrain
         )}
         {onOpenLogs && pods.length > 0 && (
           <>
-            <p className="px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Open logs</p>
+            <p className="px-2 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Open logs</p>
             <div className="max-h-48 overflow-y-auto">
               {pods.map((p) => (
                 <button
@@ -57,7 +57,7 @@ export function NodeActions({ node, onOpenLogs, onOpenDisruptions, onToggleDrain
                   aria-label={`Open logs for ${p.namespace}/${p.name}`}
                 >
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="truncate font-mono text-[11px]">
+                  <span className="truncate font-mono text-xs">
                     {p.namespace}/{p.name}
                   </span>
                 </button>

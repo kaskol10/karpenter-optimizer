@@ -6,7 +6,6 @@ import (
 
 	"github.com/karpenter-optimizer/internal/alerts"
 	"github.com/karpenter-optimizer/internal/kubernetes"
-	"github.com/karpenter-optimizer/internal/litellm"
 )
 
 // buildAlertSnapshot assembles the point-in-time state the alert evaluator
@@ -93,25 +92,15 @@ func (s *Server) buildAlertSnapshot(ctx context.Context, disruptions []kubernete
 		}
 	}
 
-	// Gateway: prefer the 15s cache, else a bounded probe.
-	gw, ok := gatewayCache()
-	if !ok && s.k8sClient != nil {
-		pods, perr := s.k8sClient.FindLiteLLMPods(ctx)
-		if perr == nil && len(pods) > 0 {
-			refs := make([]litellm.PodRef, 0, len(pods))
-			for _, p := range pods {
-				refs = append(refs, litellm.PodRef{IP: p.IP, Port: p.Port})
+	// Gateway: the 15s cache, else a bounded probe.
+	if s.k8sClient != nil {
+		if gw, err := s.gatewayHealth(ctx); err == nil && gw != nil && (gw.Online || gw.Pods > 0) {
+			snap.GatewayOnline = gw.Online
+			if gw.ErrorRatePct != nil {
+				snap.GatewayErrorRatePct = *gw.ErrorRatePct
 			}
-			gw = litellmProber.ProbeAll(ctx, refs)
-			storeGatewayCache(gw)
+			snap.GatewayRejectedTotal = gw.AdmissionRejected
 		}
-	}
-	if gw.Online || gw.Pods > 0 {
-		snap.GatewayOnline = gw.Online
-		if gw.ErrorRatePct != nil {
-			snap.GatewayErrorRatePct = *gw.ErrorRatePct
-		}
-		snap.GatewayRejectedTotal = gw.AdmissionRejected
 	}
 
 	return snap

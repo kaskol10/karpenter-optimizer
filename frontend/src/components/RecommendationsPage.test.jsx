@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import React from 'react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axios from 'axios';
+import RecommendationsPage from './RecommendationsPage';
+
+vi.mock('axios', () => ({ default: { get: vi.fn() } }));
+
+const rec = {
+  nodePoolName: 'general', hasRecommendation: true, capacityType: 'spot', risk: 'medium', riskReasons: ['Spot types to choose from: 3.'], interruption: '<5%',
+  currentNodes: 7, recommendedNodes: 5, currentInstanceTypes: ['m5.xlarge (7)'], recommendedInstanceTypes: ['m6g.xlarge'], alternativeInstanceTypes: ['m7g.xlarge'],
+  currentCPUUsed: 10, currentCPUCapacity: 20, recommendedTotalCPU: 12.5, currentMemoryUsed: 40, currentMemoryCapacity: 80, recommendedTotalMemory: 50,
+  currentCost: 1, recommendedCost: 0.8, costSavings: 0.2, costSavingsPercent: 20, pricingSource: 'spot-market', usageWindow: 'p95 over 24h',
+  patch: { path: 'spec.template.spec.requirements', before: 'requirements: []\n', after: 'requirements:\n- key: x\n' },
+};
+const data = {
+  asOf: '2026-01-01T12:00:00Z', spotMarket: { source: 'spot.example' }, cost: { current: 1.5, recommended: 1.3, savings: 0.2 },
+  nodePools: [{ nodePoolName: 'gpu', hasRecommendation: false, reasoning: 'GPU nodes are not resized.' }, rec],
+};
+
+describe('RecommendationsPage', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/optimize/recommendations'));
+  afterEach(() => vi.clearAllMocks());
+
+  test('before and after, risk, alternatives and where the numbers come from', async () => {
+    axios.get.mockResolvedValue({ data });
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('general')).toBeInTheDocument();
+    expect(screen.getAllByText('$146.00 less a month')).toHaveLength(2);
+    expect(screen.getByText('Medium risk')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /^Nodes/ })).getByText('5')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^CPU/ })).toHaveTextContent('20.0 cores (50% requested)12.5 cores (80% requested)');
+    expect(screen.getByText('Spot types to choose from: 3.')).toBeInTheDocument();
+    expect(screen.getByText(/one for one: m7g.xlarge/)).toBeInTheDocument();
+    expect(screen.getByText(/p95 over 24h/)).toBeInTheDocument();
+    expect(screen.getByText(/Spot data: spot.example/)).toBeInTheDocument();
+    expect(screen.getByText('GPU nodes are not resized.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /language model/ })).not.toBeInTheDocument();
+  });
+
+  test('the NodePool change can be read as a diff and copied', async () => {
+    axios.get.mockResolvedValue({ data });
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    render(<RecommendationsPage />);
+    await user.click(await screen.findByText('The change to the NodePool'));
+    expect(screen.getByLabelText('NodePool change')).toHaveTextContent(/^- requirements: \[\]\+ requirements:\+ - key: x$/);
+    await user.click(screen.getByRole('button', { name: 'Copy the new block' }));
+    expect(writeText).toHaveBeenCalledWith(rec.patch.after);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  test('works out again and explains only when asked', async () => {
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/recommendations') ? { recommendations: [{ nodePoolName: 'general', aiReasoning: 'because' }] } : data }));
+    render(<RecommendationsPage canExplain />);
+    await screen.findByText('general');
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: /language model/ }));
+    expect(await screen.findByText('because')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Work out again' }));
+    expect(axios.get).toHaveBeenLastCalledWith(expect.stringContaining('/savings'), { params: { refresh: true } });
+  });
+
+  test('no Karpenter is not an error', async () => {
+    axios.get.mockRejectedValue({ response: { data: { error: 'x', code: 'karpenter_not_found' } } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('Recommendations need Karpenter')).toBeInTheDocument();
+  });
+
+  test('a failure is said', async () => {
+    axios.get.mockRejectedValue(new Error('boom'));
+    render(<RecommendationsPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom');
+  });
+});

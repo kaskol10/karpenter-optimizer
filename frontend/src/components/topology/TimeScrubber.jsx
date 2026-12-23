@@ -85,7 +85,7 @@ export function TimeScrubber({ history, now = Date.now() }) {
             choose(t);
           }}
         />
-        <div className="flex justify-between text-[11px] text-muted-foreground">
+        <div className="flex justify-between text-xs text-muted-foreground">
           <span>{formatClock(from, now)}</span>
           <span>{formatClock(to, now)}</span>
         </div>

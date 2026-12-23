@@ -1,7 +1,7 @@
-import { describe, test, expect, vi } from 'vitest';
+import { describe, test, expect } from 'vitest';
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { GpuSummaryBadge, MetaLine, NotReadyBadge, NotReadyNodes, PricingSourceLabel, gpuSummaryText, notReadyText } from './NodeBits';
+import { render, screen } from '@testing-library/react';
+import { GpuSummaryBadge, MetaLine, NotReadyBadge, PricingSourceLabel, gpuSummaryText, notReadyText } from './NodeBits';
 import { topologyNodes } from '../test/fixtures';
 
 describe('gpuSummaryText', () => {
@@ -31,17 +31,8 @@ describe('nodes that are not ready', () => {
   });
 
   test('nothing is shown while every node is ready', () => {
-    const { container } = render(<><NotReadyBadge node={{ name: 'a' }} /><NotReadyNodes nodes={undefined} /></>);
+    const { container } = render(<NotReadyBadge node={{ name: 'a' }} />);
     expect(container).toBeEmptyDOMElement();
-  });
-
-  test('the warning names each node and opens it', () => {
-    const onOpenNode = vi.fn();
-    render(<NotReadyNodes nodes={[{ name: 'node-a', nodePool: 'default', reason: 'NodeStatusUnknown' }, { name: 'node-b' }]} onOpenNode={onOpenNode} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('2 nodes are not ready');
-    expect(screen.getByRole('alert')).toHaveTextContent('The node stopped reporting to Kubernetes.');
-    fireEvent.click(screen.getByRole('button', { name: 'node-a' }));
-    expect(onOpenNode).toHaveBeenCalledWith('node-a');
   });
 });
 

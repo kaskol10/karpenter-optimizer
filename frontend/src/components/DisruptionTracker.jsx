@@ -176,7 +176,7 @@ function DisruptionCard({ disruption }) {
                 </Badge>
               )}
               {disruption.capacityType && (
-                <Badge variant={disruption.capacityType === 'spot' ? 'secondary' : 'outline'} className="text-[10px]">
+                <Badge variant={disruption.capacityType === 'spot' ? 'secondary' : 'outline'} className="text-[11px]">
                   {disruption.capacityType}
                 </Badge>
               )}

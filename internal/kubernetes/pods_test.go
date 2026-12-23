@@ -3,11 +3,13 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func podWithContainers(ns, name string, containers []string, ready bool, restarts int32) *corev1.Pod {
@@ -176,5 +178,37 @@ func TestFormatPodAge(t *testing.T) {
 				t.Errorf("formatPodAge(%v) = %q, want %q", tt.creation, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestListPendingPods(t *testing.T) {
+	pod := func(name, node string, phase corev1.PodPhase, change func(*corev1.Pod)) *corev1.Pod {
+		p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name}, Spec: corev1.PodSpec{NodeName: node}, Status: corev1.PodStatus{Phase: phase}}
+		if change != nil {
+			change(p)
+		}
+		return p
+	}
+	c := NewClientWithClientset(fake.NewClientset(
+		pod("running", "n1", corev1.PodRunning, nil),
+		pod("homeless", "", corev1.PodPending, func(p *corev1.Pod) {
+			p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "0/3 nodes"}}
+		}),
+		pod("no-image", "n1", corev1.PodPending, func(p *corev1.Pod) {
+			p.Status.ContainerStatuses = []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}}}}
+		}),
+		pod("creating", "n1", corev1.PodPending, nil),
+	))
+	pods, err := c.ListPendingPods(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range pods {
+		got[p.Name] = p.NodeName + "|" + p.Reason + "|" + p.Message
+	}
+	want := map[string]string{"homeless": "|Unschedulable|0/3 nodes", "no-image": "n1|ImagePullBackOff|", "creating": "n1|ContainerCreating|"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

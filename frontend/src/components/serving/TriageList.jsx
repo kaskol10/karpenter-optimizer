@@ -34,7 +34,7 @@ function KubectlMenu({ pod }) {
             className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted"
           >
             <span className="w-24 shrink-0 text-muted-foreground">{copied === command ? 'Copied' : label}</span>
-            <code className="truncate font-mono text-[11px]">{command}</code>
+            <code className="truncate font-mono text-xs">{command}</code>
             {copied === command && <Check className="h-3 w-3 shrink-0 text-green-600" aria-hidden="true" />}
           </button>
         ))}
@@ -71,7 +71,7 @@ export function TriageList({ items, onOpenTopology, onOpenLogs, onFocusCard }) {
             <li key={key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs">
               <Badge
                 variant="outline"
-                className={cn('shrink-0 text-[10px] font-semibold', STATUS_TONE_CLASSES[status.tone])}
+                className={cn('shrink-0 text-[11px] font-semibold', STATUS_TONE_CLASSES[status.tone])}
               >
                 {status.label}
               </Badge>

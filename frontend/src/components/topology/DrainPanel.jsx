@@ -17,7 +17,7 @@ export function DrainPanel({ result, onRemove, onClear, onSelectNode }) {
       <div className="flex flex-wrap items-center gap-2">
         <FlaskConical className="h-4 w-4 text-sky-600" aria-hidden="true" />
         <h3 className="font-semibold">Drain simulation</h3>
-        <span className="rounded border border-sky-300 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">approximate</span>
+        <span className="rounded border border-sky-300 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">approximate</span>
         <ul className="flex flex-wrap gap-1" aria-label="Nodes to drain">
           {result.drained.map((n) => (
             <li key={n} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 font-mono text-xs">
@@ -81,7 +81,7 @@ export function DrainPanel({ result, onRemove, onClear, onSelectNode }) {
         </details>
       )}
 
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         First fit on CPU, memory and per-GPU memory requests. Not modelled: {NOT_MODELLED.join(', ')}.
       </p>
     </section>

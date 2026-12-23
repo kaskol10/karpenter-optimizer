@@ -13,7 +13,7 @@ function Sparkline({ points, stroke = '#6366f1', height = 36, formatValue }) {
   if (!data.length) {
     return (
       <div
-        className="flex items-center justify-center text-[10px] text-muted-foreground"
+        className="flex items-center justify-center text-[11px] text-muted-foreground"
         style={{ height }}
       >
         no data yet
@@ -32,7 +32,7 @@ function Sparkline({ points, stroke = '#6366f1', height = 36, formatValue }) {
             if (!active || !payload || !payload.length) return null;
             const p = payload[0].payload;
             return (
-              <div className="rounded border bg-card px-2 py-1 text-[10px] shadow-md">
+              <div className="rounded border bg-card px-2 py-1 text-[11px] shadow-md">
                 <span className="font-mono text-muted-foreground">
                   {new Date(p.t).toLocaleString()}
                 </span>

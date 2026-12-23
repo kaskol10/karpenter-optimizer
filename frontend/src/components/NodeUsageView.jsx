@@ -9,8 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from './ui/switch';
 import { Separator } from './ui/separator';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
-import { ChevronDown, RefreshCw, Loader2, Package, Search, X, Regex, Server, BarChart3, Check } from 'lucide-react';
-import { GpuSummaryBadge, MetaLine, NotReadyBadge, PricingSourceLabel, livePrice, pricingSourceText } from './NodeBits';
+import { ChevronDown, RefreshCw, Loader2, Package, Search, X, Regex, Server } from 'lucide-react';
+import { GpuSummaryBadge, MetaLine, NotReadyBadge, PricingSourceLabel } from './NodeBits';
 import { cn, formatGPUMem } from '../lib/utils';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -266,7 +266,7 @@ function NodeUsageView() {
       <div className="space-y-2">
         <div className="flex justify-between items-center text-xs">
           <span className="font-semibold">{label}</span>
-          <span className={cn("font-semibold", percent >= 90 ? "text-red-600" : percent >= 70 ? "text-yellow-600" : "text-green-600")}>
+          <span className="font-semibold tabular-nums">
             {percent.toFixed(1)}% ({formatResource(used, type)} / {formatResource(allocatable, type)})
           </span>
         </div>
@@ -296,7 +296,7 @@ function NodeUsageView() {
       <div className="space-y-2">
         <div className="flex justify-between items-center text-xs">
           <span className="font-semibold">GPU{modelLabel}</span>
-          <span className={cn("font-semibold", barPercent >= 90 ? "text-red-600" : barPercent >= 70 ? "text-yellow-600" : "text-green-600")}>
+          <span className="font-semibold tabular-nums">
             {headerLabel}
           </span>
         </div>
@@ -321,9 +321,9 @@ function NodeUsageView() {
       <CardHeader>
         <div className="flex justify-between items-start">
           <div>
-            <CardTitle>Node Resource Usage</CardTitle>
+            <CardTitle>Nodes</CardTitle>
             <CardDescription>
-              Real-time CPU and memory usage per node (based on pod resource requests)
+              CPU and memory that pods request on each node, not what they use
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
@@ -577,111 +577,41 @@ function NodeUsageView() {
                     const estimatedCost = nodePoolInfo?.estimatedCost || 0;
                     
                     return (
-                      <Card className="mb-4 bg-gradient-to-br from-purple-500 to-purple-700 border-0">
-                        <CardHeader>
-                          <div className="flex justify-between items-center">
-                            <CardTitle className="flex items-center gap-1.5 text-white text-sm uppercase tracking-wide">
-                              <BarChart3 className="h-4 w-4" aria-hidden="true" />
-                              NodePool Overall Usage
-                            </CardTitle>
-                            <div className="flex items-center gap-2">
-                              {estimatedCost > 0 && (
-                                <Badge 
-                                  variant="secondary" 
-                                  className={cn(
-                                    "font-semibold",
-                                    livePrice(nodePoolInfo?.pricingSource) 
-                                      ? "bg-green-500/80 text-white" 
-                                      : "bg-yellow-500/80 text-white"
-                                  )}
-                                  title={pricingSourceText(nodePoolInfo?.pricingSource)}
-                                >
-                                  {currency(estimatedCost)}/hr
-                                  {livePrice(nodePoolInfo?.pricingSource) && (
-                                    <Check className="ml-1 h-3.5 w-3.5" aria-label="live price" />
-                                  )}
-                                </Badge>
-                              )}
-                              <Badge variant="secondary" className="bg-white/25 text-white">
-                                {summary.totalPods} pod{summary.totalPods !== 1 ? 's' : ''} • {summary.nodeCount} node{summary.nodeCount !== 1 ? 's' : ''}
-                              </Badge>
-                            </div>
-                          </div>
-                        </CardHeader>
-                        <CardContent>
-                          <div className={cn("grid gap-4 mb-4", estimatedCost > 0 ? "grid-cols-3" : "grid-cols-2")}>
-                            <Card className="bg-card shadow-md">
-                              <CardContent className="pt-6">
-                                <BarGauge
-                                  label="Total CPU"
-                                  used={summary.cpuUsed}
-                                  capacity={summary.cpuAllocatable}
-                                  allocatable={summary.cpuAllocatable}
-                                  percent={summary.cpuPercent}
-                                  type="cpu"
-                                />
-                              </CardContent>
-                            </Card>
-                            <Card className="bg-card shadow-md">
-                              <CardContent className="pt-6">
-                                <BarGauge
-                                  label="Total Memory"
-                                  used={summary.memoryUsed}
-                                  capacity={summary.memoryAllocatable}
-                                  allocatable={summary.memoryAllocatable}
-                                  percent={summary.memoryPercent}
-                                  type="memory"
-                                />
-                              </CardContent>
-                            </Card>
+                      <Card className="mb-4">
+                        <CardContent className="space-y-3 pt-6">
+                          <div className={cn('grid gap-6', estimatedCost > 0 ? 'md:grid-cols-3' : 'md:grid-cols-2')}>
+                            <BarGauge
+                              label="CPU requested"
+                              used={summary.cpuUsed}
+                              capacity={summary.cpuAllocatable}
+                              allocatable={summary.cpuAllocatable}
+                              percent={summary.cpuPercent}
+                              type="cpu"
+                            />
+                            <BarGauge
+                              label="Memory requested"
+                              used={summary.memoryUsed}
+                              capacity={summary.memoryAllocatable}
+                              allocatable={summary.memoryAllocatable}
+                              percent={summary.memoryPercent}
+                              type="memory"
+                            />
                             {estimatedCost > 0 && (
-                              <Card className="bg-card shadow-md">
-                                <CardContent className="pt-6">
-                                  <p className="text-sm text-muted-foreground mb-2">Estimated Cost</p>
-                                  <p className="text-2xl font-bold text-green-600">
-                                    {currency(estimatedCost)}/hr
-                                  </p>
-                                  <p className="text-xs text-muted-foreground mt-1">
-                                    {currency(estimatedCost * 24)}/day
-                                  </p>
-                                  {nodePoolInfo?.pricingSource && (
-                                    <p className="text-xs mt-1">
-                                      <PricingSourceLabel source={nodePoolInfo.pricingSource} />
-                                    </p>
-                                  )}
-                                </CardContent>
-                              </Card>
+                              <div>
+                                <p className="text-xs font-semibold">Cost</p>
+                                <p className="text-xl font-semibold">{currency(estimatedCost)}/hr</p>
+                                <MetaLine items={[`${currency(estimatedCost * 24)}/day`]} />
+                                <p className="text-xs"><PricingSourceLabel source={nodePoolInfo?.pricingSource} /></p>
+                              </div>
                             )}
                           </div>
-                          
-                          {/* Taints Section */}
-                          {taints.length > 0 && (
-                            <div className="mt-4 pt-4 border-t border-white/20">
-                              <div className="flex items-center gap-2 mb-2">
-                                <span className="text-white text-xs font-semibold">Taints:</span>
-                                <Badge variant="secondary" className="bg-white/25 text-white text-xs">
-                                  {taints.length} configured
-                                </Badge>
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                {taints.map((taint, idx) => {
-                                  const taintKey = taint?.key || taint?.Key || '';
-                                  const taintValue = taint?.value || taint?.Value || '';
-                                  const taintEffect = taint?.effect || taint?.Effect || '';
-                                  const taintString = `${taintKey}${taintValue ? `=${taintValue}` : ''}:${taintEffect}`;
-                                  return (
-                                    <Badge
-                                      key={idx}
-                                      variant="outline"
-                                      className="font-mono text-xs border-yellow-300 text-yellow-100 bg-yellow-500/20"
-                                    >
-                                      {taintString}
-                                    </Badge>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
+                          <MetaLine
+                            items={[
+                              `${summary.nodeCount} node${summary.nodeCount !== 1 ? 's' : ''}`,
+                              `${summary.totalPods} pod${summary.totalPods !== 1 ? 's' : ''}`,
+                              taints.length > 0 && `Taints: ${taints.map((t) => `${t.key}${t.value ? `=${t.value}` : ''}:${t.effect}`).join(', ')}`,
+                            ]}
+                          />
                         </CardContent>
                       </Card>
                     );
@@ -768,7 +698,7 @@ function NodeUsageView() {
                         <CardContent className="pt-4 space-y-4">
                           {node.cpuUsage && (
                             <BarGauge
-                              label="CPU"
+                              label="CPU requested"
                               used={node.cpuUsage.used}
                               capacity={node.cpuUsage.capacity}
                               allocatable={node.cpuUsage.allocatable}
@@ -779,7 +709,7 @@ function NodeUsageView() {
 
                           {node.memoryUsage && (
                             <BarGauge
-                              label="Memory"
+                              label="Memory requested"
                               used={node.memoryUsage.used}
                               capacity={node.memoryUsage.capacity}
                               allocatable={node.memoryUsage.allocatable}

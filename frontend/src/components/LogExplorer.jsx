@@ -58,9 +58,9 @@ function PodRow({ pod, active, onSelect }) {
     >
       <div className="flex items-center justify-between gap-2">
         <code className="truncate text-xs font-semibold" title={`${pod.namespace}/${pod.name}`}>{pod.name}</code>
-        <span className={cn('shrink-0 text-[11px] font-medium', statusVariant(pod.status))}>{pod.status}</span>
+        <span className={cn('shrink-0 text-xs font-medium', statusVariant(pod.status))}>{pod.status}</span>
       </div>
-      <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+      <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="truncate">
           {pod.namespace}{pod.nodeName ? ` · ${pod.nodeName}` : ''}
         </span>
@@ -96,7 +96,7 @@ function LogLine({ line, isError, query, matchIdx }) {
 
   return (
     <div className={cn('flex whitespace-pre px-2 text-xs leading-5', isError && 'bg-red-500/10')}>
-      <span className="w-10 shrink-0 select-none pr-2 text-right text-[10px] text-muted-foreground/60">{matchIdx}</span>
+      <span className="w-10 shrink-0 select-none pr-2 text-right text-[11px] text-muted-foreground/60">{matchIdx}</span>
       <span className={cn('break-all font-mono', isError && 'text-red-700 dark:text-red-300')}>
         {segments.map((seg, i) => (
           seg && seg.hit
@@ -394,7 +394,7 @@ function LogExplorer({ seedPod }) {
                   {visiblePods.length} pod{visiblePods.length !== 1 ? 's' : ''}
                 </span>
                 {karpenterCount > 0 && (
-                  <Badge variant="outline" className="text-[10px]">{karpenterCount} Karpenter</Badge>
+                  <Badge variant="outline" className="text-[11px]">{karpenterCount} Karpenter</Badge>
                 )}
               </div>
               <div className="max-h-[420px] space-y-1.5 overflow-y-auto p-2">
@@ -476,7 +476,7 @@ function LogExplorer({ seedPod }) {
                       Refetch
                     </Button>
                     {lastFetched && (
-                      <span className="text-[10px] text-muted-foreground" title={lastFetched.toISOString()}>
+                      <span className="text-[11px] text-muted-foreground" title={lastFetched.toISOString()}>
                         fetched {lastFetched.toLocaleTimeString()}
                       </span>
                     )}
@@ -504,7 +504,7 @@ function LogExplorer({ seedPod }) {
                       )}
                     </div>
                     {search && matchIdxs.length > 0 && (
-                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
                         <button type="button" className="rounded border p-0.5 hover:bg-muted" onClick={() => { setMatchCursor((c) => (c - 1 + matchIdxs.length) % matchIdxs.length); }} aria-label="Previous match"><ChevronUp className="h-3 w-3" /></button>
                         {matchCursor + 1}/{matchIdxs.length}
                         <button type="button" className="rounded border p-0.5 hover:bg-muted" onClick={() => { setMatchCursor((c) => (c + 1) % matchIdxs.length); }} aria-label="Next match"><ChevronDown className="h-3 w-3" /></button>

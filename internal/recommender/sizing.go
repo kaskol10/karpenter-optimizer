@@ -55,6 +55,8 @@ type poolDemand struct {
 	// What the pods use, when known; 0 otherwise.
 	usedCPU, usedMemory float64
 	usageWindow         string
+	// rules are the NodePool's own limits on its instance types.
+	rules instanceRules
 	// skip says why the pool must not be sized; empty when it can be.
 	skip string
 }
@@ -145,6 +147,9 @@ func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architect
 	var setups []setup
 	for _, it := range r.getCandidateInstanceTypes(architecture, math.Max(d.cpu, 1), math.Max(d.memory, 1)) {
 		vcpu, memoryGiB := r.estimateInstanceCapacity(it)
+		if !d.rules.allow(it, vcpu, memoryGiB) {
+			continue
+		}
 		cpu, memory := allocatable(vcpu, memoryGiB)
 		n := d.nodesFor(cpu, memory, minNodes)
 		if n == 0 {
@@ -225,6 +230,18 @@ func (r *Recommender) interruptionPenalty(instanceType string) float64 {
 		return unknownInterruptionPenalty
 	}
 	return interruptionPenalty[offer.Band]
+}
+
+// interruptionBand is a type's interruption band, or -1 when not known.
+func (r *Recommender) interruptionBand(instanceType string) int {
+	if r.spotMarket == nil {
+		return -1
+	}
+	offer, ok := r.spotMarket.Lookup(instanceType)
+	if !ok {
+		return -1
+	}
+	return offer.Band
 }
 
 // interruptionLabel is a type's interruption rate ("5-10%"), or "".

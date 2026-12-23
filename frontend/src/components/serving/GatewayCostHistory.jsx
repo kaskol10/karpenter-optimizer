@@ -43,11 +43,11 @@ function GatewayHistoryTooltip({ active, payload, label, focus, colorOf, fmtValu
   const share = first && row.total > 0 ? (first.value / row.total) * 100 : null;
   const windowShare = first && windowSum > 0 ? (first.value / windowSum) * 100 : null;
   return (
-    <div className="rounded-lg border border-purple-500/30 bg-card px-3 py-2 text-[11px] shadow-lg backdrop-blur">
+    <div className="rounded-lg border border-purple-500/30 bg-card px-3 py-2 text-xs shadow-lg backdrop-blur">
       <div className="mb-1 flex items-baseline gap-2 font-semibold text-foreground">
         <span className="font-mono">{label}</span>
         {isToday && (
-          <span className="rounded bg-purple-100 px-1 text-[10px] font-medium text-purple-700 dark:bg-purple-500/25 dark:text-purple-300">today, so far</span>
+          <span className="rounded bg-purple-100 px-1 text-[11px] font-medium text-purple-700 dark:bg-purple-500/25 dark:text-purple-300">today, so far</span>
         )}
       </div>
       {first && first.value > 0 && (
@@ -58,11 +58,11 @@ function GatewayHistoryTooltip({ active, payload, label, focus, colorOf, fmtValu
         </div>
       )}
       {share != null && (
-        <div className="mb-1 font-mono text-[10px] text-muted-foreground">
+        <div className="mb-1 font-mono text-[11px] text-muted-foreground">
           {share.toFixed(1)}% of day{windowShare != null && windowShare > 0 ? ` · ${windowShare.toFixed(1)}% of window` : ''}
         </div>
       )}
-      <div className="flex items-center justify-between border-t border-purple-500/20 pt-1 text-[10px] text-muted-foreground">
+      <div className="flex items-center justify-between border-t border-purple-500/20 pt-1 text-[11px] text-muted-foreground">
         <span>day total</span>
         <span className="font-mono font-medium text-foreground/80">{fmtValue(row.total)}</span>
       </div>
@@ -227,7 +227,7 @@ export function GatewayCostHistory({ split = 'app' }) {
   return (
     <div className="mt-3 rounded-md border border-purple-500/20 bg-card p-2">
       <div className="mb-1 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold text-purple-700">
+        <span className="text-xs font-semibold text-purple-700">
           Usage by day <span className="font-normal text-muted-foreground">(UTC, 00:00–23:59)</span>
         </span>
         <div className="ml-auto flex items-center gap-1">
@@ -237,7 +237,7 @@ export function GatewayCostHistory({ split = 'app' }) {
               type="button"
               onClick={() => setMetric(m)}
               className={cn(
-                'rounded px-2 py-0.5 text-[11px] font-medium capitalize transition-colors',
+                'rounded px-2 py-0.5 text-xs font-medium capitalize transition-colors',
                 metric === m ? 'bg-purple-600 text-white' : 'bg-muted/40 text-muted-foreground hover:bg-accent'
               )}
             >
@@ -248,7 +248,7 @@ export function GatewayCostHistory({ split = 'app' }) {
             type="button"
             onClick={() => setShowTotal((s) => !s)}
             className={cn(
-              'rounded px-2 py-0.5 text-[11px] font-medium transition-colors',
+              'rounded px-2 py-0.5 text-xs font-medium transition-colors',
               showTotal ? 'bg-purple-600 text-white' : 'bg-muted/40 text-muted-foreground hover:bg-accent'
             )}
             title="Overlay the daily total as a line"
@@ -256,7 +256,7 @@ export function GatewayCostHistory({ split = 'app' }) {
             Total
           </button>
           <SimpleSelect
-            className="h-6 w-[68px] border-purple-500/30 bg-muted/40 px-1.5 py-0 text-[11px] text-muted-foreground"
+            className="h-6 w-[68px] border-purple-500/30 bg-muted/40 px-1.5 py-0 text-xs text-muted-foreground"
             ariaLabel="History window"
             title="History window"
             value={windowDays}
@@ -267,7 +267,7 @@ export function GatewayCostHistory({ split = 'app' }) {
       </div>
 
       {error && (
-        <p className="text-[11px] text-amber-600">history unavailable: {error}</p>
+        <p className="text-xs text-amber-600">history unavailable: {error}</p>
       )}
 
       {hasData ? (
@@ -374,7 +374,7 @@ export function GatewayCostHistory({ split = 'app' }) {
                     }}
                     title={`${n} — ${fmtValue(st ? st.sum : 0)} over the window${pinned === n ? ' (pinned — click to release)' : ' (click to pin)'}`}
                     className={cn(
-                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-all',
+                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-all',
                       active
                         ? 'border-transparent shadow-sm ring-2 ring-purple-300'
                         : 'border-purple-500/20 bg-muted/40 hover:border-purple-500/50 hover:bg-accent',
@@ -384,9 +384,9 @@ export function GatewayCostHistory({ split = 'app' }) {
                   >
                     <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: colorOf(n) }} />
                     <span className={active ? 'text-foreground' : 'text-muted-foreground'}>{n}</span>
-                    <span className="font-mono text-[9px] text-muted-foreground">{share.toFixed(0)}%</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">{share.toFixed(0)}%</span>
                     {pinned === n && (
-                      <span className="text-[9px] font-semibold text-purple-600">●</span>
+                      <span className="text-[11px] font-semibold text-purple-600">●</span>
                     )}
                   </button>
                 );
@@ -396,7 +396,7 @@ export function GatewayCostHistory({ split = 'app' }) {
 
           {/* Live stat strip for the highlighted series. */}
           {focusSeries && focusStats && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-purple-500/20 bg-purple-500/10 px-2.5 py-1.5 text-[11px]">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-purple-500/20 bg-purple-500/10 px-2.5 py-1.5 text-xs">
               <span className="flex items-center gap-1.5 font-semibold" style={{ color: colorOf(focusSeries) }}>
                 <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: colorOf(focusSeries) }} />
                 {focusSeries}
@@ -410,7 +410,7 @@ export function GatewayCostHistory({ split = 'app' }) {
               <span className="text-muted-foreground">
                 <span className="font-mono font-semibold text-foreground">{fmtValue(focusStats.avg)}/day</span> avg
               </span>
-              <span className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground">
+              <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
                 <span
                   className={cn(
                     'font-mono font-semibold',
@@ -424,7 +424,7 @@ export function GatewayCostHistory({ split = 'app' }) {
             </div>
           )}
           {!focusSeries && (
-            <p className="mt-1.5 text-[10px] text-muted-foreground/70">
+            <p className="mt-1.5 text-[11px] text-muted-foreground/70">
               Hover or click a chip to follow one {colLabel.toLowerCase()} across all days
             </p>
           )}
@@ -445,7 +445,7 @@ export function GatewayCostHistory({ split = 'app' }) {
                     <td className="py-1 pr-2">
                       {r.day}
                       {r.today && (
-                        <span className="ml-1 rounded bg-purple-500/15 px-1 text-[10px] text-purple-500">
+                        <span className="ml-1 rounded bg-purple-500/15 px-1 text-[11px] text-purple-500">
                           today
                         </span>
                       )}
@@ -460,7 +460,7 @@ export function GatewayCostHistory({ split = 'app' }) {
           </div>
         </>
       ) : (
-        <p className="py-6 text-center text-[11px] text-muted-foreground">
+        <p className="py-6 text-center text-xs text-muted-foreground">
           {data && data.store === 'memory'
             ? 'no history yet — sampled every 60s; the in-memory store starts empty and resets on restart'
             : 'no history yet'}

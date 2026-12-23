@@ -29,7 +29,7 @@ export function LensBar({ lens, onChange, usageAvailable = false, spotMarket = n
           </button>
         ))}
       </div>
-      <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground" aria-label="Legend">
+      <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
         {lensLegend(lens).map((item, i) => (
           <li key={`${item.fill}-${i}`} className="flex items-center gap-1">
             <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: item.fill }} aria-hidden="true" />

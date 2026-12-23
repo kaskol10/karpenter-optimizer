@@ -148,6 +148,9 @@ type Server struct {
 	// gatewayRouting caches the LiteLLM routing config and the fallbacks
 	// taken, for the Gateway page's fallback map.
 	gatewayRouting gatewayRoutingCache
+
+	savings   savingsCache
+	attention attentionCache
 }
 
 // learningAgent returns the process-wide LearningAgent, constructing it (once)
@@ -510,6 +513,8 @@ func (s *Server) setupRoutes() {
 		protected.GET("/topology/history", s.getTopologyHistory)
 		protected.GET("/topology/events", s.getTopologyEvents)
 		protected.GET("/cluster/summary", s.getClusterSummary)
+		protected.GET("/attention", s.getAttention)
+		protected.GET("/savings", s.getSavings)
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)
 		protected.GET("/footprint/estimate", s.getFootprintEstimate)
@@ -691,7 +696,7 @@ func (s *Server) getConfig(c *gin.Context) {
 			"kubeContext":    s.config.KubeContext,
 		},
 		"karpenter": gin.H{
-			"detected": s.karpenterDetected,
+			"detected": s.hasKarpenter(),
 		},
 		"llm": gin.H{
 			"provider":   s.config.LLMProvider,
@@ -770,11 +775,25 @@ func (s *Server) analyzeWorkloads(c *gin.Context) {
 	})
 }
 
+// hasKarpenter is true when the cluster has NodePools. The answer from startup
+// is used when there was one; otherwise the cluster is asked again.
+func (s *Server) hasKarpenter() bool {
+	if s.karpenterDetected {
+		return true
+	}
+	if s.k8sClient == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return s.k8sClient.HasKarpenter(ctx)
+}
+
 // karpenterRequired returns true (aborting the request with a 503
 // karpenter_not_found) when the handler depends on Karpenter NodePool CRDs and
 // Karpenter is not installed in the cluster.
 func (s *Server) karpenterRequired(c *gin.Context) bool {
-	if s.karpenterDetected {
+	if s.hasKarpenter() {
 		return true
 	}
 	c.AbortWithStatusJSON(503, gin.H{
@@ -877,7 +896,7 @@ func (s *Server) getRecommendationsFromClusterSummarySSE(c *gin.Context) {
 	c.SSEvent("progress", gin.H{"message": "Connecting...", "progress": 0.0})
 	c.Writer.Flush()
 
-	if !s.karpenterDetected {
+	if !s.hasKarpenter() {
 		c.SSEvent("error", gin.H{
 			"error": "Karpenter is not installed in this cluster",
 			"code":  "karpenter_not_found",

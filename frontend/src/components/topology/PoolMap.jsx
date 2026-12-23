@@ -5,7 +5,7 @@ import { groupNodes, lensColor, nodeFullness } from '../../lib/topologyLenses';
 function MiniBar({ label, value }) {
   if (value == null) return null;
   return (
-    <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <span className="w-7 shrink-0">{label}</span>
       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
         <span className="block h-full rounded-full bg-foreground/50" style={{ width: `${Math.round(value * 100)}%` }} />
@@ -40,7 +40,7 @@ export function PoolMap({ nodes, lens, ctx, onSelectNode, drained = new Set() })
                     style={{ borderLeftColor: c.fill, opacity: drained.has(node.name) ? 0.4 : undefined }}
                   >
                     <span className="block truncate font-mono text-xs font-medium">{node.name}</span>
-                    <span className="flex justify-between text-[10px] text-muted-foreground">
+                    <span className="flex justify-between text-[11px] text-muted-foreground">
                       <span className="truncate">
                         {node.instanceType}
                         {node.capacityType ? ` · ${node.capacityType}` : ''}

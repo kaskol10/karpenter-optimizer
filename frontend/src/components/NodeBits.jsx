@@ -86,33 +86,6 @@ export function NotReadyBadge({ node }) {
   );
 }
 
-// NotReadyNodes is the Overview's warning: which nodes are down, since when,
-// and a way to each one. Renders nothing when every node is ready.
-export function NotReadyNodes({ nodes, onOpenNode }) {
-  if (!nodes?.length) return null;
-  return (
-    <div role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-4">
-      <p className="flex items-center gap-2 font-semibold">
-        <AlertTriangle className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
-        {nodes.length === 1 ? '1 node is not ready' : `${nodes.length} nodes are not ready`}
-      </p>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Pods with disks attached to a node that is down cannot start elsewhere until the node is removed or comes back.
-      </p>
-      <ul className="mt-2 space-y-1 text-sm">
-        {nodes.map((n) => (
-          <li key={n.name} className="flex flex-wrap items-baseline gap-x-2">
-            <button type="button" onClick={() => onOpenNode?.(n.name)} className="break-all text-left font-mono font-semibold underline underline-offset-2">
-              {n.name}
-            </button>
-            <MetaLine items={[notReadyText(n), n.nodePool && `NodePool ${n.nodePool}`, notReadyReason(n)]} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 const PRICING_SOURCE_LABELS = {
   'aws-pricing-api': 'AWS Pricing API',
   'spot-market': 'Spot market price',

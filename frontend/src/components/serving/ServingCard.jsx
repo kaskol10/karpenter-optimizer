@@ -92,7 +92,7 @@ function LatencySplit({ pod, peers }) {
         <div className="bg-sky-500" style={{ width: `${split.ttftPct}%` }} />
         <div className="bg-violet-500" style={{ width: `${split.decodePct}%` }} />
       </div>
-      <div className="flex gap-3 text-[11px] text-muted-foreground">
+      <div className="flex gap-3 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <span className="h-2 w-2 rounded-sm bg-sky-500" aria-hidden="true" />
           first token {first}
@@ -185,7 +185,7 @@ export function ServingCard({ pod, peers, history, placement, onOpenTopology, hi
                     <Badge
                       key={`gpu-${d.uuid || d.index}`}
                       variant="outline"
-                      className="text-[10px] font-mono border-indigo-500 text-indigo-700 shrink-0"
+                      className="text-[11px] font-mono border-indigo-500 text-indigo-700 shrink-0"
                       title={d.uuid || undefined}
                     >
                       {label}{mem}
@@ -205,7 +205,7 @@ export function ServingCard({ pod, peers, history, placement, onOpenTopology, hi
           </div>
           <Badge
             variant="outline"
-            className={cn('shrink-0 text-[10px] font-semibold', STATUS_TONE_CLASSES[status.tone])}
+            className={cn('shrink-0 text-[11px] font-semibold', STATUS_TONE_CLASSES[status.tone])}
             title={statusTitle}
           >
             {status.label}
@@ -225,7 +225,7 @@ export function ServingCard({ pod, peers, history, placement, onOpenTopology, hi
               <button
                 type="button"
                 onClick={showInTopology || undefined}
-                className="inline-flex items-center gap-1 rounded-md border border-indigo-300 px-2 py-0.5 text-[11px] text-indigo-700 hover:bg-indigo-50 dark:border-indigo-500/40 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+                className="inline-flex items-center gap-1 rounded-md border border-indigo-300 px-2 py-0.5 text-xs text-indigo-700 hover:bg-indigo-50 dark:border-indigo-500/40 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
                 title="Sharing a GPU is fine while this server is healthy; it is the first suspect if it slows down."
               >
                 Shares {placement.shared.map((s) => s.gpu.label).join(', ')} with {neighbourCount} pod{neighbourCount > 1 ? 's' : ''}
@@ -269,7 +269,7 @@ export function ServingCard({ pod, peers, history, placement, onOpenTopology, hi
                 <p className={cn('text-lg font-bold', pod.preemptionsRecent > 0 && 'text-red-600')}>
                   {pod.preemptionsRecent ?? '–'}
                 </p>
-                <p className="text-[10px] text-muted-foreground">{pod.preemptions ?? 0} total</p>
+                <p className="text-[11px] text-muted-foreground">{pod.preemptions ?? 0} total</p>
               </div>
             </div>
 

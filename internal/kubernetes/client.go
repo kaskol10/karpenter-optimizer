@@ -39,9 +39,10 @@ type Client struct {
 	discoveryClient discovery.DiscoveryInterface
 	debug           bool
 
-	karpenterOnce      sync.Once
-	karpenterDetected  bool
-	karpenterCheckedAt bool
+	karpenterMu       sync.Mutex
+	karpenterDetected bool
+	karpenterKnown    bool      // the cluster answered: the result stands
+	karpenterTriedAt  time.Time // last attempt that got no answer
 }
 
 type WorkloadInfo struct {
@@ -923,6 +924,10 @@ type NodePoolInfo struct {
 	ActualNodes   []NodeInfo        `json:"actualNodes,omitempty"`   // Actual node details
 	// Selectors for matching workloads to this NodePool
 	Selector map[string]string `json:"selector,omitempty"` // NodePool selector labels
+	// RawRequirements is the requirements block as written in the NodePool and
+	// RequirementsPath where it is; empty when it is not in the usual place.
+	RawRequirements  []interface{} `json:"-"`
+	RequirementsPath string        `json:"-"`
 }
 
 // ListNodePools lists all Karpenter NodePools in the cluster
@@ -1451,14 +1456,22 @@ func (c *Client) GetPodsOnNodes(ctx context.Context, nodeNames map[string]bool) 
 	return allPods, nil
 }
 
-// discoverNodePoolResource discovers the NodePool resource using API discovery
+// errNoNodePools means the API server answered and knows no NodePool resource.
+var errNoNodePools = errors.New("nodepools resource not found in karpenter.sh API")
+
+// discoverNodePoolResource discovers the NodePool resource using API discovery.
+// The error is errNoNodePools only when every version was answered.
 func (c *Client) discoverNodePoolResource(ctx context.Context) (schema.GroupVersionResource, error) {
 	// Try different API versions
 	versions := []string{"karpenter.sh/v1", "karpenter.sh/v1beta1", "karpenter.sh/v1alpha1"}
 
+	var unanswered error
 	for _, groupVersion := range versions {
 		apiResourceList, err := c.discoveryClient.ServerResourcesForGroupVersion(groupVersion)
 		if err != nil {
+			if !IsNotFound(err) {
+				unanswered = err
+			}
 			continue
 		}
 
@@ -1476,24 +1489,41 @@ func (c *Client) discoverNodePoolResource(ctx context.Context) (schema.GroupVers
 		}
 	}
 
-	return schema.GroupVersionResource{}, fmt.Errorf("nodepools resource not found in karpenter.sh API")
+	if unanswered != nil {
+		return schema.GroupVersionResource{}, unanswered
+	}
+	return schema.GroupVersionResource{}, errNoNodePools
 }
 
+// karpenterRetry is how long to wait before asking again after an attempt
+// that got no answer.
+const karpenterRetry = 30 * time.Second
+
 // HasKarpenter reports whether the cluster has the Karpenter NodePool resource
-// registered. The result is cached for the client's lifetime because Karpenter
-// does not appear or disappear at runtime.
+// registered. An answer is kept for the client's lifetime because Karpenter
+// does not appear or disappear at runtime. No answer (a slow or unreachable
+// API server) is not one: it is asked again later.
 func (c *Client) HasKarpenter(ctx context.Context) bool {
-	c.karpenterOnce.Do(func() {
-		_, err := c.discoverNodePoolResource(ctx)
-		c.karpenterDetected = err == nil
-		c.karpenterCheckedAt = true
-	})
+	if c.discoveryClient == nil {
+		return false
+	}
+	c.karpenterMu.Lock()
+	defer c.karpenterMu.Unlock()
+	if c.karpenterKnown || time.Since(c.karpenterTriedAt) < karpenterRetry {
+		return c.karpenterDetected
+	}
+	_, err := c.discoverNodePoolResource(ctx)
+	c.karpenterDetected = err == nil
+	c.karpenterKnown = err == nil || errors.Is(err, errNoNodePools)
+	c.karpenterTriedAt = time.Now()
 	return c.karpenterDetected
 }
 
-// KarpenterChecked reports whether HasKarpenter has run at least once.
+// KarpenterChecked reports whether the cluster has answered HasKarpenter.
 func (c *Client) KarpenterChecked() bool {
-	return c.karpenterCheckedAt
+	c.karpenterMu.Lock()
+	defer c.karpenterMu.Unlock()
+	return c.karpenterKnown
 }
 
 // splitGroupVersion splits "group/version" into [group, version]
@@ -1591,6 +1621,8 @@ func (c *Client) parseNodePool(item *unstructured.Unstructured) (*NodePoolInfo, 
 		templateSpec, _, _ = unstructured.NestedMap(template, "spec")
 		if templateSpec != nil {
 			requirements, _, _ = unstructured.NestedSlice(templateSpec, "requirements")
+			np.RawRequirements = requirements
+			np.RequirementsPath = "spec.template.spec.requirements"
 		}
 	}
 

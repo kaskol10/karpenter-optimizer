@@ -5,8 +5,8 @@ import { Button } from './components/ui/button';
 import { Alert, AlertTitle } from './components/ui/alert';
 import { Badge } from './components/ui/badge';
 import { Loader2, Settings, Info, X, Sun, Moon, Server, BrainCircuit, Sparkles, FileText, Search } from 'lucide-react';
-import NodePoolCard from './components/NodePoolCard';
-import GlobalClusterSummary from './components/GlobalClusterSummary';
+import { ClusterFacts } from './components/ClusterFacts';
+import { NeedsAttention } from './components/NeedsAttention';
 import FootprintCard from './components/FootprintCard';
 import FootprintEstimateCard from './components/FootprintEstimateCard';
 import { LogDrawer } from './components/LogDrawer';
@@ -15,7 +15,7 @@ import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
 import { StatusStrip } from './components/StatusStrip';
 import AlertsSettings from './components/AlertsSettings';
 import { cn } from './lib/utils';
-import { CurrencyRegionContext, formatCurrency } from './lib/currency';
+import { CurrencyRegionContext } from './lib/currency';
 import { API_URL } from './lib/api';
 import { usePolling } from './hooks/usePolling';
 import { AREAS, areaOf, buildUrl, logsParam, pagePath, parseLocation } from './lib/routes';
@@ -26,7 +26,7 @@ const DisruptionTracker = lazy(() => import('./components/DisruptionTracker'));
 const NodeUsageView = lazy(() => import('./components/NodeUsageView'));
 const TopologyView = lazy(() => import('./components/topology/TopologyView'));
 const WorkloadUsageView = lazy(() => import('./components/WorkloadUsageView'));
-const AgentRecommendations = lazy(() => import('./components/AgentRecommendations'));
+const RecommendationsPage = lazy(() => import('./components/RecommendationsPage'));
 const GatewayPage = lazy(() => import('./components/serving/GatewayPage'));
 const ServingHealth = lazy(() => import('./components/serving/ServingHealth'));
 
@@ -67,7 +67,7 @@ function NavItem({ label, Icon, active, badge, onClick, href }) {
 function CountBadge({ count }) {
   if (!(count > 0)) return null;
   return (
-    <span className="ml-0.5 rounded-full bg-destructive px-1.5 text-[10px] font-semibold leading-4 text-destructive-foreground">
+    <span className="ml-0.5 rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-4 text-destructive-foreground">
       {count}
     </span>
   );
@@ -101,9 +101,7 @@ function PageNav({ area, page, badges, onSelect }) {
 }
 
 function App() {
-  const [recommendations, setRecommendations] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
-  const [clusterCost, setClusterCost] = useState(null);
   const [config, setConfig] = useState(null);
   const [configLoading, setConfigLoading] = useState(false);
   const [initialLocation] = useState(readLocation);
@@ -134,6 +132,15 @@ function App() {
       window.history.pushState({ tab: page, from: here.page }, '', next);
     }
   }, []);
+
+  // openPath opens one of the app's own paths, as the backend writes them in
+  // the attention list ("/cluster/topology?node=x").
+  const openPath = useCallback((path) => {
+    const url = new URL(path, window.location.origin);
+    const { page, focus } = parseLocation(url.pathname, url.search);
+    navigate(page, focus, url.searchParams);
+    setNavSeq((n) => n + 1);
+  }, [navigate]);
 
   // openLogs opens the drawer on a pod ("namespace/name", a {namespace,
   // name} pod, or '' for the picker) without leaving the page.
@@ -210,7 +217,6 @@ function App() {
   const karpenterDetected = config?.karpenter?.detected ?? false;
   const kubernetesConnected = config?.kubernetes?.connected ?? false;
   const showNoKarpenterBanner = showKarpenterBanner && kubernetesConnected && !karpenterDetected;
-  const currency = (value) => formatCurrency(value, config?.aws?.region);
 
   useEffect(() => {
     checkHealth();
@@ -255,13 +261,13 @@ function App() {
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="bg-card border-b border-border shadow-sm">
-        <div className="max-w-7xl mx-auto px-6 py-4">
-          <div className="flex justify-between items-center">
+        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold text-primary m-0">Karpenter Optimizer</h1>
               <p className="text-sm text-muted-foreground m-0">Karpenter capacity and GPU inference operations</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusStrip
                 config={config}
                 onOpenAlerts={() => {
@@ -271,7 +277,7 @@ function App() {
               <Button onClick={() => setPaletteOpen(true)} variant="outline" size="sm" aria-label="Search (⌘K)">
                 <Search className="h-4 w-4 mr-2" />
                 Search
-                <kbd className="ml-2 rounded border px-1 font-sans text-[10px] text-muted-foreground">⌘K</kbd>
+                <kbd className="ml-2 rounded border px-1 font-sans text-[11px] text-muted-foreground">⌘K</kbd>
               </Button>
               <Button onClick={() => openLogs('')} variant="outline" size="sm">
                 <FileText className="h-4 w-4 mr-2" />
@@ -304,8 +310,8 @@ function App() {
           <div className="flex items-start gap-3 rounded-lg border border-border bg-muted px-4 py-3">
             <Info className="h-5 w-5 text-primary mt-0.5 shrink-0" />
             <p className="text-sm text-foreground flex-1">
-              Karpenter not detected — NodePool-based features are unavailable.
-              Recommendations use cluster-wide analysis, and node cost is shown as "n/a".
+              Karpenter was not found in this cluster, so there are no NodePools to show or recommend for.
+              Everything else works.
             </p>
             <button
               type="button"
@@ -320,7 +326,7 @@ function App() {
       )}
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-6 py-6">
+      <main className="max-w-7xl mx-auto px-4 py-6 sm:px-6">
         {/* Three areas, then the active area's pages */}
         <div className="mb-6 space-y-3">
           <div className="border-b">
@@ -500,91 +506,10 @@ function App() {
           {/* Overview Tab */}
           {activeTab === 'overview' && (
             <>
-              <GlobalClusterSummary
-                onRecommendationsGenerated={setRecommendations}
-                onClusterCostUpdate={setClusterCost}
-                onOpenNode={(node) => navigate('topology', { node })}
-              />
+              <NeedsAttention onOpenPath={openPath} />
+              <ClusterFacts />
               <FootprintCard />
               <FootprintEstimateCard />
-              {recommendations.length > 0 && clusterCost && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Cluster Cost Summary</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                      <div>
-                        <p className="text-sm text-muted-foreground">Current Nodes</p>
-                        <p className="text-2xl font-bold">
-                          {clusterCost.clusterNodes?.current ?? recommendations.reduce((sum, rec) => {
-                            const isNewFormat = rec.nodePoolName !== undefined;
-                            return sum + (isNewFormat ? rec.currentNodes : (rec.currentState?.totalNodes || 0));
-                          }, 0)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Current Cost</p>
-                        <p className="text-2xl font-bold">
-                          {currency(clusterCost.current)}/hr
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {currency(clusterCost.current * 24)}/day
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Recommended Nodes</p>
-                        <p className="text-2xl font-bold text-green-600">
-                          {clusterCost.clusterNodes?.recommended ?? recommendations.reduce((sum, rec) => {
-                            const isNewFormat = rec.nodePoolName !== undefined;
-                            if (isNewFormat) {
-                              return sum + (rec.recommendedNodes || 0);
-                            } else {
-                              return sum + (rec.maxSize > 0 ? Math.ceil(rec.maxSize / 2) : 0);
-                            }
-                          }, 0)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Recommended Cost</p>
-                        <p className="text-2xl font-bold text-green-600">
-                          {currency(clusterCost.recommended)}/hr
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {currency(clusterCost.recommended * 24)}/day
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Potential Savings</p>
-                        <p className={cn("text-2xl font-bold", clusterCost.savings > 0 ? "text-green-600" : "text-yellow-600")}>
-                          {clusterCost.savings > 0 ? '-' : '+'}{currency(Math.abs(clusterCost.savings))}/hr
-                        </p>
-                        {clusterCost.current > 0 && (
-                          <p className={cn("text-xs mt-1", clusterCost.savings > 0 ? "text-green-600" : "text-yellow-600")}>
-                            {((clusterCost.savings / clusterCost.current) * 100).toFixed(1)}% {clusterCost.savings > 0 ? 'reduction' : 'increase'}
-                            {' • '}{currency(Math.abs(clusterCost.savings) * 24)}/day
-                          </p>
-                        )}
-                      </div>
-                      {clusterCost.totalNodePools !== undefined && (
-                        <div>
-                          <p className="text-sm text-muted-foreground">NodePools with Changes</p>
-                          <p className="text-2xl font-bold">
-                            {clusterCost.recommendedCount ?? recommendations.length} / {clusterCost.totalNodePools}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-              {recommendations.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {recommendations.map((rec, index) => (
-                    <NodePoolCard key={index} recommendation={rec} />
-                  ))}
-                </div>
-              )}
             </>
           )}
 
@@ -626,10 +551,7 @@ function App() {
 
           {/* Recommendations Tab */}
           {activeTab === 'recommendations' && (
-            <AgentRecommendations 
-              onRecommendationsGenerated={setRecommendations}
-              onClusterCostUpdate={setClusterCost}
-            />
+            <RecommendationsPage canExplain={Boolean(config?.llm?.configured || config?.ollama?.configured)} />
           )}
           </Suspense>
         </div>

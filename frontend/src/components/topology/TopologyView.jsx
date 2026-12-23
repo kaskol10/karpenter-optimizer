@@ -278,7 +278,7 @@ export default function TopologyView({
 
       {history.open && <TimeScrubber history={history} />}
       {replaying && history.replay.at && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Replaying the cluster at {formatClock(history.replay.at)}: placement and requests as recorded, cost at
           today&apos;s prices, no usage. Node actions copy commands for nodes that may be gone.
         </p>
@@ -330,7 +330,7 @@ export default function TopologyView({
           {(level === 'cluster' || level === 'pool') && (
             <LensBar lens={activeLens} onChange={setLens} usageAvailable={!!usageMeta} spotMarket={spotMarket} />
           )}
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {usageMeta
               ? `Usage: ${usageMeta.window} from ${usageMeta.source === 'prometheus' ? 'Prometheus' : 'metrics-server'}; requested but unused capacity is hatched.`
               : 'Usage: no metrics-server or Prometheus found, so bars show requests only.'}

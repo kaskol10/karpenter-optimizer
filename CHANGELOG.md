@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Recommendations ignored the limits of the NodePool**: a pool that asks for at least 16 GiB per node could be offered an 8 GiB type. Limits on category, family, size, generation, vCPUs, memory, CPU maker, hypervisor and named types are now kept. A pool with a limit that cannot be checked gets no recommendation, and says why.
+- **"Karpenter not detected" until the next restart**: when the Kubernetes API did not answer at startup, Karpenter was taken as absent for the life of the process. Only an answer counts now; otherwise it is asked again.
+- **The page was wider than a phone screen**, and the smallest text was 9 to 11 pixels.
 - **Recommendations that could not be built, or held less than what runs**: a setup could read "2 nodes of 3 instance types", sized from an average of the three, with less memory than the pool has. Each recommendation is now a number of nodes of one type, with the types that can replace it one for one listed next to it (`alternativeInstanceTypes`).
   - **Sized from the pods:** what they request, or what they really use when that is more (p95 over 24 hours with Prometheus; optional), plus 10%. DaemonSets are counted on every node, the largest pod must fit on one, what EKS reserves on each node is left out, and a pool is not packed on fewer than three nodes unless it already runs on fewer. Before, pools were sized from their current capacity plus 10%, whatever ran on them.
   - **Same mix of Spot and on-demand as today:** moving on-demand nodes to Spot is a choice about risk, so it is no longer slipped into a sizing recommendation. The "aggressive" and "spot-first" strategies still propose it.
@@ -21,9 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Team usage panels empty with real LiteLLM metrics**: LiteLLM's Prometheus client exports its counters with a `_total` suffix (`litellm_spend_metric_total`, `litellm_proxy_total_requests_metric_total`, the token counters), but the dashboard queried the bare names. Spend, requests, errors, 429s, API keys, spend and tokens per day and the filter choices were empty while output speed and deployments (a histogram and a gauge) worked. Every counter query now matches the name with or without the suffix. Checked against LiteLLM chart 1.109.0.
 
 ### Removed
+- **The "AI Agent" page and the "Generate Recommendations" button** on the Overview: two ways to get different answers to the same question. Recommendations are on one page now. The `/agent/*` and `/recommendations/*` endpoints stay.
 - **"Est. Power" tile, and `power` in `/cluster/summary`**: a fixed wattage per instance family, the same for a large as for a 24xlarge. The estimated footprint card shows the average power at the measured load instead. The `cluster_power_watts` metric is deprecated.
 
 ### Changed
+- **The Overview opens with what needs attention**: a ranked list of what is down, stuck, at risk or costs more than it has to, instead of a row of totals. Each item says how it is known (measured or estimated) and links to the page to act on it, and the list says which checks could not run. The totals and trends are one card below. API: `GET /attention`.
+- **One Recommendations page**: every NodePool before and after, with what could go wrong, the types that can stand in, where the prices come from, and the change to the NodePool as a diff to copy. A language model explains them only when asked. API: `GET /savings`, and `risk`, `riskReasons` and `patch` in every recommendation.
+- **"Requested", not "used"**: the CPU and memory figures on the Overview, Nodes and Workloads pages are what pods request, and now say so. They are no longer green when low and red when high: a node that is nearly empty is not good news.
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
