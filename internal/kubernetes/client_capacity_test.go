@@ -18,7 +18,7 @@ func TestGetAllNodesWithUsageCapacityType(t *testing.T) {
 		"unknown":           {},
 	}
 	want := map[string]string{"karpenter": "spot", "managed-spot": "spot", "managed-on-demand": "on-demand", "unknown": ""}
-	clientset := fake.NewSimpleClientset()
+	clientset := fake.NewClientset()
 	for name, l := range labels {
 		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: l}}
 		if _, err := clientset.CoreV1().Nodes().Create(context.Background(), node, metav1.CreateOptions{}); err != nil {
