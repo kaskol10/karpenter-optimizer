@@ -27,6 +27,9 @@ import (
 // typically 60-90% cheaper than on-demand, and 25% of on-demand is a common middle estimate.
 const SpotDiscountFactor = 0.25
 
+// failedPriceTTL is how long a failed lookup is not repeated.
+const failedPriceTTL = 5 * time.Minute
+
 // ErrNoPricingFound indicates that a product is not priced in the target region.
 // This is an expected result when an instance type is unavailable regionally.
 var ErrNoPricingFound = errors.New("no pricing found")
@@ -279,7 +282,15 @@ func (c *Client) GetEC2OnDemandPrice(ctx context.Context, instanceType string) (
 
 // GetProductPrice retrieves the price for a product (on-demand or spot)
 func (c *Client) GetProductPrice(ctx context.Context, instanceType, capacityType string) (float64, error) {
-	// Check cache first (avoids API calls for recently queried instance types)
+	// A loaded catalog already holds the region's on-demand prices.
+	if spec, ok := c.InstanceSpec(instanceType); ok && spec.OnDemandPrice > 0 {
+		if capacityType == "spot" {
+			return spec.OnDemandPrice * SpotDiscountFactor, nil
+		}
+		return spec.OnDemandPrice, nil
+	}
+
+	// Then the cache (avoids API calls for recently queried instance types)
 	c.cacheMu.RLock()
 	cacheKey := fmt.Sprintf("%s-%s", instanceType, capacityType)
 	if cached, ok := c.cache[cacheKey]; ok {
@@ -289,14 +300,6 @@ func (c *Client) GetProductPrice(ctx context.Context, instanceType, capacityType
 		}
 	}
 	c.cacheMu.RUnlock()
-
-	// A loaded catalog already holds the region's on-demand prices.
-	if spec, ok := c.InstanceSpec(instanceType); ok && spec.OnDemandPrice > 0 {
-		if capacityType == "spot" {
-			return spec.OnDemandPrice * SpotDiscountFactor, nil
-		}
-		return spec.OnDemandPrice, nil
-	}
 
 	// Use GetProducts API only (requires AWS credentials)
 	if !c.useGetProducts || c.pricingClient == nil {
@@ -313,6 +316,13 @@ func (c *Client) GetProductPrice(ctx context.Context, instanceType, capacityType
 			c.cacheMu.Unlock()
 		} else {
 			log.Printf("Warning: Failed to get price for %s (%s): %v", instanceType, capacityType, err)
+			// Without credentials or permission every lookup fails, after its
+			// retries. A caller that gave up says nothing about the price.
+			if ctx.Err() == nil {
+				c.cacheMu.Lock()
+				c.cache[cacheKey] = cachedPrice{err: err, expiresAt: time.Now().Add(failedPriceTTL)}
+				c.cacheMu.Unlock()
+			}
 		}
 		return 0, err
 	}

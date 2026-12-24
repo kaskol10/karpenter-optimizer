@@ -1629,6 +1629,9 @@ type TopologyNode struct {
 	CostPerHour *float64 `json:"costPerHour"`
 	CostSource  string   `json:"costSource,omitempty"` // recommender.PricingSource
 	PricedAs    string   `json:"pricedAs,omitempty"`   // capacity type the price assumes
+	// OtherCapacity is the price of the same node the other way: on-demand for
+	// a Spot node, Spot for an on-demand one.
+	OtherCapacity *OtherCapacity `json:"otherCapacity,omitempty"`
 	// Interruption is how often AWS takes this instance type back. Spot nodes
 	// only, and only with a Spot market configured.
 	Interruption *NodeInterruption `json:"interruption,omitempty"`
@@ -1841,6 +1844,9 @@ func (s *Server) getTopology(c *gin.Context) {
 	}
 	if price := s.instancePricer(ctx); price != nil {
 		attachTopologyCost(out, price)
+		// Looked up beyond this request: what is late is there for the next one.
+		other := otherCapacityPrices(out, s.instancePricer(context.WithoutCancel(ctx)), otherCapacityWait)
+		attachOtherCapacity(out, other, s.spotMarket)
 	}
 	spot := s.attachTopologyInterruption(out)
 	usageCtx, cancelUsage := context.WithTimeout(ctx, 15*time.Second)

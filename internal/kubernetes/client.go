@@ -1139,7 +1139,7 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 			Name:         node.Name,
 			NodePool:     node.Labels["karpenter.sh/nodepool"],
 			InstanceType: node.Labels["node.kubernetes.io/instance-type"],
-			CapacityType: node.Labels["karpenter.sh/capacity-type"],
+			CapacityType: placementCapacityType(node.Labels),
 			Architecture: node.Labels["kubernetes.io/arch"],
 			Zone:         zone,
 			CPUUsage:     nil, // Explicitly initialize to nil

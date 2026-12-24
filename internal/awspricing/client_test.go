@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	"github.com/aws/smithy-go"
 )
 
@@ -163,5 +168,34 @@ func TestGetProductPriceReturnsCachedRegionalMiss(t *testing.T) {
 	_, err := client.GetProductPrice(context.Background(), "m6a.xlarge", "on-demand")
 	if !errors.Is(err, ErrNoPricingFound) {
 		t.Fatalf("GetProductPrice() error = %v, want cached regional miss", err)
+	}
+}
+
+func TestGetProductPriceDoesNotRepeatAFailedLookup(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	client := &Client{
+		region:         "eu-west-1",
+		cache:          map[string]cachedPrice{},
+		useGetProducts: true,
+		pricingClient: pricing.New(pricing.Options{
+			Region:       "us-east-1",
+			BaseEndpoint: aws.String(srv.URL),
+			Credentials:  credentials.NewStaticCredentialsProvider("id", "secret", ""),
+		}),
+	}
+	if _, err := client.GetProductPrice(context.Background(), "m7i.large", "on-demand"); err == nil {
+		t.Fatal("want an error")
+	}
+	first := calls
+	if _, err := client.GetProductPrice(context.Background(), "m7i.large", "on-demand"); err == nil {
+		t.Fatal("want the same error")
+	}
+	if first == 0 || calls != first {
+		t.Errorf("calls = %d then %d, want no more after the first lookup", first, calls)
 	}
 }

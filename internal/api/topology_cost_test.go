@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestAttachTopologyCost(t *testing.T) {
 	t.Parallel()
@@ -41,5 +44,60 @@ func TestAttachTopologyCost(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Errorf("price lookups = %d, want 3 (one per instance and capacity type)", calls)
+	}
+}
+
+func TestAttachOtherCapacity(t *testing.T) {
+	t.Parallel()
+
+	prices := map[string]float64{
+		"m7i.large/spot": 0.04, "m7i.large/on-demand": 0.1,
+		"c7i.large/on-demand": 0.09, // no Spot price
+	}
+	price := func(instanceType, capacityType string) (float64, string, bool) {
+		cost, ok := prices[instanceType+"/"+capacityType]
+		return cost, "aws-pricing-api", ok
+	}
+	nodes := []TopologyNode{
+		{Name: "spot", InstanceType: "m7i.large", CapacityType: "spot"},
+		{Name: "on-demand", InstanceType: "m7i.large", CapacityType: "on-demand"},
+		{Name: "unknown", InstanceType: "m7i.large"},
+		{Name: "reserved", InstanceType: "m7i.large", CapacityType: "reserved"},
+		{Name: "no Spot price", InstanceType: "c7i.large", CapacityType: "on-demand"},
+		{Name: "no price", InstanceType: "mystery.metal", CapacityType: "spot"},
+	}
+	attachTopologyCost(nodes, price)
+
+	attachOtherCapacity(nodes, otherCapacityPrices(nodes, price, time.Minute), nil)
+
+	if o := nodes[0].OtherCapacity; o == nil || o.CapacityType != "on-demand" || o.CostPerHour != 0.1 {
+		t.Errorf("spot node = %+v, want on-demand at 0.1", o)
+	}
+	if o := nodes[1].OtherCapacity; o == nil || o.CapacityType != "spot" || o.CostPerHour != 0.04 {
+		t.Errorf("on-demand node = %+v, want spot at 0.04", o)
+	}
+	for _, n := range nodes[2:] {
+		if n.OtherCapacity != nil {
+			t.Errorf("%s = %+v, want nothing to compare with", n.Name, n.OtherCapacity)
+		}
+	}
+}
+
+func TestOtherCapacityPricesDoesNotWaitForSlowPrices(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	defer close(release)
+	price := func(string, string) (float64, string, bool) {
+		<-release
+		return 1, "aws-pricing-api", true
+	}
+	cost := 0.04
+	nodes := []TopologyNode{{InstanceType: "m7i.large", CapacityType: "spot", CostPerHour: &cost}}
+
+	attachOtherCapacity(nodes, otherCapacityPrices(nodes, price, time.Millisecond), nil)
+
+	if nodes[0].OtherCapacity != nil {
+		t.Errorf("late price = %+v, want none yet", nodes[0].OtherCapacity)
 	}
 }
