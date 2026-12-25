@@ -15,7 +15,7 @@ import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
 import { StatusStrip } from './components/StatusStrip';
 import AlertsSettings from './components/AlertsSettings';
 import { cn } from './lib/utils';
-import { CurrencyRegionContext } from './lib/currency';
+import { CurrencyContext } from './lib/currency';
 import { API_URL } from './lib/api';
 import { usePolling } from './hooks/usePolling';
 import { AREAS, areaOf, buildUrl, logsParam, pagePath, parseLocation } from './lib/routes';
@@ -257,7 +257,7 @@ function App() {
   };
 
   return (
-    <CurrencyRegionContext.Provider value={config?.aws?.region || ''}>
+    <CurrencyContext.Provider value={config?.pricing?.currency || config?.aws?.currency || 'USD'}>
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="bg-card border-b border-border shadow-sm">
@@ -453,17 +453,19 @@ function App() {
                     {/* AWS Configuration */}
                     <Card>
                       <CardHeader>
-                        <CardTitle className="text-lg">AWS Pricing API</CardTitle>
+                        <CardTitle className="text-lg">Node prices</CardTitle>
                       </CardHeader>
                       <CardContent>
                         <Alert className="mb-2">
                           <AlertTitle>Enabled</AlertTitle>
                         </Alert>
                         <p className="text-xs text-muted-foreground">
-                          Instance pricing is fetched dynamically from AWS Pricing API for accurate cost calculations.
+                          {config.pricing?.provider === 'scaleway'
+                            ? 'List prices from Scaleway’s public catalogue.'
+                            : 'Instance pricing is fetched dynamically from AWS Pricing API for accurate cost calculations.'}
                         </p>
                         <p className="text-xs text-muted-foreground mt-2">
-                          Region: {config.aws?.region || 'Not configured'} · Currency: {config.aws?.currency || 'USD'}
+                          {config.pricing?.provider === 'scaleway' ? 'Zone' : 'Region'}: {config.pricing?.location || config.aws?.region || 'Not configured'} · Currency: {config.pricing?.currency || config.aws?.currency || 'USD'}
                         </p>
                       </CardContent>
                     </Card>
@@ -570,7 +572,7 @@ function App() {
         }}
       />
     </div>
-    </CurrencyRegionContext.Provider>
+    </CurrencyContext.Provider>
   );
 }
 

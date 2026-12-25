@@ -53,16 +53,6 @@ type NodePoolCapacityRecommendation struct {
 	Patch                    *NodePoolPatch     `json:"patch,omitempty"` // the change to make in the NodePool
 }
 
-// CurrencySymbol is the symbol of the prices in a region.
-func CurrencySymbol(region string) string { return costCurrencySymbol(region) }
-
-func costCurrencySymbol(region string) string {
-	if awspricing.PricingCurrencyForRegion(region) == "CNY" {
-		return "CN¥"
-	}
-	return "$"
-}
-
 // GenerateRecommendationsFromNodePools finds, for each NodePool, a cheaper set
 // of nodes that holds the same pods. It keeps the pool's mix of Spot and
 // on-demand: that is a choice about risk, not about size.
@@ -123,7 +113,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 				CurrentMemoryUsed:        0,
 				CurrentMemoryCapacity:    0,
 				CurrentCost:              0,
-				Currency:                 awspricing.PricingCurrencyForRegion(r.config.AWSRegion),
+				Currency:                 Currency(r.config),
 				RecommendedNodes:         0,
 				RecommendedInstanceTypes: []string{},
 				RecommendedTotalCPU:      0,
@@ -240,6 +230,9 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 		} else if demand.skip == "" {
 			demand.skip = fmt.Sprintf("The NodePool limits its nodes by %s, which cannot be checked here, so no type is proposed.", unchecked)
 		}
+		if r.config.OnScaleway() {
+			demand.skip = "Nodes are priced from Scaleway's list, and only EC2 types can be proposed."
+		}
 		var best setup
 		found := false
 		if demand.skip == "" {
@@ -276,7 +269,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 				capacityTypeNote = fmt.Sprintf(" This moves %d on-demand nodes to Spot.", onDemandNodes)
 			}
 
-			currencySymbol := costCurrencySymbol(r.config.AWSRegion)
+			currencySymbol := CurrencySymbol(r.config)
 			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
 				np.CurrentNodes, currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
 			reasoning += fmt.Sprintf("Recommended: %d x %s (%s) providing %.1f CPU cores and %.1f GiB memory at %s%.2f/hr.%s ",
@@ -300,7 +293,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			recommendedTotalCPU = currentCPUCapacity
 			recommendedTotalMemory = currentMemoryCapacity
 
-			currencySymbol := costCurrencySymbol(r.config.AWSRegion)
+			currencySymbol := CurrencySymbol(r.config)
 			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
 				np.CurrentNodes, currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
 			switch {
@@ -333,7 +326,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			CurrentMemoryCapacity:    currentMemoryCapacity,
 			CurrentCost:              currentCost,
 			CurrentCostUnknown:       currentCostUnknown,
-			Currency:                 awspricing.PricingCurrencyForRegion(r.config.AWSRegion),
+			Currency:                 Currency(r.config),
 			RecommendedNodes:         bestNodes,
 			RecommendedInstanceTypes: bestTypes,
 			RecommendedTotalCPU:      recommendedTotalCPU,
@@ -406,12 +399,12 @@ Return only the enhanced explanation text, no additional formatting.`,
 		baseReasoning,
 		rec.NodePoolName,
 		rec.CurrentNodes,
-		costCurrencySymbol(r.config.AWSRegion),
+		CurrencySymbol(r.config),
 		rec.CurrentCost,
 		rec.RecommendedNodes,
-		costCurrencySymbol(r.config.AWSRegion),
+		CurrencySymbol(r.config),
 		rec.RecommendedCost,
-		costCurrencySymbol(r.config.AWSRegion),
+		CurrencySymbol(r.config),
 		rec.CostSavings,
 		rec.CostSavingsPercent,
 		rec.Architecture,
@@ -508,11 +501,11 @@ Respond with JSON:
 }`, rec.NodePoolName, rec.CurrentNodes, rec.CurrentInstanceTypes,
 			rec.CurrentCPUCapacity, (rec.CurrentCPUUsed/rec.CurrentCPUCapacity)*100,
 			rec.CurrentMemoryCapacity, (rec.CurrentMemoryUsed/rec.CurrentMemoryCapacity)*100,
-			costCurrencySymbol(r.config.AWSRegion), rec.CurrentCost, rec.CapacityType,
+			CurrencySymbol(r.config), rec.CurrentCost, rec.CapacityType,
 			rec.RecommendedNodes, rec.RecommendedInstanceTypes,
 			rec.RecommendedTotalCPU, rec.RecommendedTotalMemory,
-			costCurrencySymbol(r.config.AWSRegion), rec.RecommendedCost, rec.CapacityType,
-			costCurrencySymbol(r.config.AWSRegion),
+			CurrencySymbol(r.config), rec.RecommendedCost, rec.CapacityType,
+			CurrencySymbol(r.config),
 			rec.CostSavings, rec.CostSavingsPercent)
 
 		// Use adaptive timeout based on parent context
@@ -576,13 +569,13 @@ Respond with JSON:
 func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory float64) []string {
 	isChinaRegion := r.config != nil && strings.HasPrefix(r.config.AWSRegion, "cn-")
 	// Try to get instance types from AWS Pricing API
-	if r.awsPricing != nil {
+	if r.prices != nil {
 		// Increase timeout to 60 seconds - querying many instance types can be slow
 		// The AWS Pricing API client uses a 60-second HTTP timeout and caches results
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 
-		availableTypes, err := r.awsPricing.GetAvailableEC2InstanceTypes(ctx, architecture)
+		availableTypes, err := r.prices.GetAvailableEC2InstanceTypes(ctx, architecture)
 		if err == nil && len(availableTypes) > 0 {
 			candidates := r.filterInstanceTypesBySize(availableTypes, cpu)
 			if isChinaRegion {

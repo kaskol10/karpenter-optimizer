@@ -3,13 +3,15 @@
 // backend's per-replica `cost` (node price x share of the node's GPUs) and
 // `hostedPrice` (OpenRouter list price); the UI shows the inputs with it.
 
+import { currencySymbol } from './currency';
+
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
 // formatMoney renders an amount with the currency's symbol and a precision
 // that suits small per-token figures: $1,234 · $12.40 · $0.42 · $0.042.
 export function formatMoney(value, currency = 'USD') {
   if (value == null || !Number.isFinite(value)) return '–';
-  const symbol = currency === 'CNY' ? 'CN¥' : '$';
+  const symbol = currencySymbol(currency);
   const abs = Math.abs(value);
   let text;
   if (abs >= 100) text = Math.round(value).toLocaleString('en-US');
@@ -95,6 +97,7 @@ const SHARE_BASIS_TEXT = {
 
 const SOURCE_TEXT = {
   'aws-pricing-api': 'AWS price list',
+  'scaleway-catalog': 'Scaleway price list',
   'spot-market': 'Spot market price',
   'spot-estimate': 'AWS price list',
   hardcoded: 'built-in price snapshot',
@@ -108,7 +111,7 @@ export function costInputsText(cost) {
     return 'Not every replica could be priced (no instance type, an unknown price, or no GPU request to apportion), so no total is shown.';
   }
   const lines = cost.replicas.map((r) => {
-    const spot = r.capacityType === 'spot' && r.priceSource !== 'spot-market' ? ' (spot ≈ 25% of on-demand)' : '';
+    const spot = r.capacityType === 'spot' && r.priceSource !== 'spot-market' && r.priceSource !== 'scaleway-catalog' ? ' (spot ≈ 25% of on-demand)' : '';
     return `${r.key}: ${formatMoney(r.costPerHour, cost.currency)}/h = ${Math.round(r.share * 100)}% ${SHARE_BASIS_TEXT[r.shareBasis] || ''} × ${r.instanceType} at ${formatMoney(r.nodeCostPerHour, cost.currency)}/h${spot}, ${SOURCE_TEXT[r.priceSource] || r.priceSource}`;
   });
   lines.push(`Total ${formatMoney(cost.costPerHour, cost.currency)}/h over ${Math.round(cost.tokensPerSec)} tokens/s (input + output, right now).`);

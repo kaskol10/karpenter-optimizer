@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/history"
 	"github.com/karpenter-optimizer/internal/recommender"
 )
@@ -154,7 +153,7 @@ func (s *Server) sampleCluster() {
 		Pods:              totalPods,
 		CostPerHour:       costPerHour,
 		CostUnknown:       costUnknown,
-		Currency:          awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+		Currency:          recommender.Currency(s.config),
 	})
 }
 

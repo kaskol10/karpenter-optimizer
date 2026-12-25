@@ -144,7 +144,7 @@ func (s *Server) attentionReport(ctx context.Context) *AttentionReport {
 func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []AttentionCheck) {
 	in := attentionInput{
 		now:      time.Now(),
-		currency: recommender.CurrencySymbol(s.config.AWSRegion),
+		currency: recommender.CurrencySymbol(s.config),
 		price:    s.instancePricer(ctx),
 		spot:     s.spotMarket,
 	}

@@ -51,7 +51,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/karpenter-optimizer/internal/agent"
 	"github.com/karpenter-optimizer/internal/alerts"
-	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/gatewaydash"
 	"github.com/karpenter-optimizer/internal/gatewayhistory"
@@ -210,7 +209,11 @@ func NewServer(cfg *config.Config) *Server {
 	}
 
 	rec := recommender.NewRecommender(cfg)
-	spotMarket, err := spotmarket.New(cfg.SpotMarketURL, cfg.AWSRegion)
+	spotMarketURL := cfg.SpotMarketURL
+	if cfg.OnScaleway() {
+		spotMarketURL = "" // EC2 only
+	}
+	spotMarket, err := spotmarket.New(spotMarketURL, cfg.AWSRegion)
 	if err != nil {
 		log.Printf("Warning: %v; Spot prices are estimated", err)
 	}
@@ -690,6 +693,10 @@ func (s *Server) healthCheck(c *gin.Context) {
 // @Success      200  {object}  map[string]interface{}  "Configuration"
 // @Router       /config [get]
 func (s *Server) getConfig(c *gin.Context) {
+	awsPricing, provider, location := "enabled", "aws", s.config.AWSRegion
+	if s.config.OnScaleway() {
+		awsPricing, provider, location = "disabled", "scaleway", s.config.ScalewayZone
+	}
 	config := gin.H{
 		"kubernetes": gin.H{
 			"connected":      s.k8sClient != nil,
@@ -715,10 +722,16 @@ func (s *Server) getConfig(c *gin.Context) {
 		"api": gin.H{
 			"port": s.config.APIPort,
 		},
+		// Whose price list the costs come from.
+		"pricing": gin.H{
+			"provider": provider,
+			"location": location, // AWS region or Scaleway zone
+			"currency": recommender.Currency(s.config),
+		},
 		"aws": gin.H{
-			"pricingApi": "enabled", // AWS Pricing API is always enabled
+			"pricingApi": awsPricing,
 			"region":     s.config.AWSRegion,
-			"currency":   awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+			"currency":   recommender.Currency(s.config),
 		},
 	}
 
@@ -861,7 +874,7 @@ func (s *Server) getRecommendations(c *gin.Context) {
 			"recommended": recommendedClusterCost,
 			"savings":     currentClusterCost - recommendedClusterCost,
 			"costUnknown": costUnknown,
-			"currency":    awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+			"currency":    recommender.Currency(s.config),
 		},
 		"note": "Recommendations based on actual NodePool capacity and node usage data",
 	})
@@ -980,7 +993,7 @@ func (s *Server) getRecommendationsFromClusterSummarySSE(c *gin.Context) {
 			"recommended": recommendedClusterCost,
 			"savings":     totalCurrentCost - recommendedClusterCost,
 			"costUnknown": costUnknown,
-			"currency":    awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+			"currency":    recommender.Currency(s.config),
 		},
 		"clusterNodes": gin.H{
 			"current":     totalCurrentNodes,
@@ -1449,7 +1462,7 @@ func (s *Server) getNodeDisruptions(c *gin.Context) {
 		"totalCostPerHour": totalCostPerHour,
 		"totalCostPerDay":  totalCostPerHour * 24,
 		"byNodePool":       byNodePool,
-		"currency":         awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+		"currency":         recommender.Currency(s.config),
 	}
 
 	c.JSON(200, gin.H{
@@ -1856,7 +1869,7 @@ func (s *Server) getTopology(c *gin.Context) {
 	debugLog(s.config.Debug, "[topology] returning topology response with %d nodes\n", len(out))
 
 	c.JSON(200, gin.H{
-		"currency":   awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+		"currency":   recommender.Currency(s.config),
 		"nodes":      out,
 		"count":      len(out),
 		"usage":      snap,
