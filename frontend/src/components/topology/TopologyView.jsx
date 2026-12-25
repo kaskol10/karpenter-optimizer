@@ -106,7 +106,7 @@ export default function TopologyView({
     () => (history.compare && history.baseline.nodes ? diffTopology(history.baseline.nodes, liveNodes) : null),
     [history.compare, history.baseline.nodes, liveNodes],
   );
-  const lensMissing = (lens === 'usage' && !usageMeta) || (lens === 'interruption' && !spotMarket);
+  const lensMissing = (lens === 'usage' && !usageMeta) || (lens === 'interruption' && !spotMarket?.interruptionAsOf);
   const activeLens = lensMissing ? 'requests' : lens;
   const {
     fitText,

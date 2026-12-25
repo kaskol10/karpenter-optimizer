@@ -6,7 +6,7 @@ const formatDay = (iso) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 const lensAvailable = (lens, { usageAvailable, spotMarket }) =>
-  (lens.needs !== 'usage' || usageAvailable) && (lens.needs !== 'spotMarket' || Boolean(spotMarket));
+  (lens.needs !== 'usage' || usageAvailable) && (lens.needs !== 'spotMarket' || Boolean(spotMarket?.interruptionAsOf));
 
 // LensBar picks how node tiles are coloured and always shows what the
 // colours mean.
@@ -40,7 +40,7 @@ export function LensBar({ lens, onChange, usageAvailable = false, spotMarket = n
       {lens === 'interruption' && spotMarket && (
         <p className="basis-full text-xs text-muted-foreground">
           How often AWS took back each instance type in the whole region over the last month, not a forecast for one node. AWS Spot
-          Instance Advisor via {spotMarket.source}, {formatDay(spotMarket.asOf)}.
+          Instance Advisor via {spotMarket.source}, {formatDay(spotMarket.interruptionAsOf)}.
         </p>
       )}
     </div>
