@@ -195,6 +195,8 @@ The following table lists the configurable parameters and their default values:
 | `config.ollama.url` | Ollama URL (legacy) | `""` |
 | `config.ollama.model` | Ollama model (legacy) | `granite4:latest` |
 | `config.aws.region` | AWS region | `us-east-1` |
+| `config.pricing.provider` | Whose list prices nodes are costed with: `aws` or `scaleway` (EUR, no key needed) | `aws` |
+| `config.pricing.scalewayZone` | Zone of the nodes, with `scaleway` | `fr-par-1` |
 | `alerts.enabled` | Enable the alerting engine (evaluates conditions each sampler tick; channels via `alerts.urls` or the `/api/v1/alerts/config` API) | `false` |
 | `alerts.urls` | Comma-separated channels, each `type=url` (type one of `ntfy`/`discord`/`slack`/`webhook`; a bare URL is a webhook). URLs are secrets — keep out of values for prod | `""` |
 | `alerts.stateFile` | Where the alert state machine persists (survives restart) | `/tmp/alerts/alerts.json` |

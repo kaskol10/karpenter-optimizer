@@ -18,7 +18,7 @@ import (
 func sizingRecommender() *Recommender {
 	return &Recommender{
 		config: &config.Config{AWSRegion: "eu-west-1"},
-		awsPricing: &fakePricingProvider{
+		prices: &fakePricingProvider{
 			instanceTypes: []string{"c5.xlarge", "c6a.xlarge", "m5.xlarge", "m5.2xlarge"},
 			specs: map[string]awspricing.InstanceSpec{
 				"c5.xlarge": {VCPU: 4, MemoryGiB: 8}, "c6a.xlarge": {VCPU: 4, MemoryGiB: 8},

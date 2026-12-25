@@ -96,7 +96,7 @@ func riskOf(rec NodePoolCapacityRecommendation, band int) (string, []string) {
 		raise(RiskMedium, fmt.Sprintf("Spot types to choose from: %d. If AWS runs out of them, pods wait.", n))
 	}
 	switch rec.PricingSource {
-	case PricingSourceAWSPricingAPI, PricingSourceSpotMarket:
+	case PricingSourceAWSPricingAPI, PricingSourceScaleway, PricingSourceSpotMarket:
 	default:
 		raise(RiskMedium, "Some of the prices are estimates, so the saving is too.")
 	}

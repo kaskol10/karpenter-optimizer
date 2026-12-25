@@ -119,6 +119,7 @@ export function LeavingBadge({ node }) {
 
 const PRICING_SOURCE_LABELS = {
   'aws-pricing-api': 'AWS Pricing API',
+  'scaleway-catalog': 'Scaleway list price',
   'spot-market': 'Spot market price',
   'spot-estimate': 'Spot estimated at 25% of on-demand',
   hardcoded: 'Estimated (hardcoded)',
@@ -129,9 +130,9 @@ const PRICING_SOURCE_LABELS = {
 
 export const pricingSourceText = (source) => PRICING_SOURCE_LABELS[source] || 'Estimated';
 
-// livePrice is true for prices read from AWS or the Spot market, false for
+// livePrice is true for prices read from the provider or the Spot market, false for
 // estimates. A total carries the least certain source among its parts.
-export const livePrice = (source) => source === 'aws-pricing-api' || source === 'spot-market';
+export const livePrice = (source) => ['aws-pricing-api', 'scaleway-catalog', 'spot-market'].includes(source);
 
 // PricingSourceLabel says where a cost figure came from: a live price
 // (check) or an estimate (warning), with the kind of estimate.

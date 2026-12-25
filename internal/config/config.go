@@ -77,6 +77,10 @@ type Config struct {
 	// Legacy Ollama configuration (for backward compatibility)
 	OllamaURL   string
 	OllamaModel string
+	// PricingProvider is whose price list node costs come from: "aws"
+	// (default) or "scaleway". ScalewayZone is the zone to read prices of.
+	PricingProvider string
+	ScalewayZone    string
 	// AWS Configuration for Pricing API
 	AWSRegion          string // AWS region (defaults to eu-west-1)
 	AWSAccessKeyID     string // AWS access key ID (optional, can use IAM role)
@@ -182,6 +186,8 @@ func Load() *Config {
 		LiteLLMConfigMapKey:       getEnv("LITELLM_CONFIGMAP_KEY", "config.yaml"),
 		OllamaURL:                 ollamaURL, // Keep for backward compatibility
 		OllamaModel:               ollamaModel,
+		PricingProvider:           strings.ToLower(strings.TrimSpace(getEnv("PRICING_PROVIDER", "aws"))),
+		ScalewayZone:              getEnv("SCALEWAY_ZONE", "fr-par-1"),
 		AWSRegion:                 getEnv("AWS_REGION", "eu-west-1"),
 		AWSAccessKeyID:            getEnv("AWS_ACCESS_KEY_ID", ""),
 		AWSSecretAccessKey:        getEnv("AWS_SECRET_ACCESS_KEY", ""),
@@ -193,6 +199,10 @@ func Load() *Config {
 		PublicURL:                 getEnv("PUBLIC_URL", ""),
 	}
 }
+
+// OnScaleway is true when nodes are priced from Scaleway's list. EC2 prices,
+// Spot data and instance types do not apply then.
+func (c *Config) OnScaleway() bool { return c != nil && c.PricingProvider == "scaleway" }
 
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {

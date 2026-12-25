@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 
-	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/hostedprices"
 	"github.com/karpenter-optimizer/internal/llmhealth"
 	"github.com/karpenter-optimizer/internal/recommender"
@@ -66,7 +65,7 @@ func (s *Server) attachServingCost(ctx context.Context, health []llmhealth.PodHe
 	if price == nil {
 		return
 	}
-	attachCost(health, price, awspricing.PricingCurrencyForRegion(s.config.AWSRegion))
+	attachCost(health, price, recommender.Currency(s.config))
 }
 
 // attachCost prices each pod as its node's hourly price times the share of

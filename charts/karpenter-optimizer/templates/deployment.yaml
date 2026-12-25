@@ -99,6 +99,12 @@ spec:
             {{- end }}
             - name: AWS_REGION
               value: {{ .Values.config.aws.region | quote }}
+            {{- if eq (dig "pricing" "provider" "aws" .Values.config) "scaleway" }}
+            - name: PRICING_PROVIDER
+              value: scaleway
+            - name: SCALEWAY_ZONE
+              value: {{ .Values.config.pricing.scalewayZone | quote }}
+            {{- end }}
             {{- if .Values.database.enabled }}
             # Durable LiteLLM gateway cost history (CNPG). The app composes the
             # DSN from these parts; the password comes from the CNPG credentials

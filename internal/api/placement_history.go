@@ -10,11 +10,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/placementdurable"
 	"github.com/karpenter-optimizer/internal/placementhistory"
+	"github.com/karpenter-optimizer/internal/recommender"
 )
 
 const (
@@ -314,7 +314,7 @@ func (s *Server) getTopologyHistory(c *gin.Context) {
 		attachTopologyCost(nodes, price)
 	}
 	c.JSON(200, gin.H{
-		"currency": awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+		"currency": recommender.Currency(s.config),
 		"nodes":    nodes,
 		"count":    len(nodes),
 		"at":       snap.At.Unix(),

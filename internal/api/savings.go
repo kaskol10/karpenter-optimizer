@@ -9,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/recommender"
 )
 
@@ -154,7 +153,7 @@ func (s *Server) getSavings(c *gin.Context) {
 			"recommended": recommended,
 			"savings":     current - recommended,
 			"costUnknown": costUnknown,
-			"currency":    awspricing.PricingCurrencyForRegion(s.config.AWSRegion),
+			"currency":    recommender.Currency(s.config),
 		},
 		"spotMarket": s.spotMarketInfo(),
 	})

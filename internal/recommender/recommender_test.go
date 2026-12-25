@@ -146,7 +146,7 @@ func TestEstimateInstanceCapacity(t *testing.T) {
 func TestChinaHardcodedCandidatesExcludeUnavailableFamilies(t *testing.T) {
 	rec := &Recommender{
 		config: &config.Config{AWSRegion: "cn-north-1"},
-		awsPricing: &fakePricingProvider{
+		prices: &fakePricingProvider{
 			listErr:         errors.New("pricing index unavailable"),
 			defaultPriceErr: errors.New("pricing API unavailable"),
 		},
@@ -179,7 +179,7 @@ func TestFilterUnavailableChinaInstanceTypes(t *testing.T) {
 func TestChinaDiscoveredCandidatesExcludeUnavailableFamilies(t *testing.T) {
 	rec := &Recommender{
 		config: &config.Config{AWSRegion: "cn-north-1"},
-		awsPricing: &fakePricingProvider{
+		prices: &fakePricingProvider{
 			instanceTypes: []string{"m6a.xlarge", "m6i.xlarge", "x2gd.xlarge", "c6gn.xlarge"},
 			prices:        map[string]float64{"m6a.xlarge": 1, "m6i.xlarge": 2, "x2gd.xlarge": 1, "c6gn.xlarge": 1},
 		},
@@ -238,7 +238,7 @@ func TestChinaAMDFallbackPricesAreRegionSpecific(t *testing.T) {
 func TestChinaFallbackPriceDoesNotMaskRegionalNoProduct(t *testing.T) {
 	rec := &Recommender{
 		config: &config.Config{AWSRegion: "cn-north-1"},
-		awsPricing: &fakePricingProvider{
+		prices: &fakePricingProvider{
 			priceErrors: map[string]error{"m6i.xlarge": awspricing.ErrNoPricingFound},
 		},
 	}
@@ -265,7 +265,7 @@ func TestUSEast1FallbackPricesMatchPricingSnapshot(t *testing.T) {
 func TestUSEast1FallbackDoesNotOverrideRegionalNoProduct(t *testing.T) {
 	rec := &Recommender{
 		config: &config.Config{AWSRegion: "us-east-1"},
-		awsPricing: &fakePricingProvider{
+		prices: &fakePricingProvider{
 			priceErrors: map[string]error{"m5.large": awspricing.ErrNoPricingFound},
 		},
 	}
@@ -284,7 +284,7 @@ func TestUSFallbackPricesAreNotUsedOutsideUSEast1(t *testing.T) {
 func TestChinaOptimizationSkipsUnpricedCandidate(t *testing.T) {
 	rec := &Recommender{
 		config: &config.Config{AWSRegion: "cn-north-1"},
-		awsPricing: &fakePricingProvider{
+		prices: &fakePricingProvider{
 			instanceTypes: []string{"m6a.xlarge", "m6i.xlarge"},
 			prices:        map[string]float64{"m6i.xlarge": 0.2},
 		},
@@ -313,14 +313,14 @@ func TestDiscoveredCandidatesAreInterchangeableSizes(t *testing.T) {
 		fake.instanceTypes = append(fake.instanceTypes, it)
 		fake.prices[it] = spec.VCPU * 0.04
 	}
-	rec := &Recommender{config: &config.Config{AWSRegion: "eu-west-1"}, awsPricing: fake}
+	rec := &Recommender{config: &config.Config{AWSRegion: "eu-west-1"}, prices: fake}
 
 	assert.ElementsMatch(t, []string{"c7g.xlarge", "c7g.4xlarge"}, rec.getCandidateInstanceTypes("arm64", 28, 56))
 	assert.Contains(t, rec.getCandidateInstanceTypes("arm64", 400, 800), "c7g.12xlarge", "a large pool may use larger nodes")
 }
 
 func TestInstanceCapacityPrefersTheRealSize(t *testing.T) {
-	rec := &Recommender{config: &config.Config{}, awsPricing: &fakePricingProvider{
+	rec := &Recommender{config: &config.Config{}, prices: &fakePricingProvider{
 		specs: map[string]awspricing.InstanceSpec{"m6a.12xlarge": {VCPU: 48, MemoryGiB: 192}},
 	}}
 	cpu, mem := rec.estimateInstanceCapacity("m6a.12xlarge")
@@ -338,8 +338,8 @@ func (f fakeSpotMarket) Lookup(it string) (spotmarket.Offer, bool) {
 func TestSpotPriceSources(t *testing.T) {
 	// The pricing client answers spot with its discount already applied.
 	rec := &Recommender{
-		config:     &config.Config{AWSRegion: "eu-west-1"},
-		awsPricing: &fakePricingProvider{prices: map[string]float64{"c5.xlarge": 0.05, "m5.large": 0.03}},
+		config: &config.Config{AWSRegion: "eu-west-1"},
+		prices: &fakePricingProvider{prices: map[string]float64{"c5.xlarge": 0.05, "m5.large": 0.03}},
 	}
 	rec.SetSpotMarket(fakeSpotMarket{"c5.xlarge": {PricePerHour: 0.075}, "m5.large": {Band: 1}})
 

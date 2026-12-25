@@ -188,7 +188,7 @@ func (s *Server) mcpExplainNode(ctx context.Context, in explainNodeArgs) (string
 			problems = append(problems, item)
 		}
 	}
-	return explainNodeText(one[0], problems, recommender.CurrencySymbol(s.config.AWSRegion), time.Now(), s.link), nil
+	return explainNodeText(one[0], problems, recommender.CurrencySymbol(s.config), time.Now(), s.link), nil
 }
 
 // findNode finds a node by its name or an unambiguous start of it.
@@ -317,7 +317,7 @@ func (s *Server) mcpFindSavings(ctx context.Context, in findSavingsArgs) (string
 	if err != nil {
 		return "", err
 	}
-	return savingsText(res, in.NodePool, recommender.CurrencySymbol(s.config.AWSRegion), s.link)
+	return savingsText(res, in.NodePool, recommender.CurrencySymbol(s.config), s.link)
 }
 
 func savingsText(res savingsResult, pool, currency string, link func(string) string) (string, error) {
@@ -532,7 +532,7 @@ func (s *Server) mcpInferenceStatus(ctx context.Context, in inferenceStatusArgs)
 		return "", err
 	}
 	gateway, gatewayErr := s.gatewayHealth(ctx)
-	text, err := inferenceText(pods, gateway, in.Model, recommender.CurrencySymbol(s.config.AWSRegion), s.link)
+	text, err := inferenceText(pods, gateway, in.Model, recommender.CurrencySymbol(s.config), s.link)
 	if err == nil && gatewayErr != nil {
 		text += "The gateway could not be checked: " + gatewayErr.Error() + "\n"
 	}
@@ -606,6 +606,8 @@ func priceBasis(source string) string {
 	switch recommender.PricingSource(source) {
 	case recommender.PricingSourceAWSPricingAPI:
 		return "AWS list price"
+	case recommender.PricingSourceScaleway:
+		return "Scaleway list price"
 	case recommender.PricingSourceSpotMarket:
 		return "current Spot market price"
 	case recommender.PricingSourceSpotEstimate:

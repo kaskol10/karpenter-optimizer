@@ -6,6 +6,7 @@
 // ordered data uses one ramp (light to dark, or green to red for "how
 // full"), categories use distinct hues, and grey always means "no data".
 
+import { formatCurrency } from './currency';
 import { getServingStatus } from './servingStatus';
 
 export const NO_DATA = 'hsl(220 9% 62%)';
@@ -135,7 +136,7 @@ export function lensContext(nodes, { servingPods, disruptions, now = Date.now(),
   };
 }
 
-const money = (v, currency) => `${currency === 'CNY' ? 'CN¥' : '$'}${v.toFixed(2)}`;
+const money = formatCurrency;
 
 // lensColor returns { fill, value, title } for a node under a lens.
 export function lensColor(lensId, node, ctx) {

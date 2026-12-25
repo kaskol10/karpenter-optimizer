@@ -156,6 +156,14 @@ config:
   # However, IRSA (IAM Roles for Service Accounts) is recommended for EKS clusters
   # to follow AWS security best practices and enable future enhancements.
   # To use IRSA, configure the serviceAccount.annotations above with your IAM role ARN.
+  # Whose list prices nodes are costed with: "aws" (default) or "scaleway".
+  # Scaleway needs no key: its public catalogue is read once a day from
+  # api.scaleway.com, and costs are in EUR. Recommendations are EC2 only.
+  pricing:
+    provider: "aws"
+    # The nodes' zone. Prices differ by zone (fr-par-3 costs more).
+    scalewayZone: "fr-par-1"
+
   aws:
     region: "eu-west-1"
     # IAM role ARN for IRSA (optional, set via serviceAccount.annotations instead)

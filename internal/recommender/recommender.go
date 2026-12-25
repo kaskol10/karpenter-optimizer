@@ -15,6 +15,7 @@ import (
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/ollama"
+	"github.com/karpenter-optimizer/internal/scalewayprices"
 	"github.com/karpenter-optimizer/internal/spotmarket"
 )
 
@@ -25,7 +26,9 @@ type ProgressCallback func(message string, progress float64)
 type PricingSource string
 
 const (
-	PricingSourceAWSPricingAPI    PricingSource = "aws-pricing-api"
+	PricingSourceAWSPricingAPI PricingSource = "aws-pricing-api"
+	// PricingSourceScaleway is Scaleway's public list price.
+	PricingSourceScaleway         PricingSource = "scaleway-catalog"
 	PricingSourceHardcoded        PricingSource = "hardcoded"
 	PricingSourceRegionalFallback PricingSource = "regional-fallback"
 	PricingSourceFamilyEstimate   PricingSource = "family-estimate"
@@ -48,11 +51,13 @@ type Recommender struct {
 	config     *config.Config
 	k8sClient  *kubernetes.Client
 	llmClient  *ollama.Client
-	awsPricing pricingProvider
+	prices     pricingProvider
 	usage      usageSource // nil = sized from requests only
 	spotMarket spotOffers  // nil = Spot prices are estimated
 }
 
+// pricingProvider is a cloud's price list: awspricing.Client or
+// scalewayprices.Catalog. A type it does not list is ErrNoPricingFound.
 type pricingProvider interface {
 	GetProductPrice(context.Context, string, string) (float64, error)
 	GetAvailableEC2InstanceTypes(context.Context, string) ([]string, error)
@@ -68,6 +73,7 @@ type spotOffers interface {
 // pricingSourceRank orders sources from the most to the least certain.
 var pricingSourceRank = map[PricingSource]int{
 	PricingSourceAWSPricingAPI:    1,
+	PricingSourceScaleway:         1,
 	PricingSourceSpotMarket:       2,
 	PricingSourceHardcoded:        3,
 	PricingSourceRegionalFallback: 4,
@@ -112,6 +118,24 @@ func NewRecommender(cfg *config.Config) *Recommender {
 		}
 	}
 
+	rec := &Recommender{
+		config:    cfg,
+		llmClient: llmClient,
+	}
+	if cfg.OnScaleway() {
+		catalog, err := scalewayprices.New(cfg.ScalewayZone)
+		if err != nil {
+			log.Printf("Error: %v; set SCALEWAY_ZONE. No node can be priced.", err)
+			return rec
+		}
+		rec.prices = catalog
+		log.Printf("Node prices: Scaleway list prices for %s, in EUR", cfg.ScalewayZone)
+		return rec
+	}
+	if cfg.PricingProvider != "" && cfg.PricingProvider != "aws" {
+		log.Printf("Warning: PRICING_PROVIDER %q is not known; using aws", cfg.PricingProvider)
+	}
+
 	// Initialize AWS Pricing client
 	// REQUIRES AWS credentials - uses GetProducts API (queries specific instance types)
 	awsPricingClient, err := awspricing.NewClient(
@@ -135,14 +159,10 @@ func NewRecommender(cfg *config.Config) *Recommender {
 		}
 	}
 
-	rec := &Recommender{
-		config:    cfg,
-		llmClient: llmClient,
-	}
 	// Assign only a real client: a nil *Client in the interface is not nil, and
 	// would be called.
 	if awsPricingClient != nil {
-		rec.awsPricing = awsPricingClient
+		rec.prices = awsPricingClient
 	}
 	return rec
 }
@@ -1944,8 +1964,8 @@ func (r *Recommender) calculateCurrentCapacity(np kubernetes.NodePoolInfo, nodeC
 
 // estimateInstanceCapacity estimates CPU and memory for an instance type
 func (r *Recommender) estimateInstanceCapacity(instanceType string) (float64, float64) {
-	if r.awsPricing != nil {
-		if spec, ok := r.awsPricing.InstanceSpec(instanceType); ok {
+	if r.prices != nil {
+		if spec, ok := r.prices.InstanceSpec(instanceType); ok {
 			return spec.VCPU, spec.MemoryGiB
 		}
 	}
@@ -2213,7 +2233,7 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 	// Calculate cost like eks-node-viewer: distribute nodes across instance types and sum costs
 	// This matches how eks-node-viewer calculates: cost per node based on instance type, then sum
 	if len(instanceTypes) == 0 || nodeCount == 0 {
-		return PricingResult{Cost: 0.0, Currency: awspricing.PricingCurrencyForRegion(r.config.AWSRegion), Source: PricingSourceUnknown}, make(map[string]PricingSource)
+		return PricingResult{Cost: 0.0, Currency: Currency(r.config), Source: PricingSourceUnknown}, make(map[string]PricingSource)
 	}
 
 	// Distribute nodes evenly across instance types (like Karpenter does)
@@ -2233,9 +2253,11 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 
 		// This USD snapshot was queried for us-east-1. Do not apply it to other
 		// commercial regions or China, where regional pricing differs.
-		isChinaRegion := strings.HasPrefix(r.config.AWSRegion, "cn-")
-		isUSEast1 := r.config.AWSRegion == "us-east-1"
-		if capacityType == "spot" && r.spotMarket != nil {
+		// None of the AWS fallbacks apply to Scaleway, whatever AWS_REGION says.
+		onScaleway := r.config.OnScaleway()
+		isChinaRegion := !onScaleway && strings.HasPrefix(r.config.AWSRegion, "cn-")
+		isUSEast1 := !onScaleway && r.config.AWSRegion == "us-east-1"
+		if capacityType == "spot" && !onScaleway && r.spotMarket != nil {
 			if offer, ok := r.spotMarket.Lookup(it); ok && offer.PricePerHour > 0 {
 				instanceCost = offer.PricePerHour
 				priceFound = true
@@ -2251,12 +2273,12 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 		// Only call AWS Pricing API if we don't have a hardcoded price
 		// This significantly reduces API calls
 		// Pass the actual capacityType so AWS Pricing client can apply spot discount correctly
-		if !priceFound && r.awsPricing != nil && ctx != nil {
+		if !priceFound && r.prices != nil && ctx != nil {
 			// Use a longer timeout for pricing queries
 			pricingCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 			// Pass the actual capacityType - AWS Pricing client will query on-demand price
 			// and apply spot discount internally if capacityType is "spot"
-			awsPrice, err := r.awsPricing.GetProductPrice(pricingCtx, it, capacityType)
+			awsPrice, err := r.prices.GetProductPrice(pricingCtx, it, capacityType)
 			cancel()
 			pricingErr = err
 
@@ -2264,7 +2286,9 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 				instanceCost = awsPrice
 				priceFound = true
 				source = PricingSourceAWSPricingAPI
-				if capacityType == "spot" {
+				if onScaleway {
+					source = PricingSourceScaleway // no Spot capacity, so no discount
+				} else if capacityType == "spot" {
 					// The pricing client only knows on-demand prices and
 					// applies the discount itself.
 					source = PricingSourceSpotEstimate
@@ -2273,11 +2297,11 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 				// Missing regional prices are expected when a type is unavailable
 				// in this region; the pricing client negative-caches these results.
 				if !errors.Is(err, awspricing.ErrNoPricingFound) {
-					log.Printf("Warning: AWS Pricing API failed for %s (%s): %v", it, capacityType, err)
+					log.Printf("Warning: no price for %s (%s): %v", it, capacityType, err)
 				}
 			} else if awsPrice <= 0 {
 				// This shouldn't happen - if err is nil, price should be > 0
-				log.Printf("Warning: AWS Pricing API returned zero price for %s (%s) (this may indicate a parsing issue)", it, capacityType)
+				log.Printf("Warning: the price list returned zero for %s (%s) (this may indicate a parsing issue)", it, capacityType)
 			}
 		}
 
@@ -2303,7 +2327,7 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 		// Do not return a partial total: treating an unpriced member as free
 		// would understate the cost of a mixed instance-type configuration.
 		if !priceFound {
-			return PricingResult{Cost: 0, Currency: awspricing.PricingCurrencyForRegion(r.config.AWSRegion), Source: PricingSourceUnknown}, make(map[string]PricingSource)
+			return PricingResult{Cost: 0, Currency: Currency(r.config), Source: PricingSourceUnknown}, make(map[string]PricingSource)
 		}
 
 		// Track source for this instance type
@@ -2314,7 +2338,7 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 		// Apply the spot discount to the on-demand snapshots and estimates.
 		// Market prices are Spot prices already, and the pricing client applies
 		// the discount itself.
-		if capacityType == "spot" && source != PricingSourceSpotMarket && source != PricingSourceSpotEstimate {
+		if capacityType == "spot" && !onScaleway && source != PricingSourceSpotMarket && source != PricingSourceSpotEstimate {
 			instanceCost *= awspricing.SpotDiscountFactor
 		}
 
@@ -2331,10 +2355,10 @@ func (r *Recommender) estimateCostWithSource(ctx context.Context, instanceTypes 
 
 	// If no prices were found, return unknown source
 	if overallSource == PricingSourceUnknown && totalCost == 0 {
-		return PricingResult{Cost: 0.0, Currency: awspricing.PricingCurrencyForRegion(r.config.AWSRegion), Source: PricingSourceUnknown}, instanceTypeSources
+		return PricingResult{Cost: 0.0, Currency: Currency(r.config), Source: PricingSourceUnknown}, instanceTypeSources
 	}
 
-	return PricingResult{Cost: totalCost, Currency: awspricing.PricingCurrencyForRegion(r.config.AWSRegion), Source: overallSource}, instanceTypeSources
+	return PricingResult{Cost: totalCost, Currency: Currency(r.config), Source: overallSource}, instanceTypeSources
 }
 
 // estimateCostFromFamily estimates cost based on instance family and size
