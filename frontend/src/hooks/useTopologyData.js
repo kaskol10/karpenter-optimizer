@@ -18,7 +18,7 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
     nodes: [],
     currency: 'USD',
     usageMeta: null, // {source, window} or null
-    spotMarket: null, // {source, asOf} or null
+    spotMarket: null, // {source, asOf, interruptionAsOf?} or null
     gpuUsage: null, // UUID -> MiB in use (DCGM)
     loading: false,
     error: null,

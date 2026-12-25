@@ -14,7 +14,7 @@ import (
 func TestAttachTopologyInterruption(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"dataAsOf":%q,"rows":[{"instanceType":"c6a.xlarge","evictionRate":3,"bandChange7d":1}]}`,
+		_, _ = fmt.Fprintf(w, `{"dataAsOf":%[1]q,"bandsAsOf":%[1]q,"rows":[{"instanceType":"c6a.xlarge","evictionRate":3,"bandChange7d":1}]}`,
 			time.Now().UTC().Format(time.RFC3339))
 	}))
 	defer srv.Close()
@@ -33,7 +33,7 @@ func TestAttachTopologyInterruption(t *testing.T) {
 
 	info := (&Server{spotMarket: m}).attachTopologyInterruption(nodes)
 
-	if info == nil || info.Source != "127.0.0.1" || info.AsOf == "" {
+	if info == nil || info.Source != "127.0.0.1" || info.AsOf == "" || info.InterruptionAsOf == "" {
 		t.Errorf("info = %+v", info)
 	}
 	if r := nodes[0].Interruption; r == nil || r.Band != 3 || r.Label != "15-20%" || *r.Change7d != 1 {

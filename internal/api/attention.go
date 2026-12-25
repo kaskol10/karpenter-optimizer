@@ -184,7 +184,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 			check("Alerts", nil)
 		}
 	}
-	if !s.spotMarket.AsOf().IsZero() {
+	if !s.spotMarket.BandsAsOf().IsZero() {
 		check("Spot interruption rates", nil)
 	}
 	if s.hasKarpenter() {

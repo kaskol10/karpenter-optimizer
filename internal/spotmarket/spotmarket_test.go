@@ -5,17 +5,20 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
 
-func listing(asOf time.Time) string {
-	return fmt.Sprintf(`{"dataAsOf":%q,"rows":[
+func listing(asOf time.Time) string { return listingWithBands(asOf, asOf) }
+
+func listingWithBands(asOf, bandsAsOf time.Time) string {
+	return fmt.Sprintf(`{"dataAsOf":%q,"bandsAsOf":%q,"rows":[
  {"instanceType":"c5.xlarge","evictionRate":0,"spotUsdPerHour":0.075,"spotPriceSource":"market","bandChange7d":0},
  {"instanceType":"c6a.xlarge","evictionRate":3,"spotUsdPerHour":0.082,"spotPriceSource":"market","bandChange7d":1},
  {"instanceType":"x1.metal","evictionRate":4,"spotUsdPerHour":3.1,"spotPriceSource":"estimated","bandChange7d":null},
  {"instanceType":"odd.large","evictionRate":9,"spotUsdPerHour":null}
-]}`, asOf.UTC().Format(time.RFC3339))
+]}`, asOf.UTC().Format(time.RFC3339), bandsAsOf.UTC().Format(time.RFC3339))
 }
 
 func market(t *testing.T, h http.HandlerFunc) *Market {
@@ -70,6 +73,30 @@ func TestOldDataIsNotUsed(t *testing.T) {
 	}
 	if _, ok := m.Lookup("c5.xlarge"); ok || !m.AsOf().IsZero() {
 		t.Error("data older than a week is not a market price")
+	}
+}
+
+// AWS can leave its bands unchanged for months while prices stay current.
+func TestOldBandsAreUnknownButPricesStay(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"nine months old": listingWithBands(time.Now(), time.Now().AddDate(0, -9, 0)),
+		"no date":         strings.Replace(listing(time.Now()), `"bandsAsOf"`, `"other"`, 1),
+	} {
+		m := market(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) })
+		if err := m.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		o, ok := m.Lookup("c6a.xlarge")
+		if !ok || o.PricePerHour != 0.082 {
+			t.Errorf("%s: the price was lost: %+v, %v", name, o, ok)
+		}
+		if o.BandLabel() != "" || o.Band != -1 || o.BandChange7d != nil || !m.BandsAsOf().IsZero() {
+			t.Errorf("%s: the band was used: %+v, as of %v", name, o, m.BandsAsOf())
+		}
+		if m.AsOf().IsZero() {
+			t.Errorf("%s: prices are current", name)
+		}
 	}
 }
 

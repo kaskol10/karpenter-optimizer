@@ -27,7 +27,10 @@ func interruptionOf(m *spotmarket.Market, instanceType string) *NodeInterruption
 // SpotMarketInfo says where the interruption rates and Spot prices come from.
 type SpotMarketInfo struct {
 	Source string `json:"source"`
-	AsOf   string `json:"asOf"`
+	AsOf   string `json:"asOf"` // of the prices
+	// InterruptionAsOf is when AWS published the interruption rates. Empty
+	// when they are too old to use, so no rate is given.
+	InterruptionAsOf string `json:"interruptionAsOf,omitempty"`
 }
 
 // attachTopologyInterruption fills Interruption on the Spot nodes. It returns
@@ -49,5 +52,9 @@ func (s *Server) spotMarketInfo() *SpotMarketInfo {
 	if asOf.IsZero() {
 		return nil
 	}
-	return &SpotMarketInfo{Source: s.spotMarket.Source(), AsOf: asOf.UTC().Format(time.RFC3339)}
+	info := &SpotMarketInfo{Source: s.spotMarket.Source(), AsOf: asOf.UTC().Format(time.RFC3339)}
+	if bands := s.spotMarket.BandsAsOf(); !bands.IsZero() {
+		info.InterruptionAsOf = bands.UTC().Format(time.RFC3339)
+	}
+	return info
 }

@@ -15,7 +15,7 @@ let topology;
 describe('interruption rate', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/');
-    topology = { nodes, currency: 'USD', spotMarket: { source: 'spot.example', asOf: '2026-12-22T02:28:01Z' } };
+    topology = { nodes, currency: 'USD', spotMarket: { source: 'spot.example', asOf: '2026-12-22T02:28:01Z', interruptionAsOf: '2026-12-18T23:38:55Z' } };
     axios.get.mockImplementation(() => Promise.resolve({ data: topology }));
   });
 
@@ -24,9 +24,16 @@ describe('interruption rate', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Interruption rate' }));
     expect(screen.getByRole('button', { name: 'ip-10-0-4-12: 15–20%' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ip-10-0-7-88: on-demand' })).toBeInTheDocument();
-    expect(screen.getByText(/via spot\.example, 22 Dec/)).toBeInTheDocument();
+    expect(screen.getByText(/via spot\.example, 18 Dec/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'ip-10-0-4-12: 15–20%' }));
     expect(screen.getByText('15–20% interrupted last month')).toBeInTheDocument();
+  });
+
+  test('with prices but no usable rates the lens is not offered', async () => {
+    topology = { nodes: topologyNodes, currency: 'USD', spotMarket: { source: 'spot.example', asOf: '2026-12-22T02:28:01Z' } };
+    render(<TopologyView />);
+    expect(await screen.findByRole('button', { name: 'Requests' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Interruption rate' })).toBeNull();
   });
 
   test('without a Spot market the lens is not offered, and its URL falls back', async () => {

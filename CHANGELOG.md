@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Interruption rates could be months old and look current**: AWS publishes them apart from prices and has not updated them since March 2026, but the app only checked the date of the listing. Rates over 30 days old, or without a date, are no longer shown or used in recommendations. Spot prices are not affected. Until AWS publishes new rates, the "Interruption rate" lens and the "types AWS often takes back" warning are hidden. `spotMarket.interruptionAsOf` in the API dates them.
 - **Slow pages when AWS prices cannot be read**, for instance without credentials: every failed lookup was tried again, retries included, on each request. A failed lookup is now left alone for five minutes.
 - **Spot nodes of EKS managed node groups were priced as on-demand** on the Nodes, Topology and Overview pages: only Karpenter's label was read. `eks.amazonaws.com/capacityType` now counts too, so the cost goes down if you have such nodes.
 - **Nodes being removed were invisible**: a node marked for deletion was left out everywhere except the Disruptions page, even when a disruption budget kept it running for weeks. It now counts in nodes, pods, capacity and cost, and is marked "Being removed for 30d" on the Nodes and Topology pages (`leavingSince` on `/nodes` and `/topology`, `explain_node` over MCP). Expect higher totals if your cluster has such nodes, and for the minutes in which a node and its replacement both run.

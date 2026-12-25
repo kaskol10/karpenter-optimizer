@@ -30,6 +30,10 @@ const (
 	// maxAge is how old the data itself may be. Older than this it is no
 	// longer a market price, so it is not used.
 	maxAge = 7 * 24 * time.Hour
+	// maxBandAge is how old the interruption bands may be. AWS publishes them
+	// apart from prices, sometimes months apart, and each one describes about
+	// one month, so an older one says nothing about the risk now.
+	maxBandAge = 30 * 24 * time.Hour
 	// firstWait is how long a lookup waits for the first read, so the first
 	// answers after a start do not show a different price from the rest.
 	firstWait = 5 * time.Second
@@ -71,7 +75,10 @@ type Market struct {
 	mu     sync.RWMutex
 	offers map[string]Offer
 	asOf   time.Time
-	failed bool // the last read failed (logged once)
+	// bandsAsOf is when AWS published the interruption bands; zero when unknown.
+	bandsAsOf time.Time
+	failed    bool // the last read failed (logged once)
+	oldBands  bool // the bands were too old to use (logged once)
 }
 
 // New returns a market that reads from baseURL ("https://canispot.ai"), or
@@ -114,8 +121,23 @@ func (m *Market) AsOf() time.Time {
 	return m.asOf
 }
 
-// Lookup finds an instance type. It never fetches, but right after a start it
-// waits a moment for the first read.
+// BandsAsOf is when AWS published the interruption bands; zero when there are
+// none to use: too old, or of unknown date.
+func (m *Market) BandsAsOf() time.Time {
+	if m.AsOf().IsZero() {
+		return time.Time{}
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if time.Since(m.bandsAsOf) > maxBandAge {
+		return time.Time{}
+	}
+	return m.bandsAsOf
+}
+
+// Lookup finds an instance type. Its band is left unknown while the bands are
+// too old to use; the price does not depend on them. It never fetches, but
+// right after a start it waits a moment for the first read.
 func (m *Market) Lookup(instanceType string) (Offer, bool) {
 	if m == nil {
 		return Offer{}, false
@@ -135,9 +157,13 @@ func (m *Market) Lookup(instanceType string) (Offer, bool) {
 	if m.AsOf().IsZero() {
 		return Offer{}, false
 	}
+	noBands := m.BandsAsOf().IsZero()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	o, ok := m.offers[strings.ToLower(instanceType)]
+	if ok && noBands {
+		o.Band, o.BandChange7d = -1, nil
+	}
 	return o, ok
 }
 
@@ -189,7 +215,7 @@ func (m *Market) Refresh(ctx context.Context) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("spot market: %s answered HTTP %d", m.Source(), resp.StatusCode)
 	}
-	offers, asOf, err := parse(io.LimitReader(resp.Body, maxBody))
+	offers, asOf, bandsAsOf, err := parse(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
 		return fmt.Errorf("spot market: %w", err)
 	}
@@ -197,15 +223,26 @@ func (m *Market) Refresh(ctx context.Context) error {
 		return fmt.Errorf("spot market: %s lists nothing for region %s", m.Source(), m.region)
 	}
 	m.mu.Lock()
-	m.offers, m.asOf = offers, asOf
+	m.offers, m.asOf, m.bandsAsOf = offers, asOf, bandsAsOf
+	wasOld := m.oldBands
+	m.oldBands = time.Since(bandsAsOf) > maxBandAge
+	warn := m.oldBands && !wasOld
 	m.mu.Unlock()
+	if warn {
+		since := "on an unknown date"
+		if !bandsAsOf.IsZero() {
+			since = "on " + bandsAsOf.UTC().Format("2006-01-02")
+		}
+		log.Printf("Warning: spot market: interruption rates are not shown, AWS last published them %s; Spot prices are not affected", since)
+	}
 	return nil
 }
 
-func parse(r io.Reader) (map[string]Offer, time.Time, error) {
+func parse(r io.Reader) (offers map[string]Offer, asOf, bandsAsOf time.Time, err error) {
 	var body struct {
-		DataAsOf time.Time `json:"dataAsOf"`
-		Rows     []struct {
+		DataAsOf  time.Time  `json:"dataAsOf"`
+		BandsAsOf *time.Time `json:"bandsAsOf"`
+		Rows      []struct {
 			InstanceType    string   `json:"instanceType"`
 			EvictionRate    *int     `json:"evictionRate"`
 			SpotUSDPerHour  *float64 `json:"spotUsdPerHour"`
@@ -214,9 +251,12 @@ func parse(r io.Reader) (map[string]Offer, time.Time, error) {
 		} `json:"rows"`
 	}
 	if err := json.NewDecoder(r).Decode(&body); err != nil {
-		return nil, time.Time{}, fmt.Errorf("decode listing: %w", err)
+		return nil, time.Time{}, time.Time{}, fmt.Errorf("decode listing: %w", err)
 	}
-	offers := make(map[string]Offer, len(body.Rows))
+	if body.BandsAsOf != nil {
+		bandsAsOf = *body.BandsAsOf
+	}
+	offers = make(map[string]Offer, len(body.Rows))
 	for _, row := range body.Rows {
 		o := Offer{Band: -1, BandChange7d: row.BandChange7d}
 		if row.EvictionRate != nil && *row.EvictionRate >= 0 && *row.EvictionRate < len(bandLabels) {
@@ -229,5 +269,5 @@ func parse(r io.Reader) (map[string]Offer, time.Time, error) {
 		}
 		offers[strings.ToLower(row.InstanceType)] = o
 	}
-	return offers, body.DataAsOf, nil
+	return offers, body.DataAsOf, bandsAsOf, nil
 }
