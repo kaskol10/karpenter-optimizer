@@ -22,7 +22,7 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 🔄 **Spot or on-demand?**: what each NodePool would cost with every node on Spot, or every node on-demand
 - 📈 **Cost Savings Analysis**: Detailed cost breakdown showing potential savings per NodePool and cluster-wide
 - 🖥️ **Modern Web UI**: React-based interface with real-time updates and progress tracking
-- 🚨 **Disruption Tracking**: Monitor Karpenter node disruptions and identify blocked deletions
+- 🚨 **Disruption Tracking**: See why Karpenter leaves each node as it is (disruption budgets, do-not-disrupt pods, Spot consolidation off) and what that costs, and follow blocked deletions
 - 🔌 **MCP server**: ask an AI assistant "what is wrong with the cluster?" or "would three more pods of 4 GiB fit?". Six read-only tools at `/mcp`, off until you set a token. See [Connect an AI assistant](#connect-an-ai-assistant-mcp)
 - 🔔 **Alerting Engine**: Opt-in condition monitoring (cost spike, blocked disruptions, serving under pressure, gateway errors, serving pod offline) with a pending→firing→cleared state machine and fan-out to **ntfy, Discord, Slack, or a generic JSON webhook** — all channels SSRF-validated (public http(s) only, no redirects, resolve-then-pin). Configure via the UI's Alerts settings or `GET/PUT /api/v1/alerts/config`; channel URLs are treated as credentials (masked in the API, stored in a secret/state file)
 - 📡 **Prometheus `/metrics` Exporter**: Opt-in (`METRICS_ENABLED` / `metrics.enabled`) text-0.0.4 endpoint exposing cluster, per-NodePool, serving-pod, LiteLLM gateway, and disruption gauges (`karpenter_optimizer_*`) — refreshed by the existing samplers, so a scrape makes zero extra Kubernetes or AWS Pricing API calls. Works with the chart's optional ServiceMonitor
@@ -58,6 +58,11 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 ![Nodes](docs/images/nodes.png)
 
 *Each node by NodePool: really used, requested and free, its pods and its cost a month (example data)*
+
+### Why nodes stay
+![Why nodes stay](docs/images/node-holds.png)
+
+*What keeps Karpenter from removing or replacing each node, in its own words, with what the node costs (example data)*
 
 ### Node Disruption Tracking
 ![Node Disruptions](docs/images/nodeDisruption.png)
@@ -352,6 +357,7 @@ make swagger
 - `GET /api/v1/serving/gateway/usage?month=2026-12&team=acme` - LiteLLM usage per API key, model and day for a period: input, cached input and output tokens, requests, failures, spend with and without cache, time to first token. Read only from the store
 - `GET /api/v1/disruptions` - Get node disruption information
 - `GET /api/v1/disruptions/recent` - Get recent node deletions
+- `GET /api/v1/disruptions/holds` - Why Karpenter leaves each node as it is, with its cost and free room
 - `GET /api/v1/pods?namespace=` - List pods as compact summaries (status, readiness, containers, restarts, Karpenter flag) for the Log Explorer picker
 - `GET /api/v1/pods/logs?namespace=&pod=&container=&tailLines=&sinceSeconds=&previous=` - Container logs for any pod (no Karpenter gate)
 - `POST /api/v1/logs/analyze` - Analyze a Karpenter JSON error line or a block of generic container logs (LLM when configured, built-in heuristic classifier otherwise)

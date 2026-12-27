@@ -20,6 +20,7 @@ vi.mock('./components/NeedsAttention', () => ({
 }));
 vi.mock('./components/NodesPage', () => ({ default: () => <p>nodes page</p> }));
 vi.mock('./components/DisruptionTracker', () => ({ default: () => <p>disruptions page</p> }));
+vi.mock('./components/NodeHolds', () => ({ default: () => null }));
 vi.mock('./components/WorkloadsPage', () => ({ default: () => <p>workloads page</p> }));
 vi.mock('./components/RecommendationsPage', () => ({ default: () => <p>recommendations page</p> }));
 vi.mock('./components/serving/GatewayPage', () => ({ default: () => <p>gateway page</p> }));

@@ -473,12 +473,12 @@ function DisruptionTracker() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex justify-between items-start">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <CardTitle>Node Disruptions</CardTitle>
-            <CardDescription>Live node disruptions based on current node state</CardDescription>
+            <CardTitle>Nodes on their way out</CardTitle>
+            <CardDescription>Nodes being drained or removed now, and what blocks them</CardDescription>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select value={windowHours} onValueChange={setWindowHours}>
               <SelectTrigger className="w-[110px]">
                 <SelectValue />
@@ -524,15 +524,15 @@ function DisruptionTracker() {
               karpenterDetected === null
                 ? 'Loading...'
                 : karpenterDetected
-                  ? 'No active disruptions found'
-                  : 'No disruption tracking without Karpenter'
+                  ? 'No node is on its way out'
+                  : 'Nothing removes nodes on its own here'
             }
             hint={
               karpenterDetected === null
                 ? 'Fetching disruption data.'
                 : karpenterDetected
                   ? `No nodes are being drained or consolidated in the last ${windowHours}h.`
-                  : 'Install Karpenter to enable node disruption tracking.'
+                  : 'This page follows Karpenter, which was not found in this cluster.'
             }
             onRetry={karpenterDetected === null ? undefined : fetchDisruptions}
           />

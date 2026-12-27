@@ -540,6 +540,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/nodepools/recommendations", s.getNodePoolRecommendations)
 		protected.GET("/disruptions", s.getNodeDisruptions)
 		protected.GET("/disruptions/recent", s.getRecentNodeDeletions)
+		protected.GET("/disruptions/holds", s.getNodeHolds)
 		protected.GET("/nodes", s.getNodesWithUsage)
 		protected.GET("/topology", s.getTopology)
 		protected.GET("/topology/history", s.getTopologyHistory)

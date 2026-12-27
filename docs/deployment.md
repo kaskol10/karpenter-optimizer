@@ -249,7 +249,7 @@ The app detects Karpenter via API discovery at startup and **gracefully degrades
 | NodePool list / details | ✅ | 503 `karpenter_not_found` |
 | Agent / AI recommendations | ✅ | 503 `karpenter_not_found` (empty state shown) |
 | Node cost | ✅ (AWS Pricing API) | "n/a" (no instance-type metadata) |
-| Disruption tracking | ✅ | "No disruption tracking without Karpenter" |
+| Disruption tracking | ✅ | "Nothing removes nodes on its own here" |
 
 - The UI shows a dismissible banner: *"Karpenter not detected — NodePool-based features are unavailable."*
 - NodePool-CRD endpoints return **503** with code `karpenter_not_found` instead of a 500, so the UI can show a friendly notice.
