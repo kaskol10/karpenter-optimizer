@@ -161,7 +161,6 @@ type Server struct {
 	// restart loses it.
 	costHistory        costhistory.Store
 	costHistoryDurable bool
-	costHistoryErr     sync.Once
 
 	// usageHistory is what containers used over days; nil without PROMETHEUS_URL.
 	usageHistory *usageHistory

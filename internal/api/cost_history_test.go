@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -90,8 +91,33 @@ func TestSampleCostsSkipsIncomplete(t *testing.T) {
 	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
 	store := costhistory.NewMemStore(costhistory.DefaultRetention)
 	s.costHistory = store
-	s.sampleCosts(context.Background()) // no node has a price
+	if err := s.sampleCosts(context.Background()); err == nil { // no node has a price
+		t.Error("does not say that prices are missing")
+	}
 	if rows, _ := store.Rows("2000-01-01", "2100-01-01"); len(rows) != 0 {
 		t.Errorf("recorded %+v", rows)
+	}
+}
+
+func TestRetry(t *testing.T) {
+	calls := 0
+	failsTwice := func() error {
+		if calls++; calls < 3 {
+			return errors.New("not yet")
+		}
+		return nil
+	}
+	if err := retry(context.Background(), 6, time.Millisecond, failsTwice); err != nil || calls != 3 {
+		t.Errorf("err %v after %d calls", err, calls)
+	}
+	calls = 0
+	if err := retry(context.Background(), 2, time.Millisecond, failsTwice); err == nil || calls != 2 {
+		t.Errorf("gives up with %v after %d calls", err, calls)
+	}
+	calls = 0
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := retry(ctx, 6, time.Hour, failsTwice); !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Errorf("after the end: %v, %d calls", err, calls)
 	}
 }
