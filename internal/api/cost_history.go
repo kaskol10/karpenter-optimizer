@@ -1,0 +1,267 @@
+package api
+
+import (
+	"context"
+	"log"
+	"math"
+	"sort"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/config"
+	"github.com/karpenter-optimizer/internal/costhistory"
+	"github.com/karpenter-optimizer/internal/recommender"
+)
+
+const (
+	costSampleInterval = 30 * time.Minute
+	costHistoryDays    = 35 // of the chart
+	costPeriodDays     = 7  // compared, at most
+	costMovers         = 12
+	// minDayHours is from when a day counts: less is not that day.
+	minDayHours = 6.0
+	// minMove is the change per month from which something is worth naming.
+	minMove = 1.0
+)
+
+// CostDay is one day at its rate per month, so days that were not sampled in
+// full can be compared.
+type CostDay struct {
+	Day          string  `json:"day"`
+	Hours        float64 `json:"hours"` // sampled
+	CostPerMonth float64 `json:"costPerMonth"`
+}
+
+// CostPeriod is several days in a row.
+type CostPeriod struct {
+	From         string  `json:"from"`
+	To           string  `json:"to"`
+	Days         int     `json:"days"` // with samples
+	CostPerMonth float64 `json:"costPerMonth"`
+}
+
+// CostMove is a workload, free room or unused volumes whose cost changed.
+type CostMove struct {
+	Kind      string  `json:"kind"` // workload, free, volumes, unsplit
+	Namespace string  `json:"namespace,omitempty"`
+	Name      string  `json:"name,omitempty"`
+	Before    float64 `json:"before"` // per month
+	After     float64 `json:"after"`
+	Change    float64 `json:"change"`
+	// UnitsBefore and UnitsAfter are the average number of pods, nodes or
+	// volumes.
+	UnitsBefore float64 `json:"unitsBefore"`
+	UnitsAfter  float64 `json:"unitsAfter"`
+}
+
+// CostHistory is the cost per day, and what changed between the last days and
+// the ones before.
+type CostHistory struct {
+	Currency string    `json:"currency"`
+	Days     []CostDay `json:"days"`
+	// Before and After are nil until there are two whole days.
+	Before *CostPeriod `json:"before,omitempty"`
+	After  *CostPeriod `json:"after,omitempty"`
+	Moves  []CostMove  `json:"moves"`
+	// OtherChange is the sum of the changes not in Moves.
+	OtherChange float64 `json:"otherChange"`
+	// Durable is false when a restart loses the history.
+	Durable bool `json:"durable"`
+}
+
+func newCostHistory(cfg *config.Config) (store costhistory.Store, durable bool) {
+	if dsn := cfg.CostHistoryDSN; dsn != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ps, err := costhistory.NewPostgres(ctx, dsn, costhistory.DefaultRetention)
+		if err == nil {
+			return ps, true
+		}
+		log.Printf("cost history: Postgres unavailable, keeping it in memory: %v", err)
+	}
+	return costhistory.NewMemStore(costhistory.DefaultRetention), false
+}
+
+// startCostSampler records what everything costs every half hour until ctx
+// ends. Each sample stands for the half hour before it.
+func (s *Server) startCostSampler(ctx context.Context) {
+	if s.k8sClient == nil || s.costHistory == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(costSampleInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.sampleCosts(ctx)
+			}
+		}
+	}()
+}
+
+func (s *Server) sampleCosts(ctx context.Context) {
+	report, err := s.costReport(ctx)
+	if err != nil {
+		debugLog(s.config.Debug, "[cost-history] sample skipped: %v\n", err)
+		return
+	}
+	// An incomplete report would look like a change of the cost later.
+	if !report.complete || (report.UsageSource == "" && s.config.PrometheusURL != "") {
+		debugLog(s.config.Debug, "[cost-history] sample skipped: prices, volumes or usage are missing\n")
+		return
+	}
+	if err := s.costHistory.Add(costRows(report, time.Now(), costSampleInterval)); err != nil {
+		s.costHistoryErr.Do(func() { log.Printf("cost history: cannot write: %v", err) })
+	}
+}
+
+// costRows is what a report costs over d, on the day of now.
+func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
+	day := now.UTC().Format(costhistory.DayLayout)
+	hours := d.Hours()
+	rows := []costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: hours}}
+	add := func(kind, namespace, name string, perMonth, units float64) {
+		if perMonth > 0 {
+			rows = append(rows, costhistory.Row{Day: day, Kind: kind, Namespace: namespace, Name: name, Cost: perMonth / hoursPerMonth * hours, Units: units * hours})
+		}
+	}
+	for _, ns := range r.Namespaces {
+		for _, w := range ns.Workloads {
+			add(costhistory.Workload, ns.Name, w.Name, w.CostPerMonth, float64(w.Pods))
+		}
+		add(costhistory.Volumes, ns.Name, "", ns.UnusedVolumesPerMonth, float64(ns.UnusedVolumes))
+	}
+	for _, p := range r.FreeRoom {
+		add(costhistory.Free, "", p.NodePool, p.CostPerMonth, float64(p.Nodes))
+	}
+	add(costhistory.Unsplit, "", "", r.UnsplitPerMonth, 0)
+	return rows
+}
+
+// getCostHistory godoc
+// @Summary      Cost per day, and what changed
+// @Description  The estimated cost of each day, sampled every half hour, and the workloads, free room and unused volumes whose cost changed most between the last days (up to 7) and the ones before. History starts when this runs for the first time.
+// @Tags         cluster
+// @Produce      json
+// @Success      200  {object}  CostHistory
+// @Failure      500  {object}  map[string]interface{}
+// @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
+// @Router       /costs/history [get]
+func (s *Server) getCostHistory(c *gin.Context) {
+	if s.k8sClient == nil || s.costHistory == nil {
+		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	now := time.Now().UTC()
+	rows, err := s.costHistory.Rows(now.AddDate(0, 0, -costHistoryDays).Format(costhistory.DayLayout), now.Format(costhistory.DayLayout))
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	h := buildCostHistory(rows, now)
+	h.Currency = recommender.Currency(s.config)
+	h.Durable = s.costHistoryDurable
+	c.JSON(200, h)
+}
+
+type moveKey struct{ kind, namespace, name string }
+
+func buildCostHistory(rows []costhistory.Row, now time.Time) *CostHistory {
+	h := &CostHistory{Days: []CostDay{}, Moves: []CostMove{}}
+	hours := map[string]float64{}
+	cost := map[string]float64{}
+	var order []string // rows come by day
+	for _, r := range rows {
+		if r.Kind == costhistory.Hours {
+			hours[r.Day] += r.Units
+			order = append(order, r.Day)
+			continue
+		}
+		cost[r.Day] += r.Cost
+	}
+	sort.Strings(order)
+	today := now.UTC().Format(costhistory.DayLayout)
+	var whole []string
+	for _, day := range order {
+		if hours[day] <= 0 {
+			continue
+		}
+		h.Days = append(h.Days, CostDay{Day: day, Hours: hours[day], CostPerMonth: cost[day] / hours[day] * hoursPerMonth})
+		// Today is not over: its quiet hours may still come.
+		if day != today && hours[day] >= minDayHours {
+			whole = append(whole, day)
+		}
+	}
+	n := min(len(whole)/2, costPeriodDays)
+	if n == 0 {
+		return h
+	}
+	beforeDays, afterDays := whole[len(whole)-2*n:len(whole)-n], whole[len(whole)-n:]
+	before, movesBefore := costPeriod(rows, hours, beforeDays)
+	after, movesAfter := costPeriod(rows, hours, afterDays)
+	h.Before, h.After = before, after
+
+	all := map[moveKey]*CostMove{}
+	at := func(k moveKey) *CostMove {
+		if all[k] == nil {
+			all[k] = &CostMove{Kind: k.kind, Namespace: k.namespace, Name: k.name}
+		}
+		return all[k]
+	}
+	for k, v := range movesBefore {
+		m := at(k)
+		m.Before, m.UnitsBefore = v[0], v[1]
+	}
+	for k, v := range movesAfter {
+		m := at(k)
+		m.After, m.UnitsAfter = v[0], v[1]
+	}
+	moves := make([]CostMove, 0, len(all))
+	for _, m := range all {
+		m.Change = m.After - m.Before
+		moves = append(moves, *m)
+	}
+	sort.Slice(moves, func(i, j int) bool {
+		a, b := moves[i], moves[j]
+		if x, y := math.Abs(a.Change), math.Abs(b.Change); x != y {
+			return x > y
+		}
+		return a.Kind+"/"+a.Namespace+"/"+a.Name < b.Kind+"/"+b.Namespace+"/"+b.Name
+	})
+	for _, m := range moves {
+		if len(h.Moves) < costMovers && math.Abs(m.Change) >= minMove {
+			h.Moves = append(h.Moves, m)
+		} else {
+			h.OtherChange += m.Change
+		}
+	}
+	return h
+}
+
+// costPeriod adds up some days as a rate per month, in all and by who: cost
+// and average units.
+func costPeriod(rows []costhistory.Row, hours map[string]float64, days []string) (*CostPeriod, map[moveKey][2]float64) {
+	p := &CostPeriod{From: days[0], To: days[len(days)-1], Days: len(days)}
+	in := map[string]bool{}
+	sampled := 0.0
+	for _, d := range days {
+		in[d] = true
+		sampled += hours[d]
+	}
+	by := map[moveKey][2]float64{}
+	for _, r := range rows {
+		if !in[r.Day] || r.Kind == costhistory.Hours {
+			continue
+		}
+		perMonth := r.Cost / sampled * hoursPerMonth
+		p.CostPerMonth += perMonth
+		k := moveKey{r.Kind, r.Namespace, r.Name}
+		v := by[k]
+		by[k] = [2]float64{v[0] + perMonth, v[1] + r.Units/sampled}
+	}
+	return p, by
+}

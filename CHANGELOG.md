@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
+- **What changed, on the Costs page**: the cost of each day, and the workloads, free room and unused volumes that moved it most between the last days (up to 7) and the ones before, with how many pods or nodes there were. The changes add up to the difference.
+  - **History starts when this version first runs:** the cost is recorded every half hour, and the first comparison shows after two whole days. A sample with missing prices, volumes or usage is skipped, because it would look like a change later.
+  - **Storage:** table `cost_daily` in `COST_HISTORY_DSN` (default: the `GATEWAY_HISTORY_DSN` database), kept 400 days. In memory without a database, and the page says so.
+  - **API:** `GET /api/v1/costs/history`.
 - **Requests page**: what each workload requests next to what it really used, and a request that would fit (Optimize → Requests). It opens with what that is worth: the nodes that could go and their cost, not only a sum of unused cores. Workloads that request too little are listed too.
   - **Up to 7 days of use:** the highest memory reading and the CPU of the busiest day, plus 20%, never above the limit. The page says how many whole days it has and since when, so a holiday week is easy to spot. Pods of earlier versions count, and nothing is suggested until every available day is read, because a workload can be quiet on one day and busy on the next. A container that was stopped for lack of memory is not lowered.
   - **Easy on Prometheus:** one day per query, in the background, when someone opens the page, and kept for six hours. It needs `PROMETHEUS_URL`.

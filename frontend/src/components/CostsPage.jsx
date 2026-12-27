@@ -4,6 +4,7 @@ import { ArrowLeft, Coins } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
+import CostChanges from './CostChanges';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
@@ -246,6 +247,8 @@ export default function CostsPage({ onOpenPath }) {
           )}
         </CardContent>
       </Card>
+
+      {!picked && <CostChanges onOpenNamespace={setNamespace} />}
 
       <Card>
         <CardHeader className="pb-1">

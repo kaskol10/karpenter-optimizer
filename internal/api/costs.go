@@ -93,6 +93,7 @@ type CostReport struct {
 	Notes                 []string        `json:"notes"`
 	PricesLoading         bool            `json:"pricesLoading"`
 	CheckedAt             string          `json:"checkedAt"`
+	complete              bool            // nodes and volumes could be read and priced
 }
 
 type costsCache struct {
@@ -176,6 +177,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	} else {
 		r.Notes = append(r.Notes, storage.Notes...)
 		r.PricesLoading = storage.PricesLoading
+		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0
 	}
 	if storageErr == nil && !r.PricesLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()
