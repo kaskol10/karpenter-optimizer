@@ -442,10 +442,48 @@ func gatewayItems(in attentionInput) []AttentionItem {
 		item.Severity = severityWarning
 		item.Title = fmt.Sprintf("%.1f%% of the gateway's requests failed", *g.ErrorRatePct)
 		item.Evidence = []string{fmt.Sprintf("%d of %d since its pods started.", g.FailedRequests, g.TotalRequests)}
+		failing := failingModels(g)
+		if len(failing) == 0 {
+			break
+		}
+		if worst := failing[0]; worst.FailedRequests*2 >= g.FailedRequests {
+			item.Title = fmt.Sprintf("%.1f%% of the requests to %s failed", *worst.ErrorRatePct, worst.Model)
+			item.Evidence = []string{fmt.Sprintf("%d of %d since the gateway's pods started.", worst.FailedRequests, worst.RequestsTotal)}
+			failing = failing[1:]
+			g = withoutModel(g, worst)
+		}
+		for _, m := range failing[:min(len(failing), maxNames)] {
+			item.Evidence = append(item.Evidence, fmt.Sprintf("%s: %d of %d failed.", m.Model, m.FailedRequests, m.RequestsTotal))
+			g = withoutModel(g, m)
+		}
+		if g.TotalRequests > 0 {
+			item.Evidence = append(item.Evidence, fmt.Sprintf("Everything else: %d of %d failed.", g.FailedRequests, g.TotalRequests))
+		}
 	default:
 		return nil
 	}
 	return []AttentionItem{item}
+}
+
+// failingModels are the models that fail more often than gatewayErrorPct, the
+// one with most failures first.
+func failingModels(g *litellm.GatewayHealth) []litellm.ModelStat {
+	var out []litellm.ModelStat
+	for _, m := range g.Models {
+		if m.ErrorRatePct != nil && *m.ErrorRatePct > gatewayErrorPct {
+			out = append(out, m)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].FailedRequests > out[j].FailedRequests })
+	return out
+}
+
+// withoutModel is the requests that are left without those of m.
+func withoutModel(g *litellm.GatewayHealth, m litellm.ModelStat) *litellm.GatewayHealth {
+	return &litellm.GatewayHealth{
+		TotalRequests:  max(g.TotalRequests-m.RequestsTotal, 0),
+		FailedRequests: max(g.FailedRequests-m.FailedRequests, 0),
+	}
 }
 
 // alertKinds are the items that already say what an alert says, with detail.
