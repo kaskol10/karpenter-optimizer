@@ -1,0 +1,153 @@
+package api
+
+import (
+	"math"
+	"testing"
+
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func costNode(pool string, monthly float64, pods ...TopologyPod) TopologyNode {
+	hourly := monthly / hoursPerMonth
+	return TopologyNode{
+		Name: "node", NodePool: pool, CostPerHour: &hourly, CostSource: "aws-pricing-api", Pods: pods,
+		CPUUsage: &kubernetes.NodeUsage{Allocatable: 10}, MemoryUsage: &kubernetes.NodeUsage{Allocatable: 100},
+	}
+}
+
+func costPod(namespace, workload string, cpu, memory float64, used *usage.PodUsage) TopologyPod {
+	return TopologyPod{
+		Name: workload + "-1", Namespace: namespace, WorkloadName: workload, WorkloadType: "deployment",
+		Requests: TopologyPodResources{CPUCores: cpu, MemoryGiB: memory}, Usage: used,
+	}
+}
+
+func namespaceCost(t *testing.T, r *CostReport, name string) NamespaceCost {
+	t.Helper()
+	for _, ns := range r.Namespaces {
+		if ns.Name == name {
+			return ns
+		}
+	}
+	t.Fatalf("no namespace %s in %+v", name, r.Namespaces)
+	return NamespaceCost{}
+}
+
+// checkCosts checks that every amount is counted once.
+func checkCosts(t *testing.T, r *CostReport) {
+	t.Helper()
+	parts := r.FreePerMonth + r.UnusedVolumesPerMonth + r.UnsplitPerMonth
+	for _, ns := range r.Namespaces {
+		parts += ns.CostPerMonth
+		sum := 0.0
+		for _, w := range ns.Workloads {
+			sum += w.CostPerMonth
+			if !near(w.CostPerMonth, w.NodesPerMonth+w.StoragePerMonth) {
+				t.Errorf("%s/%s: %v is not nodes %v + storage %v", ns.Name, w.Name, w.CostPerMonth, w.NodesPerMonth, w.StoragePerMonth)
+			}
+		}
+		if !near(sum, ns.CostPerMonth) {
+			t.Errorf("%s: workloads add up to %v of %v", ns.Name, sum, ns.CostPerMonth)
+		}
+	}
+	if !near(parts, r.CostPerMonth) || !near(r.CostPerMonth, r.NodesPerMonth+r.StoragePerMonth) {
+		t.Errorf("parts add up to %v of %v", parts, r.CostPerMonth)
+	}
+	if held := r.UsedPerMonth + r.IdlePerMonth + r.UnmeasuredPerMonth; !near(held+r.FreePerMonth+r.UnusedVolumesPerMonth+r.UnsplitPerMonth, r.CostPerMonth) {
+		t.Errorf("split adds up to %v", held)
+	}
+}
+
+func TestBuildCostsNodes(t *testing.T) {
+	r := buildCosts([]TopologyNode{costNode("general", 100,
+		costPod("shop", "web", 4, 20, &usage.PodUsage{CPUCores: 1, MemoryGiB: 10}),  // holds 30%, uses 10%
+		costPod("shop", "burst", 1, 10, &usage.PodUsage{CPUCores: 2, MemoryGiB: 5}), // uses more CPU than it requests: 15%
+		costPod("other", "quiet", 2, 0, nil),                                        // 10%, not measured
+	)}, nil)
+	checkCosts(t, r)
+	shop := namespaceCost(t, r, "shop")
+	if !near(shop.CostPerMonth, 45) || !near(shop.UsedPerMonth, 22.5) || !near(shop.IdlePerMonth, 22.5) || shop.Workloads[0].Name != "web" {
+		t.Errorf("shop = %+v", shop)
+	}
+	if other := namespaceCost(t, r, "other"); !near(other.UnmeasuredPerMonth, 10) || other.UsedPerMonth != 0 || other.IdlePerMonth != 0 {
+		t.Errorf("other = %+v", other)
+	}
+	if !near(r.FreePerMonth, 45) || len(r.FreeRoom) != 1 || r.FreeRoom[0].NodePool != "general" || !near(r.FreeRoom[0].PoolPerMonth, 100) {
+		t.Errorf("free = %v, %+v", r.FreePerMonth, r.FreeRoom)
+	}
+}
+
+func TestBuildCostsFullNodeIsNotOversold(t *testing.T) {
+	r := buildCosts([]TopologyNode{costNode("general", 100,
+		costPod("a", "a", 10, 100, &usage.PodUsage{CPUCores: 5, MemoryGiB: 50}),
+		costPod("b", "b", 1, 1, &usage.PodUsage{CPUCores: 10, MemoryGiB: 100}),
+	)}, nil)
+	checkCosts(t, r)
+	if a := namespaceCost(t, r, "a"); !near(a.CostPerMonth, 50) || !near(a.UsedPerMonth, 25) || r.FreePerMonth != 0 {
+		t.Errorf("a = %+v, free %v", a, r.FreePerMonth)
+	}
+}
+
+func TestBuildCostsGPUNode(t *testing.T) {
+	model := costPod("models", "llm", 1, 1, &usage.PodUsage{CPUCores: 9, MemoryGiB: 90})
+	model.Requests.GPU, model.Requests.GPUMemMiB = 1, 30
+	agent := costPod("system", "agent", 1, 1, &usage.PodUsage{CPUCores: 1})
+	n := costNode("gpu", 1000, model, agent)
+	n.GPUCapacity, n.GPUMemTotalMiB = 2, 120
+	whole := costPod("models", "whole", 1, 1, nil)
+	whole.Requests.GPU = 1
+	plain := costNode("gpu", 100, whole)
+	plain.GPUCapacity = 4
+
+	r := buildCosts([]TopologyNode{n, plain}, nil)
+	checkCosts(t, r)
+	models := namespaceCost(t, r, "models")
+	// A quarter of the GPU memory, and one GPU of four. CPU says nothing about
+	// how much of a GPU is used.
+	if !near(models.CostPerMonth, 275) || !near(models.UnmeasuredPerMonth, 275) || !near(models.Workloads[0].GPUNodesPerMonth, 250) {
+		t.Errorf("models = %+v", models)
+	}
+	if system := namespaceCost(t, r, "system"); system.CostPerMonth != 0 {
+		t.Errorf("system = %+v", system)
+	}
+}
+
+func TestBuildCostsStorage(t *testing.T) {
+	storage := testStorage()
+	for i := range storage.Volumes {
+		if storage.Volumes[i].Name == "db" {
+			storage.Volumes[i].Workloads = []string{"db", "backup"}
+		}
+	}
+	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "db", 1, 10, nil))}, storage)
+	checkCosts(t, r)
+	shop := namespaceCost(t, r, "shop")
+	// The two workloads on the $10 volume, 10% full, pay $5 each.
+	db := shop.Workloads[0]
+	if db.Name != "db" || !near(db.StoragePerMonth, 5) || !near(db.NodesPerMonth, 10) || !near(db.UsedPerMonth, 0.5) || !near(db.UnmeasuredPerMonth, 10) {
+		t.Errorf("db = %+v", db)
+	}
+	if shop.UnusedVolumes != 2 || !near(shop.UnusedVolumesPerMonth, 5) || r.UnpricedVolumes != 1 {
+		t.Errorf("shop = %+v, unpriced %d", shop, r.UnpricedVolumes)
+	}
+}
+
+func TestBuildCostsUnknown(t *testing.T) {
+	noPrice := costNode("general", 1, costPod("a", "a", 1, 1, nil))
+	noPrice.CostPerHour = nil
+	noSize := costNode("general", 50, costPod("a", "a", 1, 1, nil))
+	noSize.CPUUsage = nil
+	guessed := costNode("", 10)
+	guessed.CostSource = "spot-estimate"
+	r := buildCosts([]TopologyNode{noPrice, noSize, guessed}, nil)
+	checkCosts(t, r)
+	if r.UnpricedNodes != 1 || !near(r.UnsplitPerMonth, 50) || r.EstimatedPriceNodes != 1 || !near(r.FreePerMonth, 10) || len(r.Notes) != 2 {
+		t.Errorf("report = %+v", r)
+	}
+	if r.Notes[0] != "1 node has no known price and is left out." {
+		t.Errorf("note = %q", r.Notes[0])
+	}
+}

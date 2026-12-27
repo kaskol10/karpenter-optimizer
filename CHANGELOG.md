@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Pods of one workload were listed as several workloads**: every DaemonSet pod, every pod run by an operator (a database cluster, for instance) and every CronJob run had its own workload name. They now carry the name of their DaemonSet, operator resource, Job or CronJob, so the Topology warning about replicas that all sit on one node covers database clusters too. `workloadName` in the API changes for those pods, and pods of Jobs have `workloadType: job` instead of `pod`.
 - **Interruption rates could be months old and look current**: AWS publishes them apart from prices and has not updated them since March 2026, but the app only checked the date of the listing. Rates over 30 days old, or without a date, are no longer shown or used in recommendations. Spot prices are not affected. Until AWS publishes new rates, the "Interruption rate" lens and the "types AWS often takes back" warning are hidden. `spotMarket.interruptionAsOf` in the API dates them.
 - **Slow pages when AWS prices cannot be read**, for instance without credentials: every failed lookup was tried again, retries included, on each request. A failed lookup is now left alone for five minutes.
 - **Spot nodes of EKS managed node groups were priced as on-demand** on the Nodes, Topology and Overview pages: only Karpenter's label was read. `eks.amazonaws.com/capacityType` now counts too, so the cost goes down if you have such nodes.
@@ -43,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
+- **Costs page**: where a month of the cluster goes, by namespace and workload (Cluster → Costs). One bar splits the total into what is really used, requested and not used, free room on nodes, and volumes no pod uses. In the map below it, each namespace is as large as what it costs and filled as far as that is really used; select one to see its workloads.
+  - **How it is split:** half the price of a node goes by CPU and half by memory, and a pod holds what it requests, or what it uses if that is more. GPU nodes go to the pods that hold their GPUs. Volumes go to the workloads that mount them. Every amount is counted once and the parts add up to the total.
+  - **What it is not:** your bill. It is today's prices for 730 hours, without discounts, traffic, load balancers, snapshots or the control plane. What has no price or was not measured is said, not guessed.
+  - **API:** `GET /api/v1/costs`.
 - **Storage page**: what the cluster's volumes cost, how much of them holds data and which ones no pod uses (Cluster → Storage). Each volume is a tank, as wide as it is large and filled as far as it holds data.
   - **Cost:** the list price of EBS volumes by type, from AWS's public price index, so no key is needed. Extra IOPS and throughput, snapshots and discounts are not included. Other volumes have no price and are counted apart.
   - **Use:** measured by the kubelet and read from Prometheus (`PROMETHEUS_URL`, optional). Without it the page says so instead of showing zero.

@@ -1,0 +1,417 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/recommender"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+const (
+	costsCacheTTL = time.Minute
+	costsTimeout  = 90 * time.Second
+	// costsMaxPods is per node: a pod left out would look like free room.
+	costsMaxPods = 100000
+)
+
+// CostSplit is an amount per month and what it pays for. The three parts add
+// up to CostPerMonth.
+type CostSplit struct {
+	CostPerMonth float64 `json:"costPerMonth"`
+	// UsedPerMonth pays for CPU, memory and disk that are really used.
+	UsedPerMonth float64 `json:"usedPerMonth"`
+	// IdlePerMonth pays for what is requested, or the size of a volume, and
+	// not used.
+	IdlePerMonth float64 `json:"idlePerMonth"`
+	// UnmeasuredPerMonth is held, and nothing says how much of it is used.
+	UnmeasuredPerMonth float64 `json:"unmeasuredPerMonth"`
+}
+
+func (c *CostSplit) add(o CostSplit) {
+	c.CostPerMonth += o.CostPerMonth
+	c.UsedPerMonth += o.UsedPerMonth
+	c.IdlePerMonth += o.IdlePerMonth
+	c.UnmeasuredPerMonth += o.UnmeasuredPerMonth
+}
+
+// WorkloadCost is the share of the nodes and volumes a workload holds.
+type WorkloadCost struct {
+	CostSplit
+	Name             string  `json:"name"`
+	Type             string  `json:"type,omitempty"`
+	Pods             int     `json:"pods"`
+	NodesPerMonth    float64 `json:"nodesPerMonth"`
+	StoragePerMonth  float64 `json:"storagePerMonth"`
+	GPUNodesPerMonth float64 `json:"gpuNodesPerMonth,omitempty"` // part of NodesPerMonth
+}
+
+// NamespaceCost adds up the workloads of a namespace and its volumes that no
+// pod mounts.
+type NamespaceCost struct {
+	CostSplit
+	Name                  string         `json:"name"`
+	UnusedVolumes         int            `json:"unusedVolumes"`
+	UnusedVolumesPerMonth float64        `json:"unusedVolumesPerMonth"` // not in the split
+	Workloads             []WorkloadCost `json:"workloads"`
+}
+
+// FreeRoom is what the nodes of a pool cost beyond what their pods hold.
+type FreeRoom struct {
+	NodePool     string  `json:"nodePool"` // empty for nodes without one
+	Nodes        int     `json:"nodes"`
+	CostPerMonth float64 `json:"costPerMonth"`
+	PoolPerMonth float64 `json:"poolPerMonth"` // what the pool costs in all
+}
+
+// CostReport is a month of the cluster at its current size, by who holds it.
+// CostPerMonth = the namespaces + free room + volumes no pod mounts +
+// UnsplitPerMonth.
+type CostReport struct {
+	CostSplit                             // CostPerMonth is everything; the parts are the workloads'
+	Currency              string          `json:"currency"`
+	NodesPerMonth         float64         `json:"nodesPerMonth"`
+	StoragePerMonth       float64         `json:"storagePerMonth"`
+	FreePerMonth          float64         `json:"freePerMonth"`
+	UnusedVolumesPerMonth float64         `json:"unusedVolumesPerMonth"`
+	UnsplitPerMonth       float64         `json:"unsplitPerMonth"` // nodes of unknown size
+	Nodes                 int             `json:"nodes"`
+	UnpricedNodes         int             `json:"unpricedNodes"`
+	UnpricedVolumes       int             `json:"unpricedVolumes"`
+	EstimatedPriceNodes   int             `json:"estimatedPriceNodes"` // price is not a list or market price
+	Namespaces            []NamespaceCost `json:"namespaces"`
+	FreeRoom              []FreeRoom      `json:"freeRoom"`
+	UsageSource           string          `json:"usageSource,omitempty"`
+	UsageWindow           string          `json:"usageWindow,omitempty"`
+	Notes                 []string        `json:"notes"`
+	PricesLoading         bool            `json:"pricesLoading"`
+	CheckedAt             string          `json:"checkedAt"`
+}
+
+type costsCache struct {
+	mu   sync.Mutex // held while building, so requests share one build
+	at   time.Time
+	last *CostReport
+}
+
+// getCosts godoc
+// @Summary      Where the money goes
+// @Description  What the nodes and volumes cost in a month at the current size, split by namespace and workload into used, held but idle, and not measured, with the free room on nodes and the volumes no pod mounts.
+// @Tags         cluster
+// @Produce      json
+// @Success      200  {object}  CostReport
+// @Failure      500  {object}  map[string]interface{}
+// @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
+// @Router       /costs [get]
+func (s *Server) getCosts(c *gin.Context) {
+	if s.k8sClient == nil {
+		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	report, err := s.costReport(c.Request.Context())
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, report)
+}
+
+func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
+	c := &s.costs
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last != nil && time.Since(c.at) < costsCacheTTL {
+		return c.last, nil
+	}
+	// The result is shared, so one caller going away must not cut it short.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), costsTimeout)
+	defer cancel()
+
+	var (
+		wg         sync.WaitGroup
+		storage    *StorageReport
+		storageErr error
+		snap       *usage.Snapshot
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		storage, storageErr = s.storageReport(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		usageCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+		defer stop()
+		snap = s.usage.Get(usageCtx)
+	}()
+	nodes, err := s.buildTopologyNodes(ctx, costsMaxPods)
+	if err == nil {
+		if price := s.instancePricer(ctx); price != nil {
+			attachTopologyCost(nodes, price)
+		}
+	}
+	wg.Wait()
+	if err != nil {
+		return nil, err
+	}
+	attachTopologyUsage(nodes, snap)
+
+	r := buildCosts(nodes, storage)
+	r.Currency = recommender.Currency(s.config)
+	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+	if snap != nil {
+		r.UsageSource, r.UsageWindow = snap.Source, snap.Window
+	} else {
+		r.Notes = append(r.Notes, "What pods really use is not known: it needs Prometheus (PROMETHEUS_URL) or metrics-server.")
+	}
+	if storageErr != nil {
+		r.Notes = append(r.Notes, "Volumes are not counted, they could not be read: "+storageErr.Error())
+	} else {
+		r.Notes = append(r.Notes, storage.Notes...)
+		r.PricesLoading = storage.PricesLoading
+	}
+	if storageErr == nil && !r.PricesLoading {
+		c.last, c.at = r, time.Now()
+	}
+	return r, nil
+}
+
+// costBook collects what each workload holds.
+type costBook map[string]map[string]*WorkloadCost
+
+func (b costBook) workload(namespace, name string) *WorkloadCost {
+	if b[namespace] == nil {
+		b[namespace] = map[string]*WorkloadCost{}
+	}
+	w := b[namespace][name]
+	if w == nil {
+		w = &WorkloadCost{Name: name}
+		b[namespace][name] = w
+	}
+	return w
+}
+
+func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
+	r := &CostReport{Nodes: len(nodes), Namespaces: []NamespaceCost{}, FreeRoom: []FreeRoom{}, Notes: []string{}}
+	book := costBook{}
+	pools := map[string]*FreeRoom{}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.CostPerHour == nil {
+			r.UnpricedNodes++
+			continue
+		}
+		if estimatedPrice(n.CostSource) {
+			r.EstimatedPriceNodes++
+		}
+		month := *n.CostPerHour * hoursPerMonth
+		r.NodesPerMonth += month
+		shares, ok := podShares(n)
+		if !ok {
+			r.UnsplitPerMonth += month
+			continue
+		}
+		free := 1.0
+		for j, p := range n.Pods {
+			sh := shares[j]
+			free -= sh.held
+			name := p.WorkloadName
+			if name == "" {
+				name = p.Name
+			}
+			w := book.workload(p.Namespace, name)
+			w.Pods++
+			if w.Type == "" {
+				w.Type = p.WorkloadType
+			}
+			cost := CostSplit{CostPerMonth: month * sh.held}
+			if sh.measured {
+				cost.UsedPerMonth = month * sh.used
+				cost.IdlePerMonth = max(cost.CostPerMonth-cost.UsedPerMonth, 0) // rounding
+			} else {
+				cost.UnmeasuredPerMonth = cost.CostPerMonth
+			}
+			w.add(cost)
+			w.NodesPerMonth += cost.CostPerMonth
+			if n.GPUCapacity > 0 {
+				w.GPUNodesPerMonth += cost.CostPerMonth
+			}
+		}
+		pool := pools[n.NodePool]
+		if pool == nil {
+			pool = &FreeRoom{NodePool: n.NodePool}
+			pools[n.NodePool] = pool
+		}
+		pool.Nodes++
+		pool.PoolPerMonth += month
+		pool.CostPerMonth += month * max(free, 0)
+		r.FreePerMonth += month * max(free, 0)
+	}
+	for _, p := range pools {
+		r.FreeRoom = append(r.FreeRoom, *p)
+	}
+	sort.Slice(r.FreeRoom, func(i, j int) bool {
+		a, b := r.FreeRoom[i], r.FreeRoom[j]
+		if a.CostPerMonth != b.CostPerMonth {
+			return a.CostPerMonth > b.CostPerMonth
+		}
+		return a.NodePool < b.NodePool
+	})
+
+	unused := map[string]*NamespaceCost{}
+	if storage != nil {
+		r.StoragePerMonth = storage.Summary.CostPerMonth
+		r.UnpricedVolumes = storage.Summary.Unpriced
+		for _, v := range storage.Volumes {
+			if v.CostPerMonth == nil {
+				continue
+			}
+			if v.State != kubernetes.VolumeInUse || len(v.Workloads) == 0 {
+				ns := unused[v.Namespace]
+				if ns == nil {
+					ns = &NamespaceCost{}
+					unused[v.Namespace] = ns
+				}
+				ns.UnusedVolumes++
+				ns.UnusedVolumesPerMonth += *v.CostPerMonth
+				r.UnusedVolumesPerMonth += *v.CostPerMonth
+				continue
+			}
+			// Several workloads on one volume pay the same part each.
+			part := CostSplit{CostPerMonth: *v.CostPerMonth / float64(len(v.Workloads))}
+			if v.UsedPercent != nil {
+				part.UsedPerMonth = part.CostPerMonth * *v.UsedPercent / 100
+				part.IdlePerMonth = part.CostPerMonth - part.UsedPerMonth
+			} else {
+				part.UnmeasuredPerMonth = part.CostPerMonth
+			}
+			for _, name := range v.Workloads {
+				w := book.workload(v.Namespace, name)
+				w.add(part)
+				w.StoragePerMonth += part.CostPerMonth
+			}
+		}
+	}
+
+	for namespace := range unused {
+		if book[namespace] == nil {
+			book[namespace] = map[string]*WorkloadCost{}
+		}
+	}
+	for namespace, workloads := range book {
+		ns := NamespaceCost{Name: namespace, Workloads: make([]WorkloadCost, 0, len(workloads))}
+		if u := unused[namespace]; u != nil {
+			ns.UnusedVolumes, ns.UnusedVolumesPerMonth = u.UnusedVolumes, u.UnusedVolumesPerMonth
+		}
+		for _, w := range workloads {
+			ns.add(w.CostSplit)
+			ns.Workloads = append(ns.Workloads, *w)
+		}
+		sort.Slice(ns.Workloads, func(i, j int) bool {
+			a, b := ns.Workloads[i], ns.Workloads[j]
+			if a.CostPerMonth != b.CostPerMonth {
+				return a.CostPerMonth > b.CostPerMonth
+			}
+			return a.Name < b.Name
+		})
+		r.add(ns.CostSplit)
+		r.Namespaces = append(r.Namespaces, ns)
+	}
+	sort.Slice(r.Namespaces, func(i, j int) bool {
+		a, b := r.Namespaces[i], r.Namespaces[j]
+		ca, cb := a.CostPerMonth+a.UnusedVolumesPerMonth, b.CostPerMonth+b.UnusedVolumesPerMonth
+		if ca != cb {
+			return ca > cb
+		}
+		return a.Name < b.Name
+	})
+	r.CostPerMonth = r.NodesPerMonth + r.StoragePerMonth
+	if r.UnpricedNodes > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%s no known price and %s left out.", have(r.UnpricedNodes, "node"), isAre(r.UnpricedNodes)))
+	}
+	if r.UnsplitPerMonth > 0 {
+		r.Notes = append(r.Notes, "Some nodes do not say how large they are, so their cost is in the total but not split.")
+	}
+	return r
+}
+
+// podShare is the part of a node a pod holds and really uses, from 0 to 1.
+type podShare struct {
+	held, used float64
+	measured   bool
+}
+
+// podShares splits a node among its pods. A pod holds what it requests, or
+// what it uses when that is more, as a share of the CPU and of the memory that
+// pods can have; half the price of the node goes by each. On a GPU node the
+// price is that of the GPUs, so it goes to the pods that hold them. Pods never
+// hold more than the node together. ok is false for a node of unknown size.
+func podShares(n *TopologyNode) (shares []podShare, ok bool) {
+	shares = make([]podShare, len(n.Pods))
+	total := 0.0
+	if n.GPUCapacity > 0 {
+		for i, p := range n.Pods {
+			shares[i].held = gpuShare(n, p)
+			// A pod without a GPU holds none of the price; nothing to measure.
+			total += shares[i].held
+		}
+	} else {
+		if n.CPUUsage == nil || n.MemoryUsage == nil || n.CPUUsage.Allocatable <= 0 || n.MemoryUsage.Allocatable <= 0 {
+			return nil, false
+		}
+		cpu, memory := n.CPUUsage.Allocatable, n.MemoryUsage.Allocatable
+		for i, p := range n.Pods {
+			s := &shares[i]
+			held := [2]float64{p.Requests.CPUCores, p.Requests.MemoryGiB}
+			if p.Usage != nil {
+				s.measured = true
+				s.used = (p.Usage.CPUCores/cpu + p.Usage.MemoryGiB/memory) / 2
+				held = [2]float64{max(held[0], p.Usage.CPUCores), max(held[1], p.Usage.MemoryGiB)}
+			}
+			s.held = (held[0]/cpu + held[1]/memory) / 2
+			total += s.held
+		}
+	}
+	if total > 1 {
+		for i := range shares {
+			shares[i].held /= total
+			shares[i].used /= total
+		}
+	}
+	return shares, true
+}
+
+func gpuShare(n *TopologyNode, p TopologyPod) float64 {
+	if n.GPUMemTotalMiB > 0 && p.Requests.GPUMemMiB > 0 {
+		return p.Requests.GPUMemMiB / n.GPUMemTotalMiB
+	}
+	return p.Requests.GPU / n.GPUCapacity
+}
+
+func estimatedPrice(source string) bool {
+	switch recommender.PricingSource(source) {
+	case recommender.PricingSourceAWSPricingAPI, recommender.PricingSourceScaleway, recommender.PricingSourceSpotMarket:
+		return false
+	}
+	return true
+}
+
+func have(n int, word string) string {
+	if n == 1 {
+		return "1 " + word + " has"
+	}
+	return count(n, word) + " have"
+}
+
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
+}

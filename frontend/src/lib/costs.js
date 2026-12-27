@@ -1,0 +1,94 @@
+// Helpers for the Costs page (GET /costs): a month of the cluster, by who
+// holds it and what it pays for.
+
+// slices splits the whole month into what it pays for. Only what has an amount.
+export function slices(data) {
+  return [
+    { id: 'used', label: 'Really used', value: data.usedPerMonth },
+    { id: 'idle', label: 'Requested, not used', value: data.idlePerMonth },
+    { id: 'unmeasured', label: 'Requested, not measured', value: data.unmeasuredPerMonth },
+    { id: 'free', label: 'Free room on nodes', value: data.freePerMonth },
+    { id: 'orphan', label: 'Volumes no pod uses', value: data.unusedVolumesPerMonth },
+    { id: 'unsplit', label: 'Not split', value: data.unsplitPerMonth },
+  ].filter((s) => s.value > 0);
+}
+
+export const totalOf = (ns) => ns.costPerMonth + ns.unusedVolumesPerMonth;
+
+const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, unmeasured: c.unmeasuredPerMonth });
+
+// tilesOf is what the map draws: every namespace and the free room of every
+// NodePool, or the workloads of one namespace.
+export function tilesOf(data, namespace) {
+  const ns = namespace && data.namespaces.find((n) => n.name === namespace);
+  const tiles = ns
+    ? [
+      ...ns.workloads.map((w) => ({ id: `w/${w.name}`, label: w.name, value: w.costPerMonth, ...parts(w) })),
+      { id: 'orphan', kind: 'orphan', label: 'Volumes no pod uses', value: ns.unusedVolumesPerMonth },
+    ]
+    : [
+      ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth })),
+      ...data.freeRoom.map((p) => ({ id: `free/${p.nodePool}`, kind: 'free', label: `Free room, ${p.nodePool || 'nodes without a NodePool'}`, value: p.costPerMonth })),
+    ];
+  return tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
+}
+
+const worst = (row, side) => {
+  const sum = row.reduce((a, t) => a + t.area, 0);
+  return Math.max(...row.map((t) => Math.max((side * side * t.area) / (sum * sum), (sum * sum) / (side * side * t.area))));
+};
+
+// treemap lays the tiles (largest first) out in a width × height box, each as
+// large as its value and as square as it goes (Bruls, Huizing and Van Wijk).
+export function treemap(tiles, width, height) {
+  const sum = tiles.reduce((a, t) => a + t.value, 0);
+  if (!(sum > 0) || !(width > 0) || !(height > 0)) return [];
+  const rest = tiles.map((t) => ({ ...t, area: (t.value / sum) * width * height }));
+  const out = [];
+  let box = { x: 0, y: 0, w: width, h: height };
+  while (rest.length > 0) {
+    const { x, y, w, h } = box;
+    const side = Math.min(w, h);
+    const row = [rest.shift()];
+    while (rest.length > 0 && worst([...row, rest[0]], side) <= worst(row, side)) row.push(rest.shift());
+    const thick = row.reduce((sofar, t) => sofar + t.area, 0) / side;
+    let at = 0;
+    for (const { area, ...t } of row) {
+      const long = area / thick;
+      out.push(w >= h ? { ...t, x, y: y + at, w: thick, h: long } : { ...t, x: x + at, y, w: long, h: thick });
+      at += long;
+    }
+    box = w >= h ? { x: x + thick, y, w: w - thick, h } : { x, y: y + thick, w, h: h - thick };
+  }
+  return out;
+}
+
+export const SORTS = [
+  { id: 'cost', label: 'Costs the most' },
+  { id: 'idle', label: 'Most requested and not used' },
+];
+
+// workloadRows is every workload, of one namespace or all, that has a cost and
+// matches the text.
+export function workloadRows(data, { namespace = '', text = '', sort = 'cost' } = {}) {
+  const t = text.trim().toLowerCase();
+  const by = sort === 'idle' ? 'idlePerMonth' : 'costPerMonth';
+  return data.namespaces
+    .filter((n) => !namespace || n.name === namespace)
+    .flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })))
+    .filter((w) => w[by] > 0 && (!t || `${w.namespace}/${w.name}`.toLowerCase().includes(t)))
+    .sort((a, b) => b[by] - a[by] || `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`));
+}
+
+// outOf100 says what part of the month is really used, null when too little of
+// what is held is measured to say.
+export function outOf100(data) {
+  const held = data.usedPerMonth + data.idlePerMonth + data.unmeasuredPerMonth;
+  if (!(data.costPerMonth > 0) || held <= 0 || data.unmeasuredPerMonth + data.unsplitPerMonth > data.costPerMonth * 0.1) return null;
+  return Math.round((data.usedPerMonth / data.costPerMonth) * 100);
+}
+
+export function percent(value, total) {
+  const p = total > 0 ? (value / total) * 100 : 0;
+  return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`;
+}

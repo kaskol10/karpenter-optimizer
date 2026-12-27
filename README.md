@@ -30,8 +30,9 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 🌗 **Dark/Light Theme**: sun/moon toggle in the header (persisted, defaults to system preference, no flash on first paint) — every view, chart, and table is themed through semantic tokens
 - 🖼️ **Polished UI States**: consistent empty-state cards with retry actions, loading skeletons that avoid layout shift, and error banners with retry across every tab
 - ⌘ **Command palette** (⌘K / Ctrl+K): jump to any page, node, pod, GPU or model by typing part of its name, or type `drain <node>`, `logs <pod>` or `fit 40GiB 3`. The header also shows one status line: cluster connection, Karpenter, last refresh and firing alerts
+- 💰 **Costs**: where a month of the cluster goes, by namespace and workload: what is really used, what is requested and not used, the free room on nodes and the volumes no pod uses
 - 💾 **Storage**: what the cluster's volumes cost, how much of them holds data and which ones no pod uses. EBS list prices need no AWS key; how full a volume is comes from Prometheus (optional)
-- 🧭 **Three areas**: **Cluster** (Overview, Nodes, Topology, Storage, Disruptions), **Inference** (Serving, Gateway) and **Optimize** (Recommendations, Workloads). Every page has its own path (`/cluster/topology`, `/inference/gateway`) and an area remembers the page you last had open in it. Old `?tab=` links still work: they redirect to the new paths
+- 🧭 **Three areas**: **Cluster** (Overview, Costs, Nodes, Topology, Storage, Disruptions), **Inference** (Serving, Gateway) and **Optimize** (Recommendations, Workloads). Every page has its own path (`/cluster/topology`, `/inference/gateway`) and an area remembers the page you last had open in it. Old `?tab=` links still work: they redirect to the new paths
 - 🔍 **Cluster-Wide Log Explorer**: a **Logs** drawer over any page (header button, or a pod's Logs link in Topology and Serving, `?logs=namespace/name`). Pick **any pod** in the cluster and read/analyze its logs — container selection, tail/since/previous-container controls, search with match highlighting, and AI (or built-in heuristic) analysis of error lines with actionable recommendations. Karpenter's structured error logs get the dedicated Karpenter analysis; everything else is analyzed generically
 - 🎮 **GPU Allocation Visualization**: See GPU count, memory, and allocation per node, pod, and cluster (allocation-based, no DCGM/Prometheus). GPU count/memory read from node labels (`nvidia.com/gpu.count`, `nvidia.com/gpu.memory`); HAMi/KAI memory partitioning aware (`nvidia.com/gpumem` + `hami.io/vgpu-devices-allocated`) — when HAMi is detected, GPU usage is reported as **memory % in use** plus a **GPU pod** count (fractional-GPU friendly)
 - 🤖 **LLM Serving Health**: A "Serving" tab probes in-cluster vLLM/sglang pods to show inference health — model, KV cache %, running/waiting, TTFT (mean/p95), end-to-end latency (mean/p95), preemptions, token throughput, and request rate. Each card shows a one-glance status (OK/Busy/Slow/Under pressure) with fix hints, where the model runs (node, instance type, GPU model, and the specific GPU card UUID on HAMi/KAI clusters), one row per model with a **Needs attention** triage list on top, an estimated **cost per 1M tokens** per model (its replicas' share of their nodes' GPUs at the node's price) compared with what a hosted API charges for the same model (OpenRouter's public price list, fetched daily; hidden without internet egress), an estimated **traffic headroom** before KV-cache pressure (fitted from serving history), and collapsible per-metric trend sparklines (1h/6h/24h) with a "last issue seen" marker for historical traceability
@@ -68,6 +69,11 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 *Monitor Karpenter node disruptions and identify blocked deletions with PDB visibility*
 
 Auto-refreshes every 60s (toggleable). Shows how much a stuck node is still costing (`$X/hr`, spot-aware) plus a cluster-level "still billed" summary, and lists recently-terminated nodes from the `disruptions/recent` endpoint. Node/PDB/pod names are click-to-copy.
+
+### Costs
+![Costs](docs/images/costs.png)
+
+*Each namespace is as large as what it costs, and filled as far as that is really used (example data)*
 
 ### Storage
 ![Storage](docs/images/storage.png)

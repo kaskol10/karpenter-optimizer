@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import React from 'react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axios from 'axios';
+import CostsPage from './CostsPage';
+
+vi.mock('axios', () => ({ default: { get: vi.fn() } }));
+
+const w = (name, used, idle, rest = {}) => ({ name, pods: 1, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: 0, costPerMonth: used + idle, nodesPerMonth: used + idle, storagePerMonth: 0, ...rest });
+const data = {
+  currency: 'USD', notes: [], pricesLoading: false, nodes: 3, unpricedNodes: 0, unpricedVolumes: 0, estimatedPriceNodes: 1, usageSource: 'prometheus', usageWindow: 'p95 over 24h',
+  costPerMonth: 200, nodesPerMonth: 180, storagePerMonth: 20, usedPerMonth: 50, idlePerMonth: 90, unmeasuredPerMonth: 0, freePerMonth: 55, unusedVolumesPerMonth: 5, unsplitPerMonth: 0,
+  namespaces: [
+    { ...w('shop', 30, 70), unusedVolumes: 1, unusedVolumesPerMonth: 5, workloads: [w('web', 28, 32, { pods: 3 }), w('orders-db', 2, 38, { nodesPerMonth: 25, storagePerMonth: 15 })] },
+    { ...w('ops', 20, 20), unusedVolumes: 0, unusedVolumesPerMonth: 0, workloads: [w('metrics', 20, 20)] },
+  ],
+  freeRoom: [{ nodePool: 'general', nodes: 3, costPerMonth: 55, poolPerMonth: 180 }],
+};
+const names = () => within(screen.getByRole('list', { name: 'Workloads by cost' })).getAllByRole('listitem').map((li) => li.querySelector('p').textContent);
+
+describe('CostsPage', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/cluster/costs'));
+  afterEach(() => vi.clearAllMocks());
+
+  test('the month, what it pays for and who holds it', async () => {
+    axios.get.mockResolvedValue({ data });
+    render(<CostsPage />);
+    expect(await screen.findByText("$200.00 a month at today's size")).toBeInTheDocument();
+    expect(screen.getByText(/Of every \$100, \$25 pays for what is really used/)).toBeInTheDocument();
+    const bill = screen.getByRole('list', { name: 'What the month pays for' });
+    expect(within(bill).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Really used$50.0025%', 'Requested, not used$90.0045%', 'Free room on nodes$55.0028%', 'Volumes no pod uses$5.003%',
+    ]);
+    expect(screen.getByRole('button', { name: 'shop, $105.00 a month, 29% really used' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Free room, general, $55.00 a month' })).toBeInTheDocument();
+    expect(names()).toEqual(['web', 'metrics', 'orders-db']);
+    expect(screen.getByText(/For 1 node the hourly price is an estimate too/)).toBeInTheDocument();
+  });
+
+  test('opens a namespace, and goes back', async () => {
+    axios.get.mockResolvedValue({ data });
+    const user = userEvent.setup();
+    const onOpenPath = vi.fn();
+    render(<CostsPage onOpenPath={onOpenPath} />);
+    await user.click(await screen.findByRole('button', { name: /^shop, / }));
+    expect(screen.getByText('shop: $105.00 a month')).toBeInTheDocument();
+    expect(window.location.search).toBe('?namespace=shop');
+    expect(screen.getByRole('img', { name: 'web, $60.00 a month, 47% really used' })).toBeInTheDocument();
+    expect(names()).toEqual(['web', 'orders-db']);
+    await user.click(screen.getByRole('link', { name: 'See them' }));
+    expect(onOpenPath).toHaveBeenCalledWith('/cluster/storage?show=unused&find=shop');
+    await user.click(screen.getByRole('button', { name: 'All namespaces' }));
+    await user.click(screen.getByRole('button', { name: 'ops' }));
+    expect(names()).toEqual(['metrics']);
+  });
+
+  test('orders by what is not used and finds a workload', async () => {
+    axios.get.mockResolvedValue({ data });
+    const user = userEvent.setup();
+    render(<CostsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Most requested and not used' }));
+    expect(names()).toEqual(['orders-db', 'web', 'metrics']);
+    await user.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByText('No workload matches.')).toBeInTheDocument();
+  });
+
+  test('does not claim a share without measurements', async () => {
+    const plain = (c) => ({ ...c, usedPerMonth: 0, idlePerMonth: 0, unmeasuredPerMonth: c.costPerMonth });
+    const bare = { ...data, usedPerMonth: 0, idlePerMonth: 0, unmeasuredPerMonth: 140, usageWindow: undefined, notes: ['It needs Prometheus.'], namespaces: data.namespaces.map((n) => ({ ...plain(n), workloads: n.workloads.map(plain) })) };
+    axios.get.mockResolvedValue({ data: bare });
+    render(<CostsPage />);
+    expect(await screen.findByText('It needs Prometheus.')).toBeInTheDocument();
+    expect(screen.queryByText(/Of every/)).not.toBeInTheDocument();
+    expect(screen.getAllByText('use not measured')).toHaveLength(3);
+  });
+
+  test('says when there is no price, and when it fails', async () => {
+    axios.get.mockResolvedValueOnce({ data: { ...data, costPerMonth: 0, notes: ['3 nodes have no known price and are left out.'] } });
+    const { unmount } = render(<CostsPage />);
+    expect(await screen.findByText('3 nodes have no known price and are left out.')).toBeInTheDocument();
+    unmount();
+    axios.get.mockRejectedValueOnce(new Error('no answer'));
+    render(<CostsPage />);
+    expect(await screen.findByText('no answer')).toBeInTheDocument();
+  });
+});
