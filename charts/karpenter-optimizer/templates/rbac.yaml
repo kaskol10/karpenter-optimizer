@@ -30,6 +30,13 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
+  # Read volumes and their type, for the Storage page (cost, volumes nobody uses)
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
   # Read workloads: Deployments, StatefulSets, DaemonSets
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "daemonsets"]

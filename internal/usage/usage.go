@@ -59,6 +59,10 @@ const (
 	promCPUQuery = `quantile_over_time(0.95, (sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])))[24h:5m])`
 	promMemQuery = `quantile_over_time(0.95, (sum by (namespace, pod) (container_memory_working_set_bytes{container!="",container!="POD"}))[24h:5m])`
 	promGPUQuery = `max by (UUID) (DCGM_FI_DEV_FB_USED)`
+
+	// What the kubelet of the node that mounts a volume reports, now.
+	promVolumeUsedQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)`
+	promVolumeSizeQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)`
 )
 
 // Prometheus reads usage from a Prometheus HTTP API.
@@ -173,6 +177,37 @@ func (p *Prometheus) query(ctx context.Context, q string) ([]promSample, error) 
 			continue
 		}
 		out = append(out, promSample{Metric: r.Metric, Value: v})
+	}
+	return out, nil
+}
+
+// VolumeUsage is how full the file system of a volume is.
+type VolumeUsage struct {
+	UsedGiB float64
+	SizeGiB float64 // of the file system, a little less than the disk
+}
+
+// Volumes reads how full each mounted volume is, keyed "namespace/claim". A
+// volume that no pod mounts has no reading.
+func (p *Prometheus) Volumes(ctx context.Context) (map[string]VolumeUsage, error) {
+	used, err := p.query(ctx, promVolumeUsedQuery)
+	if err != nil {
+		return nil, err
+	}
+	sizes, err := p.query(ctx, promVolumeSizeQuery)
+	if err != nil {
+		return nil, err
+	}
+	key := func(s promSample) string { return s.Metric["namespace"] + "/" + s.Metric["persistentvolumeclaim"] }
+	bySize := map[string]float64{}
+	for _, s := range sizes {
+		bySize[key(s)] = s.Value / (1 << 30)
+	}
+	out := map[string]VolumeUsage{}
+	for _, s := range used {
+		if size := bySize[key(s)]; size > 0 {
+			out[key(s)] = VolumeUsage{UsedGiB: s.Value / (1 << 30), SizeGiB: size}
+		}
 	}
 	return out, nil
 }

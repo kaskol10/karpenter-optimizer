@@ -98,6 +98,7 @@ type attentionInput struct {
 	savings     []recommender.NodePoolCapacityRecommendation
 	price       nodePrice
 	spot        *spotmarket.Market
+	storage     *StorageReport
 }
 
 type attentionCache struct {
@@ -170,6 +171,9 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	in.disruptions, err = s.k8sClient.GetNodeDisruptions(ctx, 24)
 	check("Node disruptions", err)
 
+	in.storage, err = s.storageReport(ctx)
+	check("Volumes", err)
+
 	in.serving, err = s.servingHealth(ctx)
 	if err != nil || len(in.serving) > 0 {
 		check("Model servers", err)
@@ -233,6 +237,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, alertItems(in, items)...)
 	items = append(items, spotRiskItems(in)...)
 	items = append(items, idleGPUItems(in, dead)...)
+	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
 
 	rank := map[string]int{severityCritical: 0, severityWarning: 1, severitySaving: 2}

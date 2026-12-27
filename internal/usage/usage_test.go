@@ -251,3 +251,26 @@ func TestPrometheusTenantHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestPrometheusVolumes(t *testing.T) {
+	t.Parallel()
+	sample := func(claim, value string) string {
+		return fmt.Sprintf(`{"metric":{"namespace":"shop","persistentvolumeclaim":%q},"value":[0,%q]}`, claim, value)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		result := sample("db", "1073741824") + "," + sample("no-size", "5")
+		if strings.Contains(r.Form.Get("query"), "capacity") {
+			result = sample("db", "4294967296")
+		}
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s]}}`, result)
+	}))
+	defer srv.Close()
+	got, err := NewPrometheus(srv.URL).Volumes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !near(got["shop/db"].UsedGiB, 1) || !near(got["shop/db"].SizeGiB, 4) {
+		t.Errorf("Volumes() = %+v", got)
+	}
+}

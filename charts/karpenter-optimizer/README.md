@@ -282,6 +282,7 @@ kubectl get svc -n karpenter-optimizer
 The chart creates a ClusterRole and ClusterRoleBinding with the following permissions:
 
 - Read nodes, pods, namespaces
+- Read volume claims, volumes and storage classes (Storage page)
 - Read Karpenter NodePools
 - Read events and PodDisruptionBudgets
 

@@ -13,6 +13,7 @@ export const AREAS = [
       { id: 'overview', label: 'Overview' },
       { id: 'nodes', label: 'Nodes' },
       { id: 'topology', label: 'Topology' },
+      { id: 'storage', label: 'Storage' },
       { id: 'disruptions', label: 'Disruptions' },
     ],
   },
