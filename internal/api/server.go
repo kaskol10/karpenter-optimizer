@@ -155,6 +155,10 @@ type Server struct {
 	volumeUsage volumeReader
 	storage     storageCache
 	costs       costsCache
+
+	// usageHistory is what containers used over days; nil without PROMETHEUS_URL.
+	usageHistory *usageHistory
+	requests     requestsCache
 }
 
 // learningAgent returns the process-wide LearningAgent, constructing it (once)
@@ -285,6 +289,7 @@ func NewServer(cfg *config.Config) *Server {
 		prom := usage.NewPrometheus(cfg.PrometheusURL)
 		prom.Tenant = cfg.PrometheusTenant
 		server.volumeUsage = prom
+		server.usageHistory = &usageHistory{reader: prom}
 	}
 	if k8sClient != nil && server.placementWindow > 0 {
 		server.placementHistory = placementhistory.New(server.placementWindow, placementKeyEvery)
@@ -531,6 +536,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/savings", s.getSavings)
 		protected.GET("/storage", s.getStorage)
 		protected.GET("/costs", s.getCosts)
+		protected.GET("/requests", s.getRequests)
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)
 		protected.GET("/footprint/estimate", s.getFootprintEstimate)

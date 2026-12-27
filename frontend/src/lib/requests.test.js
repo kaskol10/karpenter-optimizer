@@ -1,0 +1,48 @@
+import { describe, expect, test } from 'vitest';
+import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, shortfall } from './requests';
+
+const fit = (request, used, suggested = request) => ({ request, used, suggested });
+const w = (name, cpu, memory, rest = {}) => ({ namespace: 'shop', type: 'deployment', name, pods: 1, lower: cpu.suggested < cpu.request, raise: memory.suggested > memory.request, containers: [{ name: 'app', cpu, memory }], ...rest });
+const web = w('web', fit(0.5, 0.05, 0.06), fit(1, 0.9));
+const db = w('db', fit(0.5, 0.05, 0.06), fit(1, 2, 2.5), { pods: 3 });
+const cache = w('cache', fit(0.1, 0.1), fit(0, 1.5, 1.875));
+
+describe('requests', () => {
+  test('rows keep the order of the backend, or put the largest shortfall first', () => {
+    expect(rowsOf([web, db, cache], 'lower').map((r) => r.name)).toEqual(['web', 'db']);
+    expect(rowsOf([cache, web, db], 'raise').map((r) => r.name)).toEqual(['db', 'cache']);
+    expect(rowsOf([web, db], 'nonsense', ' SHOP/W').map((r) => r.name)).toEqual(['web']);
+    expect([shortfall(db), shortfall(web)]).toEqual([3, 0]);
+  });
+
+  test('quantities for Kubernetes and for people', () => {
+    expect([cpuQuantity(0.06), cpuQuantity(1.3), cpuQuantity(2)]).toEqual(['60m', '1300m', '2']);
+    expect([memoryQuantity(0.25), memoryQuantity(1.125), memoryQuantity(4)]).toEqual(['256Mi', '1152Mi', '4Gi']);
+    expect([cpuText(0), cpuText(0.0001), cpuText(0.25), cpuText(1), cpuText(14.41)]).toEqual(['0m', '1m', '250m', '1 core', '14.4 cores']);
+    expect([memoryText(0), memoryText(0.25), memoryText(5.93)]).toEqual(['0 MiB', '256 MiB', '5.9 GiB']);
+  });
+
+  test('the YAML has only the containers that change', () => {
+    const both = { containers: [...db.containers, { name: 'side', cpu: fit(0.1, 0.1), memory: fit(1, 1) }, { name: 'agent', cpu: fit(0, 0.01), memory: fit(0, 1, 1.25) }] };
+    expect(requestsYaml(both)).toBe([
+      '- name: app', '  resources:', '    requests:', '      cpu: 60m', '      memory: 2560Mi',
+      '- name: agent', '  resources:', '    requests:', '      memory: 1280Mi',
+    ].join('\n'));
+  });
+
+  test('gauges are drawn against the largest figure', () => {
+    expect(gauge(fit(1, 0.25, 0.5))).toEqual({ request: 100, used: 25, suggested: 50 });
+    expect(gauge(fit(0, 0))).toEqual({ request: 0, used: 0, suggested: 0 });
+  });
+
+  test('the headline claims only the nodes that the change adds', () => {
+    const money = (v) => `$${v}`;
+    const data = (now, after, workloads = [web, db]) => ({ workloads, spareNow: { nodes: now, costPerMonth: now * 50 }, spareAfter: { nodes: after, costPerMonth: after * 50 } });
+    expect(headline(data(1, 3), money)).toBe('Requests that fit could free 2 nodes, $100 a month');
+    expect(headline({ workloads: [web], spareNow: { nodes: 0, costPerMonth: 0 }, spareAfter: { nodes: 1, costPerMonth: 0 } }, money)).toBe('Requests that fit could free 1 node');
+    expect(headline(data(1, 1), money)).toBe('2 workloads request much more than they use');
+    expect(headline(data(0, 0, [web]), money)).toBe('1 workload requests much more than it uses');
+    expect(headline(data(0, 0, [cache]), money)).toBe('Some workloads use more than they request');
+    expect(headline(data(0, 0, []), money)).toBe('Requests fit what the workloads use');
+  });
+});
