@@ -45,6 +45,8 @@ const (
 	// defaults.
 	kvPressurePct   = 85.0
 	gatewayErrorPct = 5.0
+	// gatewayMinFailed requests must fail before a rate means anything.
+	gatewayMinFailed = 5
 	// riskyBand is the interruption band from which Spot nodes are listed:
 	// 15-20% or more.
 	riskyBand = 3
@@ -446,26 +448,28 @@ func gatewayItems(in attentionInput) []AttentionItem {
 		if g.Error != "" {
 			item.Evidence = []string{sentence(g.Error)}
 		}
-	case g.ErrorRatePct != nil && *g.ErrorRatePct > gatewayErrorPct:
+	case gatewayFailing(g):
+		r := *g.Recent
+		when := recentText(r.Minutes)
 		item.Severity = severityWarning
-		item.Title = fmt.Sprintf("%.1f%% of the gateway's requests failed", *g.ErrorRatePct)
-		item.Evidence = []string{fmt.Sprintf("%d of %d since its pods started.", g.FailedRequests, g.TotalRequests)}
-		failing := failingModels(g)
+		item.Title = fmt.Sprintf("%.1f%% of the gateway's requests failed", *r.ErrorRatePct)
+		item.Evidence = []string{fmt.Sprintf("%d of %d in the last %s.", r.FailedRequests, r.TotalRequests, when)}
+		failing := failingModels(g.Recent)
 		if len(failing) == 0 {
 			break
 		}
-		if worst := failing[0]; worst.FailedRequests*2 >= g.FailedRequests {
+		if worst := failing[0]; worst.FailedRequests*2 >= r.FailedRequests {
 			item.Title = fmt.Sprintf("%.1f%% of the requests to %s failed", *worst.ErrorRatePct, worst.Model)
-			item.Evidence = []string{fmt.Sprintf("%d of %d since the gateway's pods started.", worst.FailedRequests, worst.RequestsTotal)}
+			item.Evidence = []string{fmt.Sprintf("%d of %d in the last %s.", worst.FailedRequests, worst.TotalRequests, when)}
 			failing = failing[1:]
-			g = withoutModel(g, worst)
+			r = withoutModel(r, worst)
 		}
 		for _, m := range failing[:min(len(failing), maxNames)] {
-			item.Evidence = append(item.Evidence, fmt.Sprintf("%s: %d of %d failed.", m.Model, m.FailedRequests, m.RequestsTotal))
-			g = withoutModel(g, m)
+			item.Evidence = append(item.Evidence, fmt.Sprintf("%s: %d of %d failed.", m.Model, m.FailedRequests, m.TotalRequests))
+			r = withoutModel(r, m)
 		}
-		if g.TotalRequests > 0 {
-			item.Evidence = append(item.Evidence, fmt.Sprintf("Everything else: %d of %d failed.", g.FailedRequests, g.TotalRequests))
+		if r.TotalRequests > 0 {
+			item.Evidence = append(item.Evidence, fmt.Sprintf("Everything else: %d of %d failed.", r.FailedRequests, r.TotalRequests))
 		}
 	default:
 		return nil
@@ -473,11 +477,25 @@ func gatewayItems(in attentionInput) []AttentionItem {
 	return []AttentionItem{item}
 }
 
+// gatewayFailing is true when more than gatewayErrorPct of the recent requests
+// failed, and not just one or two of a quiet hour.
+func gatewayFailing(g *litellm.GatewayHealth) bool {
+	r := g.Recent
+	return r != nil && r.ErrorRatePct != nil && *r.ErrorRatePct > gatewayErrorPct && r.FailedRequests >= gatewayMinFailed
+}
+
+func recentText(minutes int) string {
+	if minutes >= 60 {
+		return "hour"
+	}
+	return fmt.Sprintf("%d minutes", minutes)
+}
+
 // failingModels are the models that fail more often than gatewayErrorPct, the
 // one with most failures first.
-func failingModels(g *litellm.GatewayHealth) []litellm.ModelStat {
-	var out []litellm.ModelStat
-	for _, m := range g.Models {
+func failingModels(r *litellm.RecentTraffic) []litellm.RecentModel {
+	var out []litellm.RecentModel
+	for _, m := range r.Models {
 		if m.ErrorRatePct != nil && *m.ErrorRatePct > gatewayErrorPct {
 			out = append(out, m)
 		}
@@ -487,10 +505,10 @@ func failingModels(g *litellm.GatewayHealth) []litellm.ModelStat {
 }
 
 // withoutModel is the requests that are left without those of m.
-func withoutModel(g *litellm.GatewayHealth, m litellm.ModelStat) *litellm.GatewayHealth {
-	return &litellm.GatewayHealth{
-		TotalRequests:  max(g.TotalRequests-m.RequestsTotal, 0),
-		FailedRequests: max(g.FailedRequests-m.FailedRequests, 0),
+func withoutModel(r litellm.RecentTraffic, m litellm.RecentModel) litellm.RecentTraffic {
+	return litellm.RecentTraffic{
+		TotalRequests:  max(r.TotalRequests-m.TotalRequests, 0),
+		FailedRequests: max(r.FailedRequests-m.FailedRequests, 0),
 	}
 }
 

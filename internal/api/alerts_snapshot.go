@@ -96,8 +96,10 @@ func (s *Server) buildAlertSnapshot(ctx context.Context, disruptions []kubernete
 	if s.k8sClient != nil {
 		if gw, err := s.gatewayHealth(ctx); err == nil && gw != nil && (gw.Online || gw.Pods > 0) {
 			snap.GatewayOnline = gw.Online
-			if gw.ErrorRatePct != nil {
-				snap.GatewayErrorRatePct = *gw.ErrorRatePct
+			// The last hour, not since the pods started: a new outage counts at
+			// once, and an old one stops counting.
+			if r := gw.Recent; r != nil && r.ErrorRatePct != nil && r.FailedRequests >= gatewayMinFailed {
+				snap.GatewayErrorRatePct = *r.ErrorRatePct
 			}
 			snap.GatewayRejectedTotal = gw.AdmissionRejected
 		}

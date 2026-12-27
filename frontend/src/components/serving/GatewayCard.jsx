@@ -7,7 +7,7 @@ import { GatewayFlow } from './GatewayFlow';
 import { formatTokens } from './shared';
 
 // GatewayCard renders aggregated LiteLLM AI-gateway health: a row of stat
-// tiles (in-flight, admission queue, 503 rejections, error rate, E2E p95,
+// tiles (in-flight, admission queue, 503 rejections, failed lately, E2E p95,
 // gateway overhead p95, requests/s) and a breakdown table. The breakdown can be
 // grouped by App / API key / Team and shown per-model or per-app. When the
 // gateway's /metrics requires auth it shows an actionable 401 hint instead of
@@ -20,6 +20,19 @@ export const SPLIT_DIMS = [
 ];
 
 const splitDimFor = (key) => SPLIT_DIMS.find((d) => d.key === key) || SPLIT_DIMS[0];
+
+// errorTile is the share of requests that failed lately. The counters of the
+// gateway go back to the start of its pods, which says little about now.
+function errorTile({ recent }) {
+  if (!recent) return { label: 'Failed lately', tip: 'Shown a few minutes after this app starts to watch the gateway.', value: 'n/a' };
+  const when = recent.minutes >= 60 ? 'last hour' : `last ${recent.minutes} min`;
+  return {
+    label: `Failed, ${when}`,
+    tip: `${recent.failedRequests} of ${recent.totalRequests} requests failed.`,
+    value: recent.errorRatePct == null ? 'n/a' : `${recent.errorRatePct.toFixed(1)}%`,
+    warn: (recent.errorRatePct ?? 0) >= 5,
+  };
+}
 
 export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app', onSplitChange }) {
   const [expandedModels, setExpandedModels] = useState(() => ({}));
@@ -52,7 +65,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
     { label: 'In-flight', tip: 'Requests currently being processed by the gateway across all replicas.', value: gateway.inFlightRequests, num: true },
     { label: 'Queued', tip: 'Requests held in the gateway admission queue, waiting to be forwarded to a backend. Consistently > 0 means backends can\'t keep up.', value: gateway.admissionQueued, num: true, warn: (gateway.admissionQueued ?? 0) > 0 },
     { label: '503 rejections', tip: 'Requests rejected with HTTP 503 by the gateway admission control (rate/limit exceeded).', value: gateway.admissionRejected, num: true, warn: (gateway.admissionRejected ?? 0) > 0 },
-    { label: 'Error rate', tip: 'Share of total requests that failed, across all models.', value: gateway.errorRatePct !== null && gateway.errorRatePct !== undefined ? `${gateway.errorRatePct.toFixed(1)}%` : 'n/a', warn: (gateway.errorRatePct ?? 0) >= 5 },
+    errorTile(gateway),
     { label: 'E2E p95', tip: '95th-percentile end-to-end request latency (model inference + gateway). Worst case across replicas.', value: gateway.e2eP95Seconds != null ? `${gateway.e2eP95Seconds.toFixed(2)}s` : 'n/a' },
     { label: 'Overhead p95', tip: '95th-percentile time the gateway itself spent processing a request (routing/auth/billing), excluding model inference. High values point at the gateway, not the model.', value: gateway.overheadP95Seconds != null ? `${gateway.overheadP95Seconds.toFixed(3)}s` : 'n/a' },
     { label: 'Requests/s', tip: 'Gateway-wide request rate, derived from counter diffs between probes.', value: gateway.requestsPerSec != null ? gateway.requestsPerSec.toFixed(1) : 'n/a' },
@@ -144,7 +157,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
                       <th className="py-1 pr-2">Model</th>
                       <th className="py-1 pr-2 text-right">Req/s</th>
                       <th className="py-1 pr-2 text-right">Req total</th>
-                      <th className="py-1 pr-2 text-right" title="Failed requests as a share of total">Err %</th>
+                      <th className="py-1 pr-2 text-right" title="Failed requests as a share of all since the gateway's pods started">Err % (all)</th>
                       <th className="py-1 pr-2 text-right" title="p95 end-to-end latency (model + gateway)">E2E p95</th>
                       <th className="py-1 pr-2 text-right" title="p95 time to first token">TTFT p95</th>
                       <th className="py-1 pr-2 text-right">Tokens/s</th>

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Gateway failures were counted since the gateway's pods started**: an old problem stayed in "What needs attention" for weeks after it was fixed, and a new outage could go unnoticed behind all the requests that went well before. "What needs attention", the gateway alert, `inference_status` over MCP and the Gateway page now use the last hour (`recent` on `/serving/gateway`), with models under the name callers ask for. The first figures come two minutes after a start, and fewer than five failures in the hour raise no warning.
 - **A LiteLLM gateway without metrics was reported as down**: when it answers and has no `/metrics`, "What needs attention" no longer shows a critical "does not answer". The Gateway page and `inference_status` say how to turn the metrics on (`metricsOff` on `/serving/gateway`), and the check is listed as one that could not run. The same goes for metrics that need a key.
 - **"What needs attention" was slow**: its checks ran one after the other. They now run side by side.
 - **"12% of the gateway's requests failed" did not say which model**: when one model holds at least half of the failures, "What needs attention" now names it with its own rate, lists the other models that fail over 5% of their requests, and says how everything else does. `inference_status` over MCP names them too.

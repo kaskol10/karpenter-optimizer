@@ -93,6 +93,9 @@ type GatewayHealth struct {
 	OverheadP95Seconds  *float64 `json:"overheadP95Seconds,omitempty"`  // p95 gateway processing overhead
 	Spend               *float64 `json:"spend,omitempty"`               // cumulative USD
 
+	// Recent is the last hour. The totals above count since the pods started.
+	Recent *RecentTraffic `json:"recent,omitempty"`
+
 	Models  []ModelStat `json:"models,omitempty"`
 	Apps    []SplitStat `json:"apps,omitempty"`    // per calling-app (metadata_trace_name) usage
 	APIKeys []SplitStat `json:"apiKeys,omitempty"` // per API-key-alias (api_key_alias) usage
@@ -123,10 +126,11 @@ var splitDims = []splitDim{
 // metric and model) so rates can be derived from diffs between successive
 // probes, the same pattern as llmhealth.Prober.
 type Prober struct {
-	mu     sync.Mutex
-	last   map[string]*rateState
-	http   *http.Client
-	apiKey string
+	mu      sync.Mutex
+	last    map[string]*rateState
+	traffic map[string]*replicaTraffic // by replica, see recent.go
+	http    *http.Client
+	apiKey  string
 }
 
 type rateState struct {
@@ -139,9 +143,10 @@ type rateState struct {
 // auth since v1.85.0).
 func NewProber(apiKey string) *Prober {
 	return &Prober{
-		last:   make(map[string]*rateState),
-		http:   &http.Client{Timeout: 5 * time.Second},
-		apiKey: apiKey,
+		last:    make(map[string]*rateState),
+		traffic: make(map[string]*replicaTraffic),
+		http:    &http.Client{Timeout: 5 * time.Second},
+		apiKey:  apiKey,
 	}
 }
 
@@ -198,6 +203,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 
 	for _, ref := range refs {
 		replicaKey := fmt.Sprintf("%s:%d", ref.IP, ref.Port)
+		readAt := time.Now()
 		m, status := p.fetch(ctx, ref)
 		switch status {
 		case statusOK:
@@ -255,6 +261,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		// alias-prefixed `requested_model`, so they are bridged to the base model
 		// (see modelRequestValues) before being attributed.
 		reqByModel, failedByModel := modelRequestValues(m)
+		p.observeTraffic(replicaKey, readAt, requestCounts(m))
 		for _, name := range modelNames(m) {
 			acc := models[name]
 			if acc == nil {
@@ -340,6 +347,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		}
 	}
 
+	h.Recent = p.recentTraffic(time.Now())
 	h.Online = okPods > 0
 	if !h.Online {
 		switch {

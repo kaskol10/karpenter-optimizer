@@ -259,12 +259,12 @@ func TestInferenceText(t *testing.T) {
 		{Namespace: "llm", Name: "big-0", Model: "Example-70B", Online: true, Running: 3, Waiting: 1, KVCachePercent: of(80.0), TTFTP95Seconds: of(1.5), PreemptionsRecent: of(int64(2))},
 		{Namespace: "llm", Name: "small-0", Error: "connection refused"},
 	}
-	text, err := inferenceText(pods, &litellm.GatewayHealth{Online: true, Pods: 2, InFlightRequests: 4, ErrorRatePct: of(1.25)}, "", "$", noLink)
+	text, err := inferenceText(pods, &litellm.GatewayHealth{Online: true, Pods: 2, InFlightRequests: 4, Recent: &litellm.RecentTraffic{Minutes: 60, TotalRequests: 800, FailedRequests: 10, ErrorRatePct: of(1.25)}}, "", "$", noLink)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantAll(t, text, "2 LLM servers, 1 not answering", "3 running, 1 waiting, KV cache 80% full, first token in 1.50 s (p95), 2 preemptions", "llm/small-0: does not answer. connection refused",
-		"Gateway: up, 2 replicas, 4 requests in flight, 0 queued, 1.2% of requests failed")
+		"Gateway: up, 2 replicas, 4 requests in flight, 0 queued, 1.2% of 800 requests failed in the last hour")
 	text, _ = inferenceText(pods, &litellm.GatewayHealth{Error: "timeout"}, "example", "$", noLink)
 	wantAll(t, text, "1 LLM server, 0 not answering", "Gateway: does not answer. timeout")
 	if strings.Contains(text, "small-0") {
