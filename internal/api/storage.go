@@ -123,15 +123,12 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 	}
 
 	var used map[string]usage.VolumeUsage
-	switch {
-	case s.volumeUsage == nil:
+	if s.volumeUsage == nil {
 		notes = append(notes, "How full the volumes are is not known: it needs Prometheus (PROMETHEUS_URL).")
-	default:
-		if used, err = s.volumeUsage.Volumes(ctx); err != nil {
-			notes = append(notes, "How full the volumes are could not be read: "+err.Error())
-		} else if len(used) == 0 {
-			notes = append(notes, "Prometheus has no volume metrics of the kubelet (kubelet_volume_stats_used_bytes), so how full the volumes are is not known.")
-		}
+	} else if used, err = s.volumeUsage.Volumes(ctx); err != nil {
+		notes = append(notes, "How full the volumes are could not be read: "+err.Error())
+	} else if len(used) == 0 {
+		notes = append(notes, "Prometheus has no volume metrics of the kubelet (kubelet_volume_stats_used_bytes), so how full the volumes are is not known.")
 	}
 
 	var prices map[string]float64
