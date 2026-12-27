@@ -26,6 +26,7 @@ const DisruptionTracker = lazy(() => import('./components/DisruptionTracker'));
 const NodeUsageView = lazy(() => import('./components/NodeUsageView'));
 const TopologyView = lazy(() => import('./components/topology/TopologyView'));
 const WorkloadUsageView = lazy(() => import('./components/WorkloadUsageView'));
+const RequestsPage = lazy(() => import('./components/RequestsPage'));
 const CostsPage = lazy(() => import('./components/CostsPage'));
 const StoragePage = lazy(() => import('./components/StoragePage'));
 const RecommendationsPage = lazy(() => import('./components/RecommendationsPage'));
@@ -532,6 +533,8 @@ function App() {
               onOpenLogs={openLogs}
             />
           )}
+
+          {activeTab === 'requests' && <RequestsPage />}
 
           {activeTab === 'costs' && <CostsPage onOpenPath={openPath} />}
 

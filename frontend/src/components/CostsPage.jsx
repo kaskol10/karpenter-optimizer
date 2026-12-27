@@ -251,7 +251,7 @@ export default function CostsPage({ onOpenPath }) {
         <CardHeader className="pb-1">
           <CardTitle className="text-lg">Workloads</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Requesting less makes room for other pods. The cost goes down when that leaves a node empty, or a smaller one is enough.
+            Requesting less makes room for other pods. The cost goes down when that leaves a node empty, or a smaller one is enough. {link('/optimize/requests', 'See what each one could request')}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <div className="flex flex-wrap gap-1" role="group" aria-label="Order">

@@ -1,0 +1,58 @@
+package usage
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// Usage of each container over one day, sampled every 5 or 10 minutes. Memory
+// is the highest reading and not a percentile: a request below it puts the pod
+// first in line when the node runs out. A day at a time, because a week in one
+// query is more than a small Prometheus can do.
+const (
+	promContainerCPUQuery = `quantile_over_time(0.95, (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[10m])))[1d:10m]%s)`
+	promContainerMemQuery = `max_over_time((max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"}))[1d:5m]%s)`
+
+	containerDayTimeout = time.Minute
+)
+
+// ContainerDay reads what every container used in one day, keyed
+// "namespace/pod/container": CPU as the p95, memory as the highest. daysAgo 0
+// is the last 24 hours. It is empty when Prometheus does not go back that far.
+func (p *Prometheus) ContainerDay(ctx context.Context, daysAgo int) (map[string]PodUsage, error) {
+	slow := *p
+	client := *p.Client
+	client.Timeout = containerDayTimeout
+	slow.Client = &client
+	offset := ""
+	if daysAgo > 0 {
+		offset = fmt.Sprintf(" offset %dd", daysAgo)
+	}
+	// One after the other, to go easy on Prometheus.
+	cpu, err := slow.query(ctx, fmt.Sprintf(promContainerCPUQuery, offset))
+	if err != nil {
+		return nil, err
+	}
+	mem, err := slow.query(ctx, fmt.Sprintf(promContainerMemQuery, offset))
+	if err != nil {
+		return nil, err
+	}
+	cores := make(map[string]float64, len(cpu))
+	for _, s := range cpu {
+		cores[containerKey(s.Metric)] = s.Value
+	}
+	out := make(map[string]PodUsage, len(mem))
+	for _, s := range mem {
+		key := containerKey(s.Metric)
+		// Without both there is nothing to size.
+		if c, ok := cores[key]; ok && podKeyFromLabels(s.Metric) != "" {
+			out[key] = PodUsage{CPUCores: c, MemoryGiB: s.Value / (1 << 30)}
+		}
+	}
+	return out, nil
+}
+
+func containerKey(m map[string]string) string {
+	return m["namespace"] + "/" + m["pod"] + "/" + m["container"]
+}

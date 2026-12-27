@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
+- **Requests page**: what each workload requests next to what it really used, and a request that would fit (Optimize → Requests). It opens with what that is worth: the nodes that could go and their cost, not only a sum of unused cores. Workloads that request too little are listed too.
+  - **Up to 7 days of use:** the highest memory reading and the CPU of the busiest day, plus 20%, never above the limit. Pods of earlier versions count, and nothing is suggested until every available day is read, because a workload can be quiet on one day and busy on the next. A container that was stopped for lack of memory is not lowered.
+  - **Easy on Prometheus:** one day per query, in the background, when someone opens the page, and kept for six hours. It needs `PROMETHEUS_URL`.
+  - **Nothing is changed for you:** each workload has the YAML to copy.
+  - **API:** `GET /api/v1/requests`.
 - **Costs page**: where a month of the cluster goes, by namespace and workload (Cluster → Costs). One bar splits the total into what is really used, requested and not used, free room on nodes, and volumes no pod uses. In the map below it, each namespace is as large as what it costs and filled as far as that is really used; select one to see its workloads.
   - **How it is split:** half the price of a node goes by CPU and half by memory, and a pod holds what it requests, or what it uses if that is more. GPU nodes go to the pods that hold their GPUs. Volumes go to the workloads that mount them. Every amount is counted once and the parts add up to the total.
   - **What it is not:** your bill. It is today's prices for 730 hours, without discounts, traffic, load balancers, snapshots or the control plane. What has no price or was not measured is said, not guessed.

@@ -1,0 +1,204 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+var requestsNow = time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+
+func runningPod(workload, kind, pod string, age time.Duration, containers ...kubernetes.Container) kubernetes.PodContainers {
+	return kubernetes.PodContainers{Namespace: "shop", Pod: pod, Node: "node", WorkloadName: workload, WorkloadType: kind, CreatedAt: requestsNow.Add(-age), Containers: containers}
+}
+
+func fitOf(t *testing.T, r *RequestReport, name string) WorkloadFit {
+	t.Helper()
+	for _, w := range r.Workloads {
+		if w.Name == name {
+			return w
+		}
+	}
+	t.Fatalf("no %s in %+v", name, r.Workloads)
+	return WorkloadFit{}
+}
+
+func TestSuggest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fit  ResourceFit
+		want float64
+	}{
+		"far too much":              {ResourceFit{Request: 1, Used: 0.1}, 0.12},
+		"close enough":              {ResourceFit{Request: 0.13, Used: 0.1}, 0.13},
+		"eats into the margin":      {ResourceFit{Request: 1, Used: 0.95}, 1},
+		"too little":                {ResourceFit{Request: 0.1, Used: 0.5}, 0.6},
+		"nothing requested":         {ResourceFit{Used: 0.5}, 0.6},
+		"never above the limit":     {ResourceFit{Request: 0.1, Limit: 0.5, Used: 0.5}, 0.5},
+		"never nothing":             {ResourceFit{Request: 1}, 0.025},
+		"more than a core, rounded": {ResourceFit{Request: 4, Used: 1.01}, 1.3},
+	} {
+		if got := suggest(tc.fit, minCPURequest, minCPUChange, roundCPU); !near(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	if got := roundMemory(0.1); !near(got, 112.0/1024) {
+		t.Errorf("roundMemory(0.1) = %v", got)
+	}
+	if got := roundMemory(1.01); !near(got, 1.125) {
+		t.Errorf("roundMemory(1.01) = %v", got)
+	}
+}
+
+func TestBuildRequests(t *testing.T) {
+	const day = 24 * time.Hour
+	ask := kubernetes.Container{Name: "app", CPURequest: 1, MemoryRequestGiB: 4}
+	killed := ask
+	killed.OOMKilled = true
+	pods := []kubernetes.PodContainers{
+		runningPod("web", "deployment", "web-6b9f7c5d4-aaaaa", time.Hour, ask), // new version, the old one counts
+		runningPod("web", "deployment", "web-6b9f7c5d4-bbbbb", time.Hour, ask),
+		runningPod("db", "statefulset", "db-0", 5*day, killed),
+		runningPod("small", "statefulset", "small-0", 5*day, kubernetes.Container{Name: "app", CPURequest: 0.1}),
+		runningPod("fine", "statefulset", "fine-0", 5*day, kubernetes.Container{Name: "app", CPURequest: 0.1, MemoryRequestGiB: 1}),
+		runningPod("fresh", "statefulset", "fresh-0", time.Hour, ask),
+		runningPod("unseen", "statefulset", "unseen-0", 5*day, ask, kubernetes.Container{Name: "side"}),
+		runningPod("report", "job", "report-1-aaaaa", 5*day, ask),
+	}
+	days := []map[string]usage.PodUsage{
+		{
+			"shop/web-6b9f7c5d4-aaaaa/app": {CPUCores: 0.05, MemoryGiB: 1},
+			"shop/db-0/app":                {CPUCores: 0.1, MemoryGiB: 1},
+			"shop/small-0/app":             {CPUCores: 0.5, MemoryGiB: 1},
+			"shop/fine-0/app":              {CPUCores: 0.09, MemoryGiB: 0.9},
+			"shop/fresh-0/app":             {CPUCores: 0.05, MemoryGiB: 1},
+			"shop/unseen-0/app":            {CPUCores: 0.05, MemoryGiB: 1},
+			"shop/report-1-aaaaa/app":      {CPUCores: 0.05, MemoryGiB: 1},
+		},
+		{
+			"shop/web-5c8d9f7b6-ccccc/app":    {CPUCores: 0.2, MemoryGiB: 2},
+			"shop/web-admin-5c8d9f7b6-cc/app": {CPUCores: 9, MemoryGiB: 90}, // another workload
+			"other/web-5c8d9f7b6-ccccc/app":   {CPUCores: 9, MemoryGiB: 90},
+		},
+	}
+	node := costNode("general", 100)
+	r := buildRequests(pods, []TopologyNode{node}, days, requestsNow)
+	if r.Fitting != 1 || r.TooNew != 2 || len(r.Workloads) != 3 || r.Days != 2 {
+		t.Fatalf("report = %+v", r)
+	}
+	web := fitOf(t, r, "web")
+	c := web.Containers[0]
+	if web.Days != 2 || web.Pods != 2 || !web.Lower || web.Raise || !near(c.CPU.Used, 0.2) || !near(c.CPU.Suggested, 0.24) || !near(c.Memory.Suggested, 2.5) {
+		t.Errorf("web = %+v", web)
+	}
+	// Two pods give back 0.76 of 10 cores and 1.5 of 100 GiB each, of a $100 node.
+	if !near(web.CPUChange, -1.52) || !near(web.MemoryChange, -3) || !near(web.RoomPerMonth, 2*(0.076+0.015)/2*100) {
+		t.Errorf("web changes = %+v", web)
+	}
+	if db := fitOf(t, r, "db").Containers[0]; db.Memory.Suggested != 4 || !near(db.CPU.Suggested, 0.12) {
+		t.Errorf("memory of a container that ran out of it was lowered: %+v", db)
+	}
+	if small := fitOf(t, r, "small"); small.Lower || !small.Raise || small.RoomPerMonth != 0 || !near(small.Containers[0].Memory.Suggested, 1.25) {
+		t.Errorf("small = %+v", small)
+	}
+}
+
+func TestNodesToSpare(t *testing.T) {
+	pod := func(name string, cpu float64, kind string) TopologyPod {
+		p := costPod("shop", name, cpu, 10, nil)
+		p.Name, p.WorkloadType = name, kind
+		return p
+	}
+	a := costNode("general", 100, pod("a", 6, "deployment"), pod("agent-a", 1, "daemonset"))
+	b := costNode("general", 100, pod("b", 6, "deployment"), pod("agent-b", 1, "daemonset"))
+	if looked, spare := nodesToSpare([]TopologyNode{a, b}, nil); looked != 2 || spare.Nodes != 0 {
+		t.Errorf("two nodes that are too full: %d, %+v", looked, spare)
+	}
+	smaller := map[string][2]float64{"shop/a": {-4, 0}}
+	if _, spare := nodesToSpare([]TopologyNode{a, b}, smaller); spare.Nodes != 1 || !near(spare.CostPerMonth, 100) {
+		t.Errorf("with a smaller pod = %+v, want one node", spare)
+	}
+	for name, change := range map[string]func(*TopologyNode){
+		"another zone":         func(n *TopologyNode) { n.Zone = "b" },
+		"another pool":         func(n *TopologyNode) { n.NodePool = "batch" },
+		"another architecture": func(n *TopologyNode) { n.Architecture = "arm64" },
+		"takes no pods":        func(n *TopologyNode) { n.Unschedulable = true },
+		"no pool":              func(n *TopologyNode) { n.NodePool = "" },
+		"has a GPU":            func(n *TopologyNode) { n.GPUCapacity = 1 },
+	} {
+		other := b
+		change(&other)
+		if _, spare := nodesToSpare([]TopologyNode{a, other}, smaller); spare.Nodes != 0 {
+			t.Errorf("%s: %+v", name, spare)
+		}
+	}
+}
+
+type fakeDays struct {
+	days []map[string]usage.PodUsage
+	fail int // the day that fails; -1 for none
+}
+
+func (f fakeDays) ContainerDay(_ context.Context, ago int) (map[string]usage.PodUsage, error) {
+	if ago == f.fail {
+		return nil, errors.New("too slow")
+	}
+	if ago < len(f.days) {
+		return f.days[ago], nil
+	}
+	return nil, nil
+}
+
+func readAll(t *testing.T, h *usageHistory, now time.Time) ([]map[string]usage.PodUsage, error) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		days, _, err := h.get(now)
+		h.mu.Lock()
+		done := !h.running
+		h.mu.Unlock()
+		if done {
+			return days, err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("still loading")
+	return nil, nil
+}
+
+func TestUsageHistory(t *testing.T) {
+	day := map[string]usage.PodUsage{"shop/web-1/app": {CPUCores: 1}}
+	h := &usageHistory{reader: fakeDays{days: []map[string]usage.PodUsage{day, day, day}, fail: -1}}
+	if days, err := readAll(t, h, time.Now()); err != nil || len(days) != 3 {
+		t.Errorf("%d days, %v; it stops at the first empty one", len(days), err)
+	}
+	// A later failure keeps what is known, and says so.
+	h.reader = fakeDays{days: []map[string]usage.PodUsage{day}, fail: 1}
+	_, _, _ = h.get(time.Now().Add(usageDaysTTL + time.Minute))
+	if days, err := readAll(t, h, time.Now()); err == nil || len(days) != 3 {
+		t.Errorf("%d days, %v", len(days), err)
+	}
+}
+
+func TestRequestReport(t *testing.T) {
+	s := mcpTestServer(t)
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+	s.recommender = nil
+	r, err := s.requestReport(context.Background())
+	if err != nil || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "PROMETHEUS_URL") {
+		t.Fatalf("without Prometheus = %+v, %v", r, err)
+	}
+	s.usageHistory = &usageHistory{reader: fakeDays{fail: 0}}
+	if _, err := readAll(t, s.usageHistory, time.Now()); err == nil {
+		t.Fatal("no error")
+	}
+	r, err = s.requestReport(context.Background())
+	if err != nil || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "too slow") {
+		t.Errorf("with a failing Prometheus = %+v, %v", r, err)
+	}
+}

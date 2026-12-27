@@ -1,0 +1,424 @@
+package api
+
+import (
+	"context"
+	"math"
+	"regexp"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/recommender"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+const (
+	requestsCacheTTL = time.Minute
+	// The days are read again after this: they change little, and reading them
+	// is work for Prometheus.
+	usageDaysTTL     = 6 * time.Hour
+	usageDaysRetry   = 10 * time.Minute
+	usageDays        = 7
+	usageDaysTimeout = 20 * time.Minute
+
+	requestMargin    = 1.2 // on top of what was used
+	minCPURequest    = 0.025
+	minMemoryRequest = 32.0 / 1024
+	// Smaller changes are not worth the restart.
+	minCPUChange    = 0.05
+	minMemoryChange = 64.0 / 1024
+	minChangeShare  = 0.2
+	minHistory      = 24 * time.Hour
+)
+
+// ResourceFit is what a container requests of one resource, in cores or GiB,
+// next to what it used.
+type ResourceFit struct {
+	Request float64 `json:"request"` // 0 when it requests nothing
+	Limit   float64 `json:"limit,omitempty"`
+	// Used is measured: the p95 of the busiest day for CPU, the highest
+	// reading for memory.
+	Used float64 `json:"used"`
+	// Suggested is Used plus a margin; the same as Request when that is close
+	// enough.
+	Suggested float64 `json:"suggested"`
+}
+
+// ContainerFit is a container of a workload. The figures are those of its pod
+// that uses the most.
+type ContainerFit struct {
+	Name      string      `json:"name"`
+	CPU       ResourceFit `json:"cpu"`
+	Memory    ResourceFit `json:"memory"`
+	OOMKilled bool        `json:"oomKilled,omitempty"`
+}
+
+// WorkloadFit is a workload whose requests do not fit what it uses.
+type WorkloadFit struct {
+	Namespace  string         `json:"namespace"`
+	Name       string         `json:"name"`
+	Type       string         `json:"type,omitempty"`
+	Pods       int            `json:"pods"`
+	Days       int            `json:"days"` // with a reading
+	Containers []ContainerFit `json:"containers"`
+	Lower      bool           `json:"lower"` // some request can go down
+	Raise      bool           `json:"raise"` // some request is below the use
+	// The change of all its pods together; negative is less.
+	CPUChange    float64 `json:"cpuChange"`
+	MemoryChange float64 `json:"memoryChange"`
+	// RoomPerMonth is what the room it gives back costs now. It is only saved
+	// when a node goes.
+	RoomPerMonth float64 `json:"roomPerMonth"`
+}
+
+// NodesToSpare is nodes whose pods fit on the others.
+type NodesToSpare struct {
+	Nodes        int     `json:"nodes"`
+	CostPerMonth float64 `json:"costPerMonth"`
+}
+
+// RequestReport compares what the workloads request with what they use.
+type RequestReport struct {
+	Workloads []WorkloadFit `json:"workloads"`
+	Fitting   int           `json:"fitting"` // workloads whose requests are fine
+	TooNew    int           `json:"tooNew"`  // under a day of readings
+	// The sum of the changes, up and down.
+	CPUChange    float64 `json:"cpuChange"`
+	MemoryChange float64 `json:"memoryChange"`
+	// What could go from the Karpenter pools with the requests of today, and
+	// with the suggested ones.
+	SpareNow   NodesToSpare `json:"spareNow"`
+	SpareAfter NodesToSpare `json:"spareAfter"`
+	Nodes      int          `json:"nodes"` // the pools' nodes that were looked at
+	Currency   string       `json:"currency"`
+	Days       int          `json:"days"` // read so far
+	// Loading is true until every day has been read once; the suggestions can
+	// still change a lot.
+	Loading bool     `json:"loading"`
+	Notes   []string `json:"notes"`
+}
+
+type containerDayReader interface {
+	ContainerDay(ctx context.Context, daysAgo int) (map[string]usage.PodUsage, error)
+}
+
+// usageHistory reads the last days of container usage in the background and
+// keeps them.
+type usageHistory struct {
+	reader containerDayReader
+
+	mu      sync.Mutex
+	days    []map[string]usage.PodUsage // 0 is the last 24 hours
+	readAt  time.Time
+	running bool
+	err     error
+}
+
+// get returns the days known now, and starts reading when they are old. loading
+// is true until all have been read once: a quiet day alone would suggest too
+// little for a workload that is busy on others.
+func (h *usageHistory) get(now time.Time) (days []map[string]usage.PodUsage, loading bool, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ttl := usageDaysTTL
+	if h.err != nil {
+		ttl = usageDaysRetry
+	}
+	if !h.running && (h.readAt.IsZero() || now.Sub(h.readAt) > ttl) {
+		h.running = true
+		go h.read()
+	}
+	return h.days, h.readAt.IsZero(), h.err
+}
+
+func (h *usageHistory) read() {
+	ctx, cancel := context.WithTimeout(context.Background(), usageDaysTimeout)
+	defer cancel()
+	var days []map[string]usage.PodUsage
+	var err error
+	for ago := 0; ago < usageDays; ago++ {
+		var day map[string]usage.PodUsage
+		if day, err = h.reader.ContainerDay(ctx, ago); err != nil || len(day) == 0 {
+			break // an empty day is before Prometheus's oldest
+		}
+		days = append(days, day)
+		h.mu.Lock()
+		if len(days) > len(h.days) {
+			h.days = append([]map[string]usage.PodUsage{}, days...)
+		}
+		h.mu.Unlock()
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err == nil {
+		h.days = days
+	}
+	h.err, h.readAt, h.running = err, time.Now(), false
+}
+
+type requestsCache struct {
+	mu   sync.Mutex // held while building, so requests share one build
+	at   time.Time
+	days int
+	last *RequestReport
+}
+
+// getRequests godoc
+// @Summary      Requests against use
+// @Description  What each workload requests next to what it used over the last days (Prometheus, up to 7), a request that would fit, and the nodes that could go with it.
+// @Tags         recommendations
+// @Produce      json
+// @Success      200  {object}  RequestReport
+// @Failure      500  {object}  map[string]interface{}
+// @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
+// @Router       /requests [get]
+func (s *Server) getRequests(c *gin.Context) {
+	if s.k8sClient == nil {
+		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	report, err := s.requestReport(c.Request.Context())
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, report)
+}
+
+func (s *Server) requestReport(ctx context.Context) (*RequestReport, error) {
+	if s.usageHistory == nil {
+		return &RequestReport{Workloads: []WorkloadFit{}, Notes: []string{"What the workloads really use over days is not known: it needs Prometheus (PROMETHEUS_URL)."}}, nil
+	}
+	days, loading, usageErr := s.usageHistory.get(time.Now())
+	c := &s.requests
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last == nil || time.Since(c.at) >= requestsCacheTTL || c.days != len(days) {
+		// The result is shared, so one caller going away must not cut it short.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), costsTimeout)
+		defer cancel()
+		pods, err := s.k8sClient.ListPodContainers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		nodes, err := s.buildTopologyNodes(ctx, costsMaxPods)
+		if err != nil {
+			return nil, err
+		}
+		if price := s.instancePricer(ctx); price != nil {
+			attachTopologyCost(nodes, price)
+		}
+		c.last, c.at, c.days = buildRequests(pods, nodes, days, time.Now()), time.Now(), len(days)
+		c.last.Currency = recommender.Currency(s.config)
+	}
+	r := *c.last
+	r.Loading = loading
+	r.Notes = []string{}
+	if usageErr != nil {
+		r.Notes = append(r.Notes, "Not every day of use could be read: "+usageErr.Error())
+	}
+	return &r, nil
+}
+
+// podNameOf matches the pods a workload has had, by its type: a new version
+// has other pods, and the use of the old ones counts too.
+func podNameOf(workloadType, name string) *regexp.Regexp {
+	switch workloadType {
+	case "deployment":
+		return regexp.MustCompile("^" + regexp.QuoteMeta(name) + "-[a-z0-9]{6,10}-[a-z0-9]{5}$")
+	case "daemonset":
+		return regexp.MustCompile("^" + regexp.QuoteMeta(name) + "-[a-z0-9]{5}$")
+	}
+	return nil // its pods keep their names
+}
+
+type workloadPods struct {
+	first kubernetes.PodContainers
+	pods  []kubernetes.PodContainers
+}
+
+func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days []map[string]usage.PodUsage, now time.Time) *RequestReport {
+	r := &RequestReport{Workloads: []WorkloadFit{}, Days: len(days)}
+	workloads := map[string]*workloadPods{}
+	for _, p := range pods {
+		if p.WorkloadType == "job" {
+			continue // each run can be another piece of work
+		}
+		key := p.Namespace + "/" + p.WorkloadType + "/" + p.WorkloadName
+		if workloads[key] == nil {
+			workloads[key] = &workloadPods{first: p}
+		}
+		workloads[key].pods = append(workloads[key].pods, p)
+	}
+	past := podsByNamespace(days)
+	byNode := map[string]*TopologyNode{}
+	for i := range nodes {
+		byNode[nodes[i].Name] = &nodes[i]
+	}
+	changes := map[string][2]float64{} // "namespace/pod" -> CPU, memory
+	for _, w := range workloads {
+		fit, enough := fitWorkload(w, past[w.first.Namespace], now)
+		if !enough {
+			r.TooNew++
+			continue
+		}
+		if !fit.Lower && !fit.Raise {
+			r.Fitting++
+			continue
+		}
+		byName := map[string]ContainerFit{}
+		for _, c := range fit.Containers {
+			byName[c.Name] = c
+		}
+		for _, p := range w.pods {
+			var d [2]float64
+			for _, c := range p.Containers {
+				f, ok := byName[c.Name]
+				if !ok {
+					continue
+				}
+				d[0] += f.CPU.Suggested - c.CPURequest
+				d[1] += f.Memory.Suggested - c.MemoryRequestGiB
+			}
+			changes[p.Namespace+"/"+p.Pod] = d
+			fit.CPUChange += d[0]
+			fit.MemoryChange += d[1]
+			if n := byNode[p.Node]; n != nil && n.CostPerHour != nil && n.GPUCapacity == 0 && sized(n) {
+				fit.RoomPerMonth -= (d[0]/n.CPUUsage.Allocatable + d[1]/n.MemoryUsage.Allocatable) / 2 * *n.CostPerHour * hoursPerMonth
+			}
+		}
+		fit.RoomPerMonth = max(fit.RoomPerMonth, 0)
+		r.CPUChange += fit.CPUChange
+		r.MemoryChange += fit.MemoryChange
+		r.Workloads = append(r.Workloads, fit)
+	}
+	sort.Slice(r.Workloads, func(i, j int) bool {
+		a, b := r.Workloads[i], r.Workloads[j]
+		if a.RoomPerMonth != b.RoomPerMonth {
+			return a.RoomPerMonth > b.RoomPerMonth
+		}
+		return a.Namespace+"/"+a.Name < b.Namespace+"/"+b.Name
+	})
+	r.Nodes, r.SpareNow = nodesToSpare(nodes, nil)
+	_, r.SpareAfter = nodesToSpare(nodes, changes)
+	return r
+}
+
+type podReading struct {
+	pod, container string
+	day            int
+	usage.PodUsage
+}
+
+func podsByNamespace(days []map[string]usage.PodUsage) map[string][]podReading {
+	split := regexp.MustCompile(`^([^/]+)/([^/]+)/(.+)$`)
+	out := map[string][]podReading{}
+	for i, day := range days {
+		for key, u := range day {
+			if m := split.FindStringSubmatch(key); m != nil {
+				out[m[1]] = append(out[m[1]], podReading{pod: m[2], container: m[3], day: i, PodUsage: u})
+			}
+		}
+	}
+	return out
+}
+
+// fitWorkload compares a workload with its readings. enough is false with
+// less than a day of them, or none for one of its containers.
+func fitWorkload(w *workloadPods, past []podReading, now time.Time) (fit WorkloadFit, enough bool) {
+	fit = WorkloadFit{Namespace: w.first.Namespace, Name: w.first.WorkloadName, Type: w.first.WorkloadType, Pods: len(w.pods)}
+	names := map[string]bool{}
+	old := false
+	var order []string
+	asks := map[string]kubernetes.Container{}
+	for _, p := range w.pods {
+		names[p.Pod] = true
+		old = old || now.Sub(p.CreatedAt) >= minHistory
+		for _, c := range p.Containers {
+			have, ok := asks[c.Name]
+			if !ok {
+				order = append(order, c.Name)
+				have = c
+			}
+			// During a rollout pods differ; the larger one is the safer base.
+			have.CPURequest = max(have.CPURequest, c.CPURequest)
+			have.MemoryRequestGiB = max(have.MemoryRequestGiB, c.MemoryRequestGiB)
+			have.CPULimit, have.MemoryLimitGiB = max(have.CPULimit, c.CPULimit), max(have.MemoryLimitGiB, c.MemoryLimitGiB)
+			have.OOMKilled = have.OOMKilled || c.OOMKilled
+			asks[c.Name] = have
+		}
+	}
+	like := podNameOf(w.first.WorkloadType, w.first.WorkloadName)
+	used := map[string]usage.PodUsage{}
+	seen := map[int]bool{}
+	for _, reading := range past {
+		if _, ok := asks[reading.container]; !ok || (!names[reading.pod] && (like == nil || !like.MatchString(reading.pod))) {
+			continue
+		}
+		u := used[reading.container]
+		used[reading.container] = usage.PodUsage{CPUCores: max(u.CPUCores, reading.CPUCores), MemoryGiB: max(u.MemoryGiB, reading.MemoryGiB)}
+		seen[reading.day] = true
+		old = old || reading.day > 0
+	}
+	fit.Days = len(seen)
+	if !old || len(used) < len(asks) {
+		return fit, false
+	}
+	for _, name := range order {
+		c, u := asks[name], used[name]
+		f := ContainerFit{Name: name, OOMKilled: c.OOMKilled,
+			CPU:    ResourceFit{Request: c.CPURequest, Limit: c.CPULimit, Used: u.CPUCores},
+			Memory: ResourceFit{Request: c.MemoryRequestGiB, Limit: c.MemoryLimitGiB, Used: u.MemoryGiB},
+		}
+		f.CPU.Suggested = suggest(f.CPU, minCPURequest, minCPUChange, roundCPU)
+		f.Memory.Suggested = suggest(f.Memory, minMemoryRequest, minMemoryChange, roundMemory)
+		if c.OOMKilled {
+			// It wanted more than was ever measured.
+			f.Memory.Suggested = max(f.Memory.Suggested, f.Memory.Request)
+		}
+		for _, x := range []ResourceFit{f.CPU, f.Memory} {
+			fit.Lower = fit.Lower || x.Suggested < x.Request
+			fit.Raise = fit.Raise || x.Suggested > x.Request
+		}
+		fit.Containers = append(fit.Containers, f)
+	}
+	return fit, true
+}
+
+// suggest is the use plus a margin, never above the limit, or the request
+// itself when the change is small. A request is only raised when the use is
+// above it: eating into the margin is fine.
+func suggest(x ResourceFit, least, minChange float64, round func(float64) float64) float64 {
+	want := max(round(x.Used*requestMargin), least)
+	if x.Limit > 0 {
+		want = min(want, x.Limit)
+	}
+	change := math.Abs(want - x.Request)
+	if change < minChange || change < x.Request*minChangeShare || (want > x.Request && x.Used <= x.Request) {
+		return x.Request
+	}
+	return want
+}
+
+func roundCPU(cores float64) float64 {
+	step := 0.01
+	if cores >= 1 {
+		step = 0.1
+	}
+	return math.Round(math.Ceil(cores/step-1e-9)*step*1000) / 1000
+}
+
+func roundMemory(gib float64) float64 {
+	step := 16.0 / 1024
+	if gib >= 1 {
+		step = 0.125
+	}
+	return math.Ceil(gib/step-1e-9) * step
+}
+
+func sized(n *TopologyNode) bool {
+	return n.CPUUsage != nil && n.MemoryUsage != nil && n.CPUUsage.Allocatable > 0 && n.MemoryUsage.Allocatable > 0
+}
