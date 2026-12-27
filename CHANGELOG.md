@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A LiteLLM gateway without metrics was reported as down**: when it answers and has no `/metrics`, "What needs attention" no longer shows a critical "does not answer". The Gateway page and `inference_status` say how to turn the metrics on (`metricsOff` on `/serving/gateway`), and the check is listed as one that could not run. The same goes for metrics that need a key.
+- **"What needs attention" was slow**: its checks ran one after the other. They now run side by side.
 - **"12% of the gateway's requests failed" did not say which model**: when one model holds at least half of the failures, "What needs attention" now names it with its own rate, lists the other models that fail over 5% of their requests, and says how everything else does. `inference_status` over MCP names them too.
 - **Usage went missing with a slow Prometheus**: a query that took over 15 seconds was dropped, the pages said that usage needs Prometheus, and the same query was sent again a minute later. The query now goes on in the background, its answer is kept for ten minutes, and up to an hour if Prometheus stops answering. The Costs page says when it is still waiting.
 - **Pods of one workload were listed as several workloads**: every DaemonSet pod, every pod run by an operator (a database cluster, for instance) and every CronJob run had its own workload name. They now carry the name of their DaemonSet, operator resource, Job or CronJob, so the Topology warning about replicas that all sit on one node covers database clusters too. `workloadName` in the API changes for those pods, and pods of Jobs have `workloadType: job` instead of `pod`.

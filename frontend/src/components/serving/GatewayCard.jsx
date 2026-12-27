@@ -27,16 +27,16 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
     setExpandedModels((prev) => ({ ...prev, [model]: !prev[model] }));
   if (!gateway) return null;
 
-  // Offline (no reachable replica / auth failure): a single slim banner.
+  // Nothing to show (no reachable replica, no key, no metrics): a single slim banner.
   if (!gateway.online) {
-    const msg = gateway.authError || gateway.error;
+    const msg = gateway.authError || gateway.metricsOff || gateway.error;
     if (!msg) return null;
-    const isAuth = Boolean(gateway.authError);
+    const isSetup = Boolean(gateway.authError || gateway.metricsOff);
     return (
       <div
         className={cn(
           'mb-4 rounded-md border px-3 py-2 text-xs flex items-start gap-2',
-          isAuth ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-300' : 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300'
+          isSetup ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-300' : 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300'
         )}
       >
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />

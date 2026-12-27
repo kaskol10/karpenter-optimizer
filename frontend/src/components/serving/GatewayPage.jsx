@@ -55,7 +55,7 @@ export default function GatewayPage() {
               title="No LiteLLM gateway detected"
               hint="This page shows LiteLLM proxy pods found in the cluster. Deploy LiteLLM, or check that its pods expose /metrics."
             />
-          ) : !gateway.online && !gateway.authError && !gateway.error ? (
+          ) : !gateway.online && !gateway.authError && !gateway.metricsOff && !gateway.error ? (
             <EmptyState
               icon={Waypoints}
               title="The gateway is not answering"

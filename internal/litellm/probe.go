@@ -75,7 +75,10 @@ type GatewayHealth struct {
 	Online bool `json:"online"`
 
 	AuthError string `json:"authError,omitempty"` // 401/403 hint when /metrics needs a key
-	Error     string `json:"error,omitempty"`     // all replicas unreachable, etc.
+	// MetricsOff is set when the gateway answers and has no /metrics: it is not
+	// down, and nothing else is known about it.
+	MetricsOff string `json:"metricsOff,omitempty"`
+	Error      string `json:"error,omitempty"` // all replicas unreachable, etc.
 
 	InFlightRequests    int      `json:"inFlightRequests"`
 	AdmissionQueued     int      `json:"admissionQueued"`
@@ -182,9 +185,9 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 	h := GatewayHealth{Pods: len(refs)}
 
 	var (
-		okPods, authFails, unreach int
-		fleetReqRate               float64
-		hasFleetReq                bool
+		okPods, authFails, metricsOff, unreach int
+		fleetReqRate                           float64
+		hasFleetReq                            bool
 	)
 	models := map[string]*modelAcc{}
 	// One accumulator per split dimension, keyed by the raw label value.
@@ -201,6 +204,9 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 			okPods++
 		case statusAuth:
 			authFails++
+			continue
+		case statusMetricsOff:
+			metricsOff++
 			continue
 		default:
 			unreach++
@@ -339,6 +345,8 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		switch {
 		case authFails > 0:
 			h.AuthError = "LiteLLM /metrics returned 401/403 — set LITELLM_METRICS_API_KEY to the gateway's metrics admin key"
+		case metricsOff > 0:
+			h.MetricsOff = "It answers, but its metrics are off. To see requests, errors and spend, add \"prometheus\" to litellm_settings.callbacks in the LiteLLM config."
 		case unreach > 0:
 			h.Error = "no LiteLLM replica reachable"
 		default:
@@ -680,6 +688,7 @@ type fetchStatus int
 const (
 	statusOK fetchStatus = iota
 	statusAuth
+	statusMetricsOff
 	statusUnreachable
 )
 
@@ -701,6 +710,8 @@ func (p *Prober) fetch(ctx context.Context, ref PodRef) (*llmhealth.Metrics, fet
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, statusAuth
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, statusMetricsOff
 	case resp.StatusCode != http.StatusOK:
 		return nil, statusUnreachable
 	}
