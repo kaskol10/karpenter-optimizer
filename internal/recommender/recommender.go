@@ -65,6 +65,24 @@ type pricingProvider interface {
 	InstanceSpec(string) (awspricing.InstanceSpec, bool)
 }
 
+// volumePricer is a price list that also has storage. Scaleway's does not.
+type volumePricer interface {
+	VolumePrices(context.Context) (map[string]float64, error)
+}
+
+// ErrNoVolumePrices means the price list in use has no storage.
+var ErrNoVolumePrices = errors.New("the price list in use has no volumes")
+
+// VolumePrices is the price of a GiB of block storage for a month, by volume
+// type, in Currency.
+func (r *Recommender) VolumePrices(ctx context.Context) (map[string]float64, error) {
+	p, ok := r.prices.(volumePricer)
+	if !ok {
+		return nil, ErrNoVolumePrices
+	}
+	return p.VolumePrices(ctx)
+}
+
 // spotOffers is the Spot market (spotmarket.Market); nil when not configured.
 type spotOffers interface {
 	Lookup(instanceType string) (spotmarket.Offer, bool)

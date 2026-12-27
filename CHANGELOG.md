@@ -43,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
+- **Storage page**: what the cluster's volumes cost, how much of them holds data and which ones no pod uses (Cluster → Storage). Each volume is a tank, as wide as it is large and filled as far as it holds data.
+  - **Cost:** the list price of EBS volumes by type, from AWS's public price index, so no key is needed. Extra IOPS and throughput, snapshots and discounts are not included. Other volumes have no price and are counted apart.
+  - **Use:** measured by the kubelet and read from Prometheus (`PROMETHEUS_URL`, optional). Without it the page says so instead of showing zero.
+  - **Not used by any pod:** claims that no pod mounts, and disks kept after their claim was deleted. The Overview lists them as something to save on, and volumes that are 85% full or more as a risk.
+  - **Permissions:** the chart's ClusterRole can now read `persistentvolumes` and `storageclasses`. Without them the page works, and says what it cannot show.
+  - **API:** `GET /api/v1/storage`.
 - **Node costs on Scaleway**: set `PRICING_PROVIDER=scaleway` and `SCALEWAY_ZONE` (chart: `config.pricing`) to cost Kapsule nodes with Scaleway's public list prices, in EUR. No key is needed. Before, those nodes had no price. Recommendations are still for EC2 types only. `/api/v1/config` has a new `pricing` block.
 - **What a node would cost the other way**: `/api/v1/topology` has `otherCapacity` per node, the price of the same node on demand if it is Spot, and on Spot, with its interruption rate, if it is on demand. `costSource` says whether the Spot price comes from the market or is an estimate.
 - **MCP server at `/mcp`** (optional): AI assistants can ask what is wrong, explain a node, find savings, check whether pods fit, list what changed and read the state of the model servers. Six read-only tools with short text answers that say what is measured or estimated and link to the page. Off until `MCP_AUTH_TOKEN` (chart value `mcp.authTokenSecret`) is set; `PUBLIC_URL` (`mcp.publicUrl`) makes the links absolute.

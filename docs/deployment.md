@@ -198,6 +198,7 @@ The application needs read access to:
 - NodePools (karpenter.sh API)
 - Nodes
 - Pods
+- PersistentVolumeClaims, PersistentVolumes and StorageClasses (Storage page)
 
 See `charts/karpenter-optimizer/templates/rbac.yaml` for the default RBAC configuration.
 

@@ -35,9 +35,14 @@ func testIndex() string {
 		product("OTHER", "Compute Instance", `"location":"US East (N. Virginia)","instanceType":"m5.large","vcpu":"2","memory":"8 GiB","physicalProcessor":"Intel"`),
 		strings.Replace(product("WIN", "Compute Instance", ireland+`"instanceType":"m6i.xlarge","vcpu":"4","memory":"16 GiB","physicalProcessor":"Intel"`), "Linux", "Windows", 1),
 		strings.Replace(product("OLD", "Compute Instance", ireland+`"instanceType":"m1.large","vcpu":"2","memory":"7.5 GiB","physicalProcessor":"Intel"`), `"currentGeneration":"Yes"`, `"currentGeneration":"No"`, 1),
+		`"GP3":{"sku":"GP3","productFamily":"Storage","attributes":{"location":"EU (Ireland)","volumeApiName":"gp3","usagetype":"EU-EBS:VolumeUsage.gp3"}}`,
+		`"GP3M":{"sku":"GP3M","productFamily":"Storage","attributes":{"location":"EU (Ireland)","volumeApiName":"gp3","usagetype":"EU-EBS:VolumeUsage.MULTI_AZ_1.gp3"}}`,
+		`"GP3A":{"sku":"GP3A","productFamily":"Storage","attributes":{"location":"EU (Ireland)","volumeApiName":"gp3a","usagetype":"EU-EBS:VolumeConsumedUsage.gp3a"}}`,
+		`"SC1":{"sku":"SC1","productFamily":"Storage","attributes":{"location":"US East (N. Virginia)","volumeApiName":"sc1","usagetype":"EBS:VolumeUsage.sc1"}}`,
 		`"NAT":{"sku":"NAT","productFamily":"NAT Gateway","attributes":{"location":"EU (Ireland)"}}`,
 	}, ",") + `},"terms":{"OnDemand":{` + strings.Join([]string{
 		term("WIN", "USD", "0.398"), term("M6I", "USD", "0.214"), term("C7G", "USD", "1.86"),
+		term("GP3", "USD", "0.088"), term("GP3M", "USD", "0.176"), term("GP3A", "USD", "0.09"), term("SC1", "USD", "0.015"),
 	}, ",") + `},"Reserved":{`
 	// Cut here on purpose: the reserved prices must never be read.
 }
@@ -126,5 +131,17 @@ func TestCallersDoNotEachWaitForASlowLoad(t *testing.T) {
 	}
 	if took := time.Since(start); took > time.Second {
 		t.Errorf("waited %s for a load already past its wait", took)
+	}
+}
+
+// Only what is billed by the size of the volume, in the region.
+func TestVolumePricesFromTheIndex(t *testing.T) {
+	c := testCatalogClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(testIndex())) })
+	prices, err := c.VolumePrices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]float64{"gp3": 0.088}; !reflect.DeepEqual(prices, want) {
+		t.Errorf("prices = %v, want %v", prices, want)
 	}
 }

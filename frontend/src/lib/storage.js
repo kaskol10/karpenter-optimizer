@@ -1,0 +1,86 @@
+// Helpers for the Storage page (GET /storage): volumes with their list price
+// and how full they are.
+
+export const FULL = 85; // percent, the backend's volumeFullPct
+
+export const isUnused = (v) => v.state === 'unused' || v.state === 'released';
+export const isFull = (v) => (v.usedPercent ?? 0) >= FULL;
+// Mostly empty: a measured volume of some size with under a fifth in use.
+export const isRoomy = (v) => v.usedPercent != null && v.usedPercent < 20 && v.sizeGiB >= 5;
+
+export const FILTERS = [
+  { id: 'all', label: 'All', test: () => true },
+  { id: 'unused', label: 'Not used by a pod', test: isUnused },
+  { id: 'empty', label: 'Mostly empty', test: isRoomy },
+  { id: 'full', label: 'Almost full', test: isFull },
+];
+
+export const volumeKey = (v) => v.pv || `${v.namespace}/${v.name}`;
+
+export function formatGiB(gib) {
+  if (gib >= 1024) return `${(gib / 1024).toFixed(1)} TiB`;
+  if (gib >= 10 || gib === 0) return `${Math.round(gib)} GiB`;
+  if (gib >= 1) return `${gib.toFixed(1).replace(/\.0$/, '')} GiB`;
+  return `${Math.max(1, Math.round(gib * 1024))} MiB`;
+}
+
+// emptyCost is the part of the price that pays for free space. All of it when
+// no pod uses the volume, null when it is not known.
+export function emptyCost(v) {
+  if (v.costPerMonth == null) return null;
+  if (isUnused(v)) return v.costPerMonth;
+  return v.usedPercent == null ? null : v.costPerMonth * (1 - v.usedPercent / 100);
+}
+
+// byWaste sorts what pays for the most free space first; what has no price or
+// no reading goes last, larger volumes first.
+export function byWaste(a, b) {
+  return (emptyCost(b) ?? -1) - (emptyCost(a) ?? -1) || b.sizeGiB - a.sizeGiB || volumeKey(a).localeCompare(volumeKey(b));
+}
+
+export function matches(v, filter, text) {
+  const t = text.trim().toLowerCase();
+  const named = !t || [v.namespace, v.name, ...(v.workloads || [])].some((s) => (s || '').toLowerCase().includes(t));
+  return named && (FILTERS.find((f) => f.id === filter) || FILTERS[0]).test(v);
+}
+
+// groupByNamespace puts the namespaces with the most storage first.
+export function groupByNamespace(volumes) {
+  const groups = new Map();
+  volumes.forEach((v) => {
+    const name = v.namespace || 'No namespace';
+    if (!groups.has(name)) groups.set(name, { name, volumes: [], sizeGiB: 0, cost: null });
+    const g = groups.get(name);
+    g.volumes.push(v);
+    g.sizeGiB += v.sizeGiB;
+    if (v.costPerMonth != null) g.cost = (g.cost ?? 0) + v.costPerMonth;
+  });
+  const out = [...groups.values()];
+  out.forEach((g) => g.volumes.sort((a, b) => b.sizeGiB - a.sizeGiB || a.name.localeCompare(b.name)));
+  return out.sort((a, b) => b.sizeGiB - a.sizeGiB || a.name.localeCompare(b.name));
+}
+
+const daysSince = (at, now) => Math.floor((now - new Date(at).getTime()) / 86400000);
+
+// stateText says who uses a volume, in words.
+export function stateText(v, now = Date.now()) {
+  switch (v.state) {
+    case 'in-use':
+      return `Used by ${v.workloads.join(', ')}`;
+    case 'unused':
+      return 'No pod uses it now';
+    case 'released': {
+      const days = v.releasedAt ? daysSince(v.releasedAt, now) : null;
+      return days > 0 ? `Its claim was deleted ${days} ${days === 1 ? 'day' : 'days'} ago, the disk was kept` : 'Its claim was deleted, the disk was kept';
+    }
+    case 'pending':
+      return 'Waiting for a disk';
+    default:
+      return 'Its disk is gone';
+  }
+}
+
+export function usedText(v) {
+  if (v.usedPercent == null) return isUnused(v) ? 'not mounted' : 'not measured';
+  return `${formatGiB(v.usedGiB)} (${v.usedPercent < 1 ? '<1' : Math.round(v.usedPercent)}%)`;
+}
