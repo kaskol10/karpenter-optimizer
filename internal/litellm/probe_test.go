@@ -646,6 +646,18 @@ func TestProbeAllAuthRequired(t *testing.T) {
 	}
 }
 
+func TestProbeAllMetricsOff(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	ip, port := splitHostPort(t, srv.URL)
+	h := NewProber("").ProbeAll(context.Background(), []PodRef{{IP: ip, Port: port}, {IP: "127.0.0.1", Port: 1}})
+	if h.Online || h.Error != "" || !strings.Contains(h.MetricsOff, "prometheus") {
+		t.Errorf("got %+v, want how to turn the metrics on and no error", h)
+	}
+}
+
 func TestProbeAllNoReplicasAndUnreachable(t *testing.T) {
 	t.Parallel()
 

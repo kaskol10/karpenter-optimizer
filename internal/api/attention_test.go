@@ -154,6 +154,16 @@ func TestGatewayItemsNameTheModel(t *testing.T) {
 	}
 }
 
+func TestGatewayWithoutMetricsIsNotDown(t *testing.T) {
+	if items := gatewayItems(attentionInput{gateway: &litellm.GatewayHealth{Pods: 1, MetricsOff: "no metrics"}}); len(items) != 0 {
+		t.Errorf("a gateway without metrics is reported: %+v", items)
+	}
+	items := gatewayItems(attentionInput{gateway: &litellm.GatewayHealth{Pods: 1, Error: "no LiteLLM replica reachable"}})
+	if len(items) != 1 || items[0].Severity != severityCritical {
+		t.Errorf("a gateway that does not answer is not critical: %+v", items)
+	}
+}
+
 func TestBuildAttentionEmpty(t *testing.T) {
 	items := buildAttention(attentionInput{now: attentionNow, gateway: &litellm.GatewayHealth{AuthError: "401"}})
 	if items == nil || len(items) != 0 {

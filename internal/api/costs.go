@@ -123,32 +123,32 @@ type FreeRoom struct {
 // CostPerMonth = the namespaces + free room + volumes no pod mounts +
 // UnsplitPerMonth.
 type CostReport struct {
-	CostSplit                             // CostPerMonth is everything; the parts are the workloads'
-	Currency              string          `json:"currency"`
-	NodesPerMonth         float64         `json:"nodesPerMonth"`
-	StoragePerMonth       float64         `json:"storagePerMonth"`
-	FreePerMonth          float64         `json:"freePerMonth"`
-	UnusedVolumesPerMonth float64         `json:"unusedVolumesPerMonth"`
-	UnsplitPerMonth       float64         `json:"unsplitPerMonth"` // nodes of unknown size
-	Nodes                 int             `json:"nodes"`
-	UnpricedNodes         int             `json:"unpricedNodes"`
-	UnpricedVolumes       int             `json:"unpricedVolumes"`
-	EstimatedPriceNodes   int             `json:"estimatedPriceNodes"` // price is not a list or market price
+	CostSplit                     // CostPerMonth is everything; the parts are the workloads'
+	Currency              string  `json:"currency"`
+	NodesPerMonth         float64 `json:"nodesPerMonth"`
+	StoragePerMonth       float64 `json:"storagePerMonth"`
+	FreePerMonth          float64 `json:"freePerMonth"`
+	UnusedVolumesPerMonth float64 `json:"unusedVolumesPerMonth"`
+	UnsplitPerMonth       float64 `json:"unsplitPerMonth"` // nodes of unknown size
+	Nodes                 int     `json:"nodes"`
+	UnpricedNodes         int     `json:"unpricedNodes"`
+	UnpricedVolumes       int     `json:"unpricedVolumes"`
+	EstimatedPriceNodes   int     `json:"estimatedPriceNodes"` // price is not a list or market price
 	// NewNodes started in the last 24 hours, and NewNodesPerMonth is what they
 	// count for in NodesPerMonth, as if they ran all month.
 	NewNodes         int     `json:"newNodes"`
 	NewNodesPerMonth float64 `json:"newNodesPerMonth"`
 	// Recorded is what the last whole days cost, with the nodes that came and
 	// went. It is nil until a day is recorded.
-	Recorded *CostPeriod `json:"recorded,omitempty"`
-	Namespaces            []NamespaceCost `json:"namespaces"`
-	FreeRoom              []FreeRoom      `json:"freeRoom"`
-	UsageSource           string          `json:"usageSource,omitempty"`
-	UsageWindow           string          `json:"usageWindow,omitempty"`
-	Notes                 []string        `json:"notes"`
-	PricesLoading         bool            `json:"pricesLoading"`
-	CheckedAt             string          `json:"checkedAt"`
-	complete              bool            // nodes and volumes could be read and priced
+	Recorded      *CostPeriod     `json:"recorded,omitempty"`
+	Namespaces    []NamespaceCost `json:"namespaces"`
+	FreeRoom      []FreeRoom      `json:"freeRoom"`
+	UsageSource   string          `json:"usageSource,omitempty"`
+	UsageWindow   string          `json:"usageWindow,omitempty"`
+	Notes         []string        `json:"notes"`
+	PricesLoading bool            `json:"pricesLoading"`
+	CheckedAt     string          `json:"checkedAt"`
+	complete      bool            // nodes and volumes could be read and priced
 }
 
 type costsCache struct {

@@ -158,29 +158,37 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 		checks = append(checks, ch)
 	}
 
-	var err error
-	in.nodes, err = s.k8sClient.GetAllNodesWithUsage(ctx)
-	if err == nil {
-		in.deadPods, err = s.podsOnDeadNodes(ctx, in.nodes, in.now)
+	// Each one only waits for the cluster, so they run side by side.
+	var nodesErr, pendingErr, disruptionsErr, storageErr, servingErr, gatewayErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if in.nodes, nodesErr = s.k8sClient.GetAllNodesWithUsage(ctx); nodesErr == nil {
+			in.deadPods, nodesErr = s.podsOnDeadNodes(ctx, in.nodes, in.now)
+		}
+	})
+	wg.Go(func() { in.pending, pendingErr = s.k8sClient.ListPendingPods(ctx) })
+	wg.Go(func() { in.disruptions, disruptionsErr = s.k8sClient.GetNodeDisruptions(ctx, 24) })
+	wg.Go(func() { in.storage, storageErr = s.storageReport(ctx) })
+	wg.Go(func() { in.serving, servingErr = s.servingHealth(ctx) })
+	wg.Go(func() { in.gateway, gatewayErr = s.gatewayHealth(ctx) })
+	wg.Wait()
+
+	check("Nodes", nodesErr)
+	check("Pods waiting to start", pendingErr)
+	check("Node disruptions", disruptionsErr)
+	check("Volumes", storageErr)
+	if servingErr != nil || len(in.serving) > 0 {
+		check("Model servers", servingErr)
 	}
-	check("Nodes", err)
-
-	in.pending, err = s.k8sClient.ListPendingPods(ctx)
-	check("Pods waiting to start", err)
-
-	in.disruptions, err = s.k8sClient.GetNodeDisruptions(ctx, 24)
-	check("Node disruptions", err)
-
-	in.storage, err = s.storageReport(ctx)
-	check("Volumes", err)
-
-	in.serving, err = s.servingHealth(ctx)
-	if err != nil || len(in.serving) > 0 {
-		check("Model servers", err)
-	}
-	in.gateway, err = s.gatewayHealth(ctx)
-	if err != nil || in.gateway != nil {
-		check("LLM gateway", err)
+	if g := in.gateway; gatewayErr != nil || g != nil {
+		switch {
+		case gatewayErr != nil:
+		case g.AuthError != "":
+			gatewayErr = errors.New(g.AuthError)
+		case g.MetricsOff != "":
+			gatewayErr = errors.New(g.MetricsOff)
+		}
+		check("LLM gateway", gatewayErr)
 	}
 	if s.alertsManager != nil {
 		if enabled, firing := s.alertsManager.Status(); enabled {
@@ -428,8 +436,8 @@ func servingItems(in attentionInput) []AttentionItem {
 
 func gatewayItems(in attentionInput) []AttentionItem {
 	g := in.gateway
-	if g == nil || g.AuthError != "" {
-		return nil // no gateway, or its metrics need a key: nothing is known
+	if g == nil || g.AuthError != "" || g.MetricsOff != "" {
+		return nil // no gateway, or no metrics to read: nothing is known
 	}
 	item := AttentionItem{ID: "gateway", Kind: "gateway", Severity: severityCritical, Basis: basisMeasured, Action: "Open the gateway", Path: "/inference/gateway"}
 	switch {

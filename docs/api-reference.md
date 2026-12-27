@@ -500,6 +500,7 @@ Discovers in-cluster LiteLLM proxy pods (container image or command contains `li
 
 - `gateway: null` when no LiteLLM proxy pod is detected — the frontend hides the Gateway card.
 - `authError` (instead of metrics) when `/metrics` returns 401/403: set `LITELLM_METRICS_API_KEY` to the gateway's metrics admin key (LiteLLM has required auth on `/metrics` since v1.85.0).
+- `metricsOff` (instead of metrics) when the gateway answers and has no `/metrics` (404): add `prometheus` to `litellm_settings.callbacks` in the LiteLLM config. It is not reported as down.
 - `overheadP95Seconds` is the gateway's own processing time (routing/auth/billing) — high relative to `e2eP95Seconds` means the gateway, not the model, is the bottleneck.
 - `spend` is cumulative USD attributed by the gateway (resets when the gateway restarts).
 - **Split dimensions.** Usage can be grouped three ways, each exposed both as a top-level table and nested under every `models[]` entry:

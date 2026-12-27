@@ -34,6 +34,13 @@ describe('GatewayPage', () => {
   beforeEach(() => window.history.replaceState(null, '', '/inference/gateway'));
   afterEach(() => vi.clearAllMocks());
 
+  test('a gateway without metrics says how to turn them on, not that it is down', async () => {
+    route({ pods: 1, online: false, metricsOff: 'It answers, but its metrics are off.' });
+    render(<GatewayPage />);
+    expect(await screen.findByText(/its metrics are off/)).toBeInTheDocument();
+    expect(screen.queryByText('The gateway is not answering')).not.toBeInTheDocument();
+  });
+
   test('shows the gateway card; the split is a URL param', async () => {
     route(gateway);
     render(<GatewayPage />);

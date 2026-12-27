@@ -592,6 +592,8 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 	case gateway == nil:
 	case gateway.AuthError != "":
 		b.WriteString("Gateway: its metrics need a key this app does not have.\n")
+	case gateway.MetricsOff != "":
+		fmt.Fprintf(&b, "Gateway: %s\n", gateway.MetricsOff)
 	case !gateway.Online:
 		fmt.Fprintf(&b, "Gateway: does not answer. %s\n", gateway.Error)
 	default:
