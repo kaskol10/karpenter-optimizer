@@ -76,6 +76,10 @@ Auto-refreshes every 60s (toggleable). Shows how much a stuck node is still cost
 
 *The Overview: what needs attention, and what the month pays for (example data)*
 
+![Workloads](docs/images/workloads.png)
+
+*Each workload: what it really uses, of what it requests, and what it costs (example data)*
+
 ![Costs](docs/images/costs.png)
 
 *Each namespace is as large as what it costs, and filled as far as that is really used (example data)*
@@ -498,7 +502,7 @@ The tool fetches existing Karpenter NodePool configurations:
 │   │   │   ├── NeedsAttention.jsx
 │   │   │   ├── NodeUsageView.jsx
 │   │   │   ├── RecommendationsPage.jsx
-│   │   │   ├── WorkloadUsageView.jsx
+│   │   │   ├── WorkloadsPage.jsx
 │   │   │   ├── serving/        # Serving tab (ServingHealth, ServingCard, GatewayCard, ...)
 │   │   │   └── topology/       # Topology tab (TopologyView, NodeCard, GPULaneBar, ...)
 │   │   ├── hooks/              # usePolling, useUrlParam

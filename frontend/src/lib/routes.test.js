@@ -14,7 +14,7 @@ describe('areas and paths', () => {
     ['topology', '/cluster/topology'],
     ['serving', '/inference/serving'],
     ['gateway', '/inference/gateway'],
-    ['workloads', '/optimize/workloads'],
+    ['workloads', '/cluster/workloads'],
     ['nope', '/'],
   ])('pagePath(%s) = %s', (page, path) => expect(pagePath(page)).toBe(path));
 
@@ -36,6 +36,10 @@ describe('buildUrl', () => {
 });
 
 describe('parseLocation', () => {
+  test('a page that moved to another area keeps its old address', () => {
+    expect(parseLocation('/optimize/workloads', '?find=web')).toEqual({ page: 'workloads', focus: null, logs: null, redirect: '/cluster/workloads?find=web' });
+  });
+
   test('canonical paths with focus and drawer', () => {
     expect(parseLocation('/cluster/topology', '?node=n1&pod=llm/a&zoom=node')).toEqual({
       page: 'topology',
@@ -45,7 +49,7 @@ describe('parseLocation', () => {
     });
     expect(parseLocation('/inference/serving', '?pod=llm/a&logs=')).toEqual({ page: 'serving', focus: { pod: 'llm/a' }, logs: '', redirect: null });
     expect(parseLocation('/', '')).toEqual({ page: 'overview', focus: null, logs: null, redirect: null });
-    expect(parseLocation('/optimize/workloads', '?pod=x').focus).toBeNull();
+    expect(parseLocation('/cluster/workloads', '?pod=x').focus).toBeNull();
   });
 
   test('old ?tab= links redirect to the new paths, keeping focus and filters', () => {
@@ -68,7 +72,8 @@ describe('parseLocation', () => {
   test('non-canonical paths redirect', () => {
     expect(parseLocation('/cluster', '')).toEqual({ page: 'overview', focus: null, logs: null, redirect: '/' });
     expect(parseLocation('/inference', '?logs=a/b')).toEqual(expect.objectContaining({ page: 'serving', redirect: '/inference/serving?logs=a%2Fb' }));
-    expect(parseLocation('/optimize/serving', '').redirect).toBe('/');
+    expect(parseLocation('/optimize/serving', '').redirect).toBe('/inference/serving');
+    expect(parseLocation('/what/serving', '').redirect).toBe('/');
     expect(parseLocation('/what', '').redirect).toBe('/');
     expect(parseLocation('/cluster/topology/extra', '?lens=age')).toEqual(expect.objectContaining({ page: 'topology', redirect: '/cluster/topology?lens=age' }));
     expect(parseLocation()).toEqual({ page: 'overview', focus: null, logs: null, redirect: null });

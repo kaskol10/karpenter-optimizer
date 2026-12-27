@@ -46,7 +46,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 				fmt.Fprintf(&b, "...and %s more\n", count(len(ns.Workloads)-i, "workload"))
 				break
 			}
-			fmt.Fprintf(&b, "- %s, %s: %s (%s)\n", w.Name, count(w.Pods, "pod"), money(w.CostPerMonth), splitText(w.CostSplit, money))
+			fmt.Fprintf(&b, "- %s, %s: %s (%s)%s\n", w.Name, count(w.Pods, "pod"), money(w.CostPerMonth), splitText(w.CostSplit, money), useText(w.WorkloadUse))
 		}
 	} else {
 		fmt.Fprintf(&b, "The cluster costs about %s a month at its current size: %s for %s", money(r.CostPerMonth), money(r.NodesPerMonth), count(r.Nodes-r.UnpricedNodes, "node"))
@@ -75,7 +75,12 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			}
 		}
 		b.WriteString("Who holds it, by namespace:\n")
-		list := append([]NamespaceCost(nil), r.Namespaces...)
+		var list []NamespaceCost
+		for _, ns := range r.Namespaces {
+			if ns.CostPerMonth+ns.UnusedVolumesPerMonth > 0 {
+				list = append(list, ns)
+			}
+		}
 		sort.SliceStable(list, func(i, j int) bool {
 			return list[i].CostPerMonth+list[i].UnusedVolumesPerMonth > list[j].CostPerMonth+list[j].UnusedVolumesPerMonth
 		})
@@ -122,6 +127,9 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 func findNamespace(r *CostReport, name string) (*NamespaceCost, error) {
 	var known []string
 	for i := range r.Namespaces {
+		if r.Namespaces[i].CostPerMonth+r.Namespaces[i].UnusedVolumesPerMonth <= 0 {
+			continue
+		}
 		if r.Namespaces[i].Name == name {
 			return &r.Namespaces[i], nil
 		}
@@ -146,6 +154,18 @@ func splitText(c CostSplit, money func(float64) string) string {
 		return "nothing held by its pods"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// useText is what the measured pods and volumes use, next to what they have.
+func useText(u WorkloadUse) string {
+	text := ""
+	if u.MeasuredPods > 0 {
+		text = fmt.Sprintf(", uses %.2f of %.2f cores and %.1f of %.1f GiB of memory requested", u.CPUUsed, u.MeasuredCPURequested, u.MemoryUsed, u.MeasuredMemoryRequested)
+	}
+	if u.MeasuredVolumeGiB > 0 {
+		text += fmt.Sprintf(", %.0f of %.0f GiB of volumes full", u.VolumeUsedGiB, u.MeasuredVolumeGiB)
+	}
+	return text
 }
 
 // changeText compares the last days with the ones before.

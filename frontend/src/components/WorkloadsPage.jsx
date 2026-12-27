@@ -1,0 +1,169 @@
+import React, { useCallback, useMemo, useState } from 'react';
+import axios from 'axios';
+import { Boxes } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { EmptyState } from './ui/empty-state';
+import { SimpleSelect } from './ui/simple-select';
+import { SkeletonRows } from './ui/skeleton';
+import { MetaLine } from './NodeBits';
+import { API_URL } from '../lib/api';
+import { formatCurrency } from '../lib/currency';
+import { SORTS, allWorkloads, amount, meters, over, rowsOf, totals, typeName, typesOf, unitOf } from '../lib/workloads';
+import { usePolling } from '../hooks/usePolling';
+import { useUrlParam } from '../hooks/useUrlParam';
+import { cn } from '../lib/utils';
+
+const LIST = 25;
+const COLUMNS = 'lg:grid-cols-[minmax(0,1.7fr)_repeat(3,minmax(0,1fr))_6.5rem]';
+
+// Meter is what is really used, as a bar inside what is requested.
+function Meter({ m }) {
+  const more = over(m);
+  const share = m.used === null ? 0 : Math.min(m.of > 0 ? m.used / m.of : 1, 1) * 100;
+  return (
+    <div className="min-w-0 text-xs" title={m.note || undefined}>
+      <p className="text-muted-foreground lg:sr-only">{m.label}</p>
+      <p className="tabular-nums">
+        {m.used === null
+          ? <>{amount(m.of)} {unitOf(m, m.of)}<span className="text-muted-foreground">, use not measured</span></>
+          : <><span className="font-medium">{amount(m.used)}</span>{m.of > 0 && ` of ${amount(m.of)}`} {unitOf(m, m.of || m.used)}</>}
+      </p>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-sm bg-primary/20" aria-hidden="true">
+        {share > 0 && <div className={cn('h-full min-w-[2px]', more ? 'bg-amber-600 dark:bg-amber-400' : 'bg-primary')} style={{ width: `${share}%` }} />}
+      </div>
+      {more && <p className="mt-0.5 text-amber-800 dark:text-amber-300">{m.of > 0 ? 'More than requested' : 'Requests nothing'}</p>}
+      {m.note && <p className="mt-0.5 text-muted-foreground">{m.note}</p>}
+    </div>
+  );
+}
+
+function Row({ w, money, link }) {
+  const all = meters(w);
+  const [cpu, memory, volumes] = all;
+  const find = encodeURIComponent(`${w.namespace}/${w.name}`);
+  const low = over(cpu) || over(memory);
+  const high = w.measuredPods > 0 && (cpu.used < cpu.of / 2 || memory.used < memory.of / 2);
+  return (
+    <li className={cn('grid grid-cols-2 gap-x-4 gap-y-2 py-3 text-sm sm:grid-cols-3 lg:items-start', COLUMNS)}>
+      <div className="col-span-2 flex min-w-0 items-start justify-between gap-4 sm:col-span-3 lg:col-span-1 lg:block">
+        <div className="min-w-0">
+          <p className="break-words font-medium">{w.name}</p>
+          <MetaLine className="break-words" items={[w.namespace, typeName(w.type), `${w.pods} ${w.pods === 1 ? 'pod' : 'pods'}`, w.gpus > 0 && `${amount(w.gpus)} GPU`]} />
+          <MetaLine
+            className="mt-0.5"
+            items={[
+              (low || high) && link(`/optimize/requests?${low ? 'show=raise&' : ''}find=${find}`, 'What it could request'),
+              w.volumes > 0 && link(`/cluster/storage?find=${encodeURIComponent(w.name)}`, w.volumes === 1 ? 'Its volume' : `Its ${w.volumes} volumes`),
+            ]}
+          />
+        </div>
+        <Cost w={w} money={money} className="lg:hidden" />
+      </div>
+      <Meter m={cpu} />
+      <Meter m={memory} />
+      {volumes ? <Meter m={volumes} /> : <span className="hidden text-xs text-muted-foreground lg:block">No volumes</span>}
+      <Cost w={w} money={money} className="hidden lg:block" />
+    </li>
+  );
+}
+
+function Cost({ w, money, className }) {
+  return (
+    <div className={cn('shrink-0 text-right tabular-nums', className)}>
+      <p className="font-medium">{w.costPerMonth > 0 ? money(w.costPerMonth) : 'No price'}</p>
+      {w.unpriced > 0 && w.costPerMonth > 0 && <p className="text-xs text-muted-foreground">part has no price</p>}
+    </div>
+  );
+}
+
+// WorkloadsPage lists every workload that runs: its pods and volumes, what it
+// requests, what it really uses and what that costs. Same figures as Costs.
+export default function WorkloadsPage({ onOpenPath }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [type, setType] = useUrlParam('type', 'all');
+  const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.value));
+  const [text, setText] = useUrlParam('find');
+  const [showAll, setShowAll] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await axios.get(`${API_URL}/api/v1/costs`);
+      setData(res.data);
+      setError(null);
+    } catch (err) {
+      setError(err.response?.data?.error || err.message);
+    }
+  }, []);
+  // The prices of volumes come a few minutes after the first start.
+  usePolling(load, data?.pricesLoading ? 15000 : 60000);
+
+  const workloads = useMemo(() => (data ? allWorkloads(data) : []), [data]);
+  const rows = useMemo(() => rowsOf(workloads, { type, text, sort }), [workloads, type, text, sort]);
+
+  if (!data) {
+    return error
+      ? <EmptyState icon={Boxes} title="The workloads could not be read" hint={error} onRetry={load} />
+      : <SkeletonRows rows={6} />;
+  }
+  if (workloads.length === 0) {
+    return <EmptyState icon={Boxes} title="Nothing runs in this cluster" hint="Workloads show here once they have a pod on a node." onRetry={load} />;
+  }
+
+  const money = (v) => formatCurrency(v, data.currency);
+  const sum = totals(rows);
+  const narrowed = rows.length < workloads.length;
+  const link = (path, label) => (
+    <a href={path} className="text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
+  );
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}</CardTitle>
+        <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
+        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
+        {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Type">
+            {typesOf(workloads).map((t) => (
+              <button key={t.id} type="button" aria-pressed={type === t.id} onClick={() => setType(t.id)}
+                className={cn('rounded-md border px-3 py-1.5 text-sm', type === t.id ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <SimpleSelect value={sort} onValueChange={setSort} options={SORTS} ariaLabel="Order" className="h-9 w-[200px]" />
+          <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace"
+            placeholder="Workload or namespace" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
+        </div>
+      </CardHeader>
+      <CardContent>
+        {rows.length === 0 && <p className="py-4 text-sm text-muted-foreground">No workload matches.</p>}
+        {rows.length > 0 && (
+          <>
+            <div className={cn('hidden gap-x-4 border-b pb-2 text-xs text-muted-foreground lg:grid', COLUMNS)} aria-hidden="true">
+              <span>Workload</span><span>CPU</span><span>Memory</span><span>Volumes</span><span className="text-right">Cost a month</span>
+            </div>
+            <div className={cn('grid grid-cols-2 gap-x-4 gap-y-2 border-b py-3 text-sm sm:grid-cols-3', COLUMNS)} role="group" aria-label="Together">
+              <p className="col-span-2 font-medium sm:col-span-3 lg:col-span-1">Together</p>
+              {meters(sum).map((m) => <Meter key={m.id} m={m} />)}
+              {sum.costPerMonth > 0 && <p className="hidden text-right font-medium tabular-nums lg:col-start-5 lg:block">{money(sum.costPerMonth)}</p>}
+            </div>
+            <ul className="divide-y" aria-label="Workloads">
+              {(showAll ? rows : rows.slice(0, LIST)).map((w) => <Row key={`${w.namespace}/${w.name}`} w={w} money={money} link={link} />)}
+            </ul>
+          </>
+        )}
+        {!showAll && rows.length > LIST && (
+          <button type="button" className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setShowAll(true)}>Show all {rows.length}</button>
+        )}
+        <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
+          {data.usageWindow && `Really used: ${data.usageWindow} for each pod, from ${data.usageSource === 'prometheus' ? 'Prometheus' : 'metrics-server'}, added up. For volumes, the data in them now. `}
+          Costs are estimated from today&apos;s prices.
+          {data.costPerMonth > 0 && <> The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}.</>} Workloads without a pod on a node are not listed.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}

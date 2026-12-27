@@ -20,7 +20,7 @@ vi.mock('./components/NeedsAttention', () => ({
 }));
 vi.mock('./components/NodeUsageView', () => ({ default: () => <p>nodes page</p> }));
 vi.mock('./components/DisruptionTracker', () => ({ default: () => <p>disruptions page</p> }));
-vi.mock('./components/WorkloadUsageView', () => ({ default: () => <p>workloads page</p> }));
+vi.mock('./components/WorkloadsPage', () => ({ default: () => <p>workloads page</p> }));
 vi.mock('./components/RecommendationsPage', () => ({ default: () => <p>recommendations page</p> }));
 vi.mock('./components/serving/GatewayPage', () => ({ default: () => <p>gateway page</p> }));
 vi.mock('./components/CommandPalette', () => ({
@@ -89,7 +89,7 @@ describe('App navigation', () => {
     const areas = screen.getByRole('navigation', { name: 'Areas' });
     expect(within(areas).getAllByRole('link').map((a) => a.textContent.replace(/\d+$/, ''))).toEqual(['Cluster', 'Inference', 'Optimize']);
     const pages = screen.getByRole('navigation', { name: 'Cluster pages' });
-    expect(within(pages).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/', '/cluster/costs', '/cluster/nodes', '/cluster/topology', '/cluster/storage', '/cluster/disruptions']);
+    expect(within(pages).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/', '/cluster/costs', '/cluster/workloads', '/cluster/nodes', '/cluster/topology', '/cluster/storage', '/cluster/disruptions']);
     expect(await screen.findByText('overview page')).toBeInTheDocument();
     // The disruption count shows on the Cluster area and the Disruptions page.
     expect(await within(areas).findByText('3')).toBeInTheDocument();

@@ -41,7 +41,7 @@ func TestCostsText(t *testing.T) {
 	wantAll(t, text, "From 2030-01-03 to 2030-01-04 it cost $100 a month, against $90", "- shop/web: +$15 (2 to 3.5 pods on average)", "- free room, general: -$4.00", "- volumes no pod uses, tools: -$1.00", "- nodes of unknown size: +$0.50\n")
 
 	text, _ = costsText(r, h, "shop", "$", noLink)
-	wantAll(t, text, "Namespace shop holds about $30 of the $100", "- web, 1 pod: $30 ($10 really used, $20 not used)", "namespace=shop")
+	wantAll(t, text, "Namespace shop holds about $30 of the $100", "- web, 1 pod: $30 ($10 really used, $20 not used), uses 1.00 of 4.00 cores and 10.0 of 20.0 GiB of memory requested\n", "namespace=shop")
 	if _, err := costsText(r, nil, "nope", "$", noLink); err == nil || !strings.Contains(err.Error(), "shop, tools") {
 		t.Errorf("unknown namespace: %v", err)
 	}

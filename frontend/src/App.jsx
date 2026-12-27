@@ -26,7 +26,7 @@ import { AREAS, areaOf, buildUrl, logsParam, pagePath, parseLocation } from './l
 const DisruptionTracker = lazy(() => import('./components/DisruptionTracker'));
 const NodeUsageView = lazy(() => import('./components/NodeUsageView'));
 const TopologyView = lazy(() => import('./components/topology/TopologyView'));
-const WorkloadUsageView = lazy(() => import('./components/WorkloadUsageView'));
+const WorkloadsPage = lazy(() => import('./components/WorkloadsPage'));
 const RequestsPage = lazy(() => import('./components/RequestsPage'));
 const CostsPage = lazy(() => import('./components/CostsPage'));
 const StoragePage = lazy(() => import('./components/StoragePage'));
@@ -556,7 +556,7 @@ function App() {
           {activeTab === 'gateway' && <GatewayPage />}
 
           {/* Workloads Tab */}
-          {activeTab === 'workloads' && <WorkloadUsageView />}
+          {activeTab === 'workloads' && <WorkloadsPage onOpenPath={openPath} />}
 
           {/* Disruptions Tab */}
           {activeTab === 'disruptions' && <DisruptionTracker />}

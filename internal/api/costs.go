@@ -42,15 +42,63 @@ func (c *CostSplit) add(o CostSplit) {
 	c.UnmeasuredPerMonth += o.UnmeasuredPerMonth
 }
 
+// WorkloadUse is what the pods of a workload request and really use, added up.
+// It does not need a price.
+type WorkloadUse struct {
+	CPURequested    float64 `json:"cpuRequested"`    // cores
+	MemoryRequested float64 `json:"memoryRequested"` // GiB
+	GPUs            float64 `json:"gpus,omitempty"`
+	// MeasuredPods have a reading. The figures below are about them: the use,
+	// and what they request.
+	MeasuredPods            int     `json:"measuredPods"`
+	CPUUsed                 float64 `json:"cpuUsed"`
+	MemoryUsed              float64 `json:"memoryUsed"`
+	MeasuredCPURequested    float64 `json:"measuredCpuRequested"`
+	MeasuredMemoryRequested float64 `json:"measuredMemoryRequested"`
+	// A volume that several workloads mount counts in each, and its size is
+	// split between them.
+	Volumes           int     `json:"volumes,omitempty"`
+	VolumeGiB         float64 `json:"volumeGiB,omitempty"`
+	MeasuredVolumeGiB float64 `json:"measuredVolumeGiB,omitempty"`
+	VolumeUsedGiB     float64 `json:"volumeUsedGiB,omitempty"`
+}
+
+func (u *WorkloadUse) addPod(p TopologyPod) {
+	u.CPURequested += p.Requests.CPUCores
+	u.MemoryRequested += p.Requests.MemoryGiB
+	u.GPUs += p.Requests.GPU
+	if p.Usage == nil {
+		return
+	}
+	u.MeasuredPods++
+	u.CPUUsed += p.Usage.CPUCores
+	u.MemoryUsed += p.Usage.MemoryGiB
+	u.MeasuredCPURequested += p.Requests.CPUCores
+	u.MeasuredMemoryRequested += p.Requests.MemoryGiB
+}
+
+func (u *WorkloadUse) addVolume(v StorageVolume, mounts float64) {
+	u.Volumes++
+	u.VolumeGiB += v.SizeGiB / mounts
+	if v.UsedPercent != nil {
+		u.MeasuredVolumeGiB += v.SizeGiB / mounts
+		u.VolumeUsedGiB += v.SizeGiB * *v.UsedPercent / 100 / mounts
+	}
+}
+
 // WorkloadCost is the share of the nodes and volumes a workload holds.
 type WorkloadCost struct {
 	CostSplit
+	WorkloadUse
 	Name             string  `json:"name"`
 	Type             string  `json:"type,omitempty"`
 	Pods             int     `json:"pods"`
 	NodesPerMonth    float64 `json:"nodesPerMonth"`
 	StoragePerMonth  float64 `json:"storagePerMonth"`
 	GPUNodesPerMonth float64 `json:"gpuNodesPerMonth,omitempty"` // part of NodesPerMonth
+	// Unpriced is how many of its pods and volumes have no cost, because the
+	// price or the size of the node, or the price of the volume, is not known.
+	Unpriced int `json:"unpriced,omitempty"`
 }
 
 // NamespaceCost adds up the workloads of a namespace and its volumes that no
@@ -214,8 +262,25 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 	pools := map[string]*FreeRoom{}
 	for i := range nodes {
 		n := &nodes[i]
+		workloads := make([]*WorkloadCost, len(n.Pods))
+		for j, p := range n.Pods {
+			name := p.WorkloadName
+			if name == "" {
+				name = p.Name
+			}
+			w := book.workload(p.Namespace, name)
+			w.Pods++
+			w.addPod(p)
+			if w.Type == "" {
+				w.Type = p.WorkloadType
+			}
+			workloads[j] = w
+		}
 		if n.CostPerHour == nil {
 			r.UnpricedNodes++
+			for _, w := range workloads {
+				w.Unpriced++
+			}
 			continue
 		}
 		if estimatedPrice(n.CostSource) {
@@ -226,21 +291,15 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		shares, ok := podShares(n)
 		if !ok {
 			r.UnsplitPerMonth += month
+			for _, w := range workloads {
+				w.Unpriced++
+			}
 			continue
 		}
 		free := 1.0
-		for j, p := range n.Pods {
+		for j, w := range workloads {
 			sh := shares[j]
 			free -= sh.held
-			name := p.WorkloadName
-			if name == "" {
-				name = p.Name
-			}
-			w := book.workload(p.Namespace, name)
-			w.Pods++
-			if w.Type == "" {
-				w.Type = p.WorkloadType
-			}
 			cost := CostSplit{CostPerMonth: month * sh.held}
 			if sh.measured {
 				cost.UsedPerMonth = month * sh.used
@@ -281,6 +340,13 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		r.UnpricedVolumes = storage.Summary.Unpriced
 		for _, v := range storage.Volumes {
 			if v.CostPerMonth == nil {
+				if v.State == kubernetes.VolumeInUse {
+					for _, name := range v.Workloads {
+						w := book.workload(v.Namespace, name)
+						w.addVolume(v, float64(len(v.Workloads)))
+						w.Unpriced++
+					}
+				}
 				continue
 			}
 			if v.State != kubernetes.VolumeInUse || len(v.Workloads) == 0 {
@@ -304,6 +370,7 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 			}
 			for _, name := range v.Workloads {
 				w := book.workload(v.Namespace, name)
+				w.addVolume(v, float64(len(v.Workloads)))
 				w.add(part)
 				w.StoragePerMonth += part.CostPerMonth
 			}
