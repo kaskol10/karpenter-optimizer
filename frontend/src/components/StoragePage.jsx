@@ -172,7 +172,7 @@ export default function StoragePage() {
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
           {priced && (
             <p className="text-xs text-muted-foreground">
-              List price of the size, for a full month. Extra IOPS and throughput, snapshots and discounts are not included.
+              List price of the size, for a full month. Extra IOPS and throughput on AWS, snapshots and discounts are not included.
               {sum.unpriced > 0 && ` ${sum.unpriced} ${sum.unpriced === 1 ? 'volume has' : 'volumes have'} no price and ${sum.unpriced === 1 ? 'is' : 'are'} left out.`}
             </p>
           )}

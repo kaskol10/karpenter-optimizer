@@ -23,10 +23,11 @@ const (
 )
 
 const (
-	ebsCSIDriver     = "ebs.csi.aws.com"
-	ebsInTreePlugin  = "kubernetes.io/aws-ebs"
-	volumeListLimit  = 5000
-	maxVolumeListing = 200
+	ebsCSIDriver      = "ebs.csi.aws.com"
+	scalewayCSIDriver = "csi.scaleway.com"
+	ebsInTreePlugin   = "kubernetes.io/aws-ebs"
+	volumeListLimit   = 5000
+	maxVolumeListing  = 200
 )
 
 // Volume is one disk the cluster keeps: a claim with its volume, or a volume
@@ -37,7 +38,7 @@ type Volume struct {
 	PV            string    `json:"pv,omitempty"`
 	Class         string    `json:"class,omitempty"`
 	Driver        string    `json:"driver,omitempty"`
-	EBSType       string    `json:"ebsType,omitempty"` // gp3, io2...; empty when it is not EBS or not known
+	EBSType       string    `json:"ebsType,omitempty"` // what it is priced as: gp3, io2... on EBS, sbs-5k or sbs-15k on Scaleway; empty when not known
 	SizeGiB       float64   `json:"sizeGiB"`
 	State         string    `json:"state"`
 	ReclaimPolicy string    `json:"reclaimPolicy,omitempty"`
@@ -245,7 +246,7 @@ func fromPV(v *Volume, pv *corev1.PersistentVolume) {
 	}
 }
 
-// setEBSType reads the type of an EBS volume from its StorageClass, whose
+// setEBSType reads the type of a volume from its StorageClass, whose
 // parameters cannot be changed. Kubernetes does not keep it anywhere else.
 func setEBSType(v *Volume, classes map[string]*storagev1.StorageClass) {
 	class := classes[v.Class]
@@ -254,6 +255,12 @@ func setEBSType(v *Volume, classes map[string]*storagev1.StorageClass) {
 	}
 	if v.Driver == "" && v.PV != "" {
 		v.Driver = class.Provisioner
+	}
+	if class.Provisioner == scalewayCSIDriver {
+		if v.Driver == scalewayCSIDriver {
+			v.EBSType = scalewayVolumeType(class.Parameters)
+		}
+		return
 	}
 	fallback := ""
 	switch class.Provisioner {
@@ -273,6 +280,17 @@ func setEBSType(v *Volume, classes map[string]*storagev1.StorageClass) {
 			v.EBSType = strings.ToLower(value)
 		}
 	}
+}
+
+// scalewayVolumeType is 5,000 IOPS unless the class asks for more.
+func scalewayVolumeType(parameters map[string]string) string {
+	iops := "5000"
+	for key, value := range parameters {
+		if strings.EqualFold(key, "iops") && value != "" {
+			iops = value
+		}
+	}
+	return map[string]string{"5000": "sbs-5k", "15000": "sbs-15k"}[iops]
 }
 
 func gib(q resource.Quantity) float64 {
