@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -210,9 +211,9 @@ func TestCollector(t *testing.T) {
 		t.Errorf("Get() after recovery = %q", s.Source)
 	}
 
-	// Nothing available: nil, cached too.
+	// Nothing available and the last usage over a day too old: nil, cached too.
 	prom.err, ms.err = errors.New("down"), errors.New("down")
-	now = now.Add(2 * time.Minute)
+	now = now.Add(2 * windowKeep)
 	first := c.Get(context.Background())
 	second := c.Get(context.Background()) // served from the cached miss
 	if first != nil || second != nil {
@@ -225,6 +226,73 @@ func TestCollector(t *testing.T) {
 	var nilCollector *Collector
 	if nilCollector.Get(context.Background()) != nil {
 		t.Error("nil collector must return nil")
+	}
+}
+
+// slowProvider answers when told to.
+type slowProvider struct {
+	answer chan error
+	calls  atomic.Int32
+}
+
+func (*slowProvider) Name() string { return "prometheus" }
+
+func (p *slowProvider) Fetch(ctx context.Context) (*Snapshot, error) {
+	p.calls.Add(1)
+	select {
+	case err := <-p.answer:
+		if err != nil {
+			return nil, err
+		}
+		return &Snapshot{Source: "prometheus"}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestCollectorSlowPrometheus(t *testing.T) {
+	t.Parallel()
+	prom, ms := &slowProvider{answer: make(chan error)}, &fakeProvider{name: "metrics-server"}
+	c := NewCollector(time.Minute, prom, ms)
+	now := time.Unix(1000, 0)
+	c.nowFunc = func() time.Time { return now }
+	idle := func() {
+		c.mu.Lock()
+		running := c.running
+		c.mu.Unlock()
+		if running != nil {
+			<-running
+		}
+	}
+
+	// A caller that cannot wait gets nothing, and does not stop the question.
+	hurry, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel()
+	if s := c.Get(hurry); s != nil {
+		t.Fatalf("Get() = %+v before an answer", s)
+	}
+	prom.answer <- nil
+	idle()
+	if s := c.Get(context.Background()); s == nil || s.Source != "prometheus" || prom.calls.Load() != 1 {
+		t.Fatalf("Get() = %+v after %d calls", s, prom.calls.Load())
+	}
+
+	// Kept for ten minutes; then it is returned while it is read again.
+	now = now.Add(9 * time.Minute)
+	c.Get(context.Background())
+	if prom.calls.Load() != 1 {
+		t.Error("asked again too soon")
+	}
+	now = now.Add(2 * time.Minute)
+	if s := c.Get(context.Background()); s == nil {
+		t.Error("nothing while it is read again")
+	}
+
+	// A failure keeps it, and does not replace it with a live reading.
+	prom.answer <- errors.New("down")
+	idle()
+	if s := c.Get(context.Background()); s == nil || s.Source != "prometheus" || ms.calls != 0 {
+		t.Errorf("Get() = %+v after a failure, metrics-server calls %d", s, ms.calls)
 	}
 }
 

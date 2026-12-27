@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/recommender"
 	"github.com/karpenter-optimizer/internal/usage"
@@ -168,7 +169,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	if snap != nil {
 		r.UsageSource, r.UsageWindow = snap.Source, snap.Window
 	} else {
-		r.Notes = append(r.Notes, "What pods really use is not known: it needs Prometheus (PROMETHEUS_URL) or metrics-server.")
+		r.Notes = append(r.Notes, noUsageNote(s.config))
 	}
 	if storageErr != nil {
 		r.Notes = append(r.Notes, "Volumes are not counted, they could not be read: "+storageErr.Error())
@@ -176,10 +177,18 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 		r.Notes = append(r.Notes, storage.Notes...)
 		r.PricesLoading = storage.PricesLoading
 	}
-	if storageErr == nil && !r.PricesLoading {
+	if storageErr == nil && !r.PricesLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()
 	}
 	return r, nil
+}
+
+// noUsageNote says why use is missing: nothing to read it from, or no answer.
+func noUsageNote(cfg *config.Config) string {
+	if cfg != nil && cfg.PrometheusURL != "" {
+		return "What pods really use is not known yet: Prometheus has not answered in time. Try again in a minute."
+	}
+	return "What pods really use is not known: it needs Prometheus (PROMETHEUS_URL) or metrics-server."
 }
 
 // costBook collects what each workload holds.
