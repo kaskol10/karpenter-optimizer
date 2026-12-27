@@ -85,7 +85,7 @@ func (s *Server) setupMCP() {
 func (s *Server) newMCPServer() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "karpenter-optimizer", Title: "Karpenter Optimizer", Version: "1"}, &mcp.ServerOptions{Instructions: mcpInstructions})
 	addMCPTool(s, server, "whats_wrong", "What is wrong",
-		"What needs attention in the cluster now, the most urgent first: nodes that are down, pods that cannot start, blocked drains, model servers and gateway in trouble, idle GPUs, NodePools that cost more than they have to. Says which checks could not run.",
+		"What needs attention in the cluster now, the most urgent first: nodes that are down, pods that cannot start, containers that keep restarting or ran out of memory, blocked drains, model servers and gateway in trouble, idle GPUs, NodePools that cost more than they have to. Says which checks could not run.",
 		s.mcpWhatsWrong)
 	addMCPTool(s, server, "explain_node", "Explain a node",
 		"Everything about one node: type, price, health, how full it is, what runs on it, whether something blocks its removal and how often AWS takes its Spot type back.",
