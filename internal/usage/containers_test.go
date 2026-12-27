@@ -10,7 +10,7 @@ func TestPrometheusContainerDay(t *testing.T) {
 	server := promServer(t, map[string]string{
 		"cpu_usage_seconds_total{container!=\"\",container!=\"POD\"}[10m])))[1d:10m] offset 2d": `{"status":"success","data":{"resultType":"vector","result":[{"metric":{` + labels + `},"value":[1,"0.25"]},{"metric":{"namespace":"shop","pod":"web-1","container":"gone"},"value":[1,"1"]}]}}`,
 		"(count(up))[1d:10m] offset 2d": `{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"0.25"]}]}}`,
-		"[1d:5m] offset 2d": `{"status":"success","data":{"resultType":"vector","result":[{"metric":{` + labels + `},"value":[1,"1073741824"]},{"metric":{"namespace":"shop","pod":"web-1","container":"no-cpu"},"value":[1,"1"]}]}}`,
+		"[1d:5m] offset 2d":             `{"status":"success","data":{"resultType":"vector","result":[{"metric":{` + labels + `},"value":[1,"1073741824"]},{"metric":{"namespace":"shop","pod":"web-1","container":"no-cpu"},"value":[1,"1"]}]}}`,
 	})
 	defer server.Close()
 	p := NewPrometheus(server.URL)

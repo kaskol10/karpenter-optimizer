@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, Check, Gpu, LogOut } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { cn } from '../lib/utils';
+import { busyText } from '../lib/nodes';
 
 // Small pieces shared by the node views (Nodes tab, Topology) and the cost
 // summaries, so each fact is shown the same way everywhere.
@@ -27,17 +28,18 @@ export function MetaLine({ items, className }) {
 // gpuSummaryText describes a node's GPUs. On HAMi nodes (fractional GPUs) the
 // memory share is the meaningful number, since whole-GPU counts mislead.
 export function gpuSummaryText(node) {
+  const busy = node.gpuBusyPercent == null ? '' : ` · worked ${busyText(node.gpuBusyPercent)} of the time (24 h)`;
   const cards = `${node.gpuCapacity || 0}x ${node.gpuModel || 'GPU'}`;
   const memKnown = (node.gpuMemTotalMiB || 0) > 0;
   if (node.hamiDetected && memKnown) {
     const pct = Math.min(Math.round((node.gpuMemAllocatedMiB / node.gpuMemTotalMiB) * 100), 100);
-    return `${cards} · ${pct}% GPU mem · ${node.gpuPods || 0} GPU pods`;
+    return `${cards} · ${pct}% GPU mem · ${node.gpuPods || 0} GPU pods${busy}`;
   }
   let text = `${cards} (${node.gpuAllocated || 0}/${node.gpuCapacity || 0})`;
   if (memKnown) {
     text += ` · ${(node.gpuMemAllocatedMiB / 1024).toFixed(0)}/${(node.gpuMemTotalMiB / 1024).toFixed(0)} GiB`;
   }
-  return text;
+  return text + busy;
 }
 
 // GpuSummaryBadge is the one badge a GPU node header carries: card count and
@@ -46,7 +48,7 @@ export function GpuSummaryBadge({ node }) {
   if (!(node.gpuCapacity > 0 || node.gpuAllocated > 0)) return null;
   return (
     <Badge variant="outline" className="gap-1 border-purple-500 text-purple-700 dark:text-purple-300" title={node.gpuModel || 'GPU'}>
-      <Gpu className="h-3.5 w-3.5" aria-hidden="true" />
+      <Gpu className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {gpuSummaryText(node)}
     </Badge>
   );

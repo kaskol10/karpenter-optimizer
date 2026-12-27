@@ -37,11 +37,14 @@ type PodUsage struct {
 // Snapshot is the usage of every pod (keyed "namespace/name") and GPU card
 // (keyed by UUID, MiB in use) at one moment.
 type Snapshot struct {
-	Source    string              `json:"source"` // "prometheus" or "metrics-server"
-	Window    string              `json:"window"` // "p95 over 24h" or "live"
-	Pods      map[string]PodUsage `json:"-"`
-	GPUs      map[string]float64  `json:"-"`
-	FetchedAt time.Time           `json:"fetchedAt"`
+	Source string              `json:"source"` // "prometheus" or "metrics-server"
+	Window string              `json:"window"` // "p95 over 24h" or "live"
+	Pods   map[string]PodUsage `json:"-"`
+	GPUs   map[string]float64  `json:"-"`
+	// GPUBusy is, per node, the percentage of the last 24 hours (or of the part
+	// it was there) that its GPUs were working. Prometheus with DCGM only.
+	GPUBusy   map[string]float64 `json:"-"`
+	FetchedAt time.Time          `json:"fetchedAt"`
 }
 
 // Provider fetches a Snapshot.
@@ -59,6 +62,9 @@ const (
 	promCPUQuery = `quantile_over_time(0.95, (sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])))[24h:5m])`
 	promMemQuery = `quantile_over_time(0.95, (sum by (namespace, pod) (container_memory_working_set_bytes{container!="",container!="POD"}))[24h:5m])`
 	promGPUQuery = `max by (UUID) (DCGM_FI_DEV_FB_USED)`
+	// The share of the day each card ran anything, averaged over the cards of a
+	// node. Hostname is the node, also when the exporter restarts.
+	promGPUBusyQuery = `avg by (Hostname) (sum by (Hostname, UUID) (sum_over_time(DCGM_FI_DEV_GPU_UTIL[24h])) / sum by (Hostname, UUID) (count_over_time(DCGM_FI_DEV_GPU_UTIL[24h])))`
 
 	// What the kubelet of the node that mounts a volume reports, now.
 	promVolumeUsedQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)`
@@ -80,7 +86,7 @@ func NewPrometheus(baseURL string) *Prometheus {
 
 func (p *Prometheus) Name() string { return "prometheus" }
 
-// Fetch runs the CPU and memory queries (both required) and the DCGM query
+// Fetch runs the CPU and memory queries (both required) and the DCGM queries
 // (optional: clusters without the exporter simply have no GPU usage).
 func (p *Prometheus) Fetch(ctx context.Context) (*Snapshot, error) {
 	slow := *p
@@ -96,7 +102,7 @@ func (p *Prometheus) Fetch(ctx context.Context) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap := &Snapshot{Source: "prometheus", Window: "p95 over 24h", Pods: map[string]PodUsage{}, GPUs: map[string]float64{}, FetchedAt: time.Now()}
+	snap := &Snapshot{Source: "prometheus", Window: "p95 over 24h", Pods: map[string]PodUsage{}, GPUs: map[string]float64{}, GPUBusy: map[string]float64{}, FetchedAt: time.Now()}
 	for _, s := range cpu {
 		if key := podKeyFromLabels(s.Metric); key != "" {
 			u := snap.Pods[key]
@@ -115,6 +121,13 @@ func (p *Prometheus) Fetch(ctx context.Context) (*Snapshot, error) {
 		for _, s := range gpu {
 			if uuid := s.Metric["UUID"]; uuid != "" {
 				snap.GPUs[uuid] = s.Value
+			}
+		}
+	}
+	if busy, err := p.query(ctx, promGPUBusyQuery); err == nil {
+		for _, s := range busy {
+			if node := s.Metric["Hostname"]; node != "" {
+				snap.GPUBusy[node] = s.Value
 			}
 		}
 	}

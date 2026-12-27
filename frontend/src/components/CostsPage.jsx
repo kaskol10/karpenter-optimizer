@@ -9,7 +9,7 @@ import CostChanges from './CostChanges';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
+import { SORTS, gpuNote, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -172,6 +172,7 @@ export default function CostsPage({ onOpenPath }) {
         <CardContent className="space-y-4">
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
           {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
+          {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
           <CostBill data={data} money={money} />
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">
@@ -185,7 +186,7 @@ export default function CostsPage({ onOpenPath }) {
               </p>
               <p>
                 Half the price of a node goes by CPU and half by memory. A pod holds what it requests, or what it uses if that is more; the rest of the node is free room.
-                A GPU node goes to the pods that hold its GPUs. Volumes go to the workloads that mount them.
+                A GPU node goes to the pods that hold its GPUs. How much of them each pod uses is not measured, because pods can share a GPU. A GPU counts as working while it runs anything, however little. Volumes go to the workloads that mount them.
               </p>
               {data.usageWindow && <p>Really used: {data.usageWindow}, from {data.usageSource === 'prometheus' ? 'Prometheus' : 'metrics-server'}. For volumes, the data in them now.</p>}
             </div>

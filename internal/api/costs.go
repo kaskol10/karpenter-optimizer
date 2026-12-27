@@ -140,15 +140,29 @@ type CostReport struct {
 	NewNodesPerMonth float64 `json:"newNodesPerMonth"`
 	// Recorded is what the last whole days cost, with the nodes that came and
 	// went. It is nil until a day is recorded.
-	Recorded      *CostPeriod     `json:"recorded,omitempty"`
-	Namespaces    []NamespaceCost `json:"namespaces"`
-	FreeRoom      []FreeRoom      `json:"freeRoom"`
-	UsageSource   string          `json:"usageSource,omitempty"`
-	UsageWindow   string          `json:"usageWindow,omitempty"`
-	Notes         []string        `json:"notes"`
-	PricesLoading bool            `json:"pricesLoading"`
-	CheckedAt     string          `json:"checkedAt"`
-	complete      bool            // nodes and volumes could be read and priced
+	Recorded   *CostPeriod     `json:"recorded,omitempty"`
+	Namespaces []NamespaceCost `json:"namespaces"`
+	FreeRoom   []FreeRoom      `json:"freeRoom"`
+	// GPU is nil without GPU nodes that have a price. It is part of
+	// NodesPerMonth, not another amount.
+	GPU           *GPUCost `json:"gpu,omitempty"`
+	UsageSource   string   `json:"usageSource,omitempty"`
+	UsageWindow   string   `json:"usageWindow,omitempty"`
+	Notes         []string `json:"notes"`
+	PricesLoading bool     `json:"pricesLoading"`
+	CheckedAt     string   `json:"checkedAt"`
+	complete      bool     // nodes and volumes could be read and priced
+}
+
+// GPUCost is what the GPU nodes cost, and how much their GPUs work.
+type GPUCost struct {
+	Nodes        int     `json:"nodes"`
+	GPUs         float64 `json:"gpus"`
+	CostPerMonth float64 `json:"costPerMonth"`
+	// BusyPercent is the share of the last 24 hours that a GPU was running
+	// anything, on average over the GPUs of MeasuredNodes. nil without any.
+	BusyPercent   *float64 `json:"busyPercent,omitempty"`
+	MeasuredNodes int      `json:"measuredNodes"`
 }
 
 type costsCache struct {
@@ -268,6 +282,7 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 	r := &CostReport{Nodes: len(nodes), Namespaces: []NamespaceCost{}, FreeRoom: []FreeRoom{}, Notes: []string{}}
 	book := costBook{}
 	pools := map[string]*FreeRoom{}
+	gpu := &gpuCosts{}
 	for i := range nodes {
 		n := &nodes[i]
 		workloads := make([]*WorkloadCost, len(n.Pods))
@@ -299,6 +314,9 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		if created, err := time.Parse(time.RFC3339, n.CreationTime); err == nil && time.Since(created) < 24*time.Hour {
 			r.NewNodes++
 			r.NewNodesPerMonth += month
+		}
+		if n.GPUCapacity > 0 {
+			gpu.add(n, month)
 		}
 		shares, ok := podShares(n)
 		if !ok {
@@ -335,6 +353,7 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		pool.CostPerMonth += month * max(free, 0)
 		r.FreePerMonth += month * max(free, 0)
 	}
+	r.GPU = gpu.sum()
 	for _, p := range pools {
 		r.FreeRoom = append(r.FreeRoom, *p)
 	}
@@ -429,6 +448,34 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		r.Notes = append(r.Notes, "Some nodes do not say how large they are, so their cost is in the total but not split.")
 	}
 	return r
+}
+
+// gpuCosts adds up the GPU nodes.
+type gpuCosts struct {
+	GPUCost
+	measured, busy float64 // GPUs with a reading, and their percentages added up
+}
+
+func (g *gpuCosts) add(n *TopologyNode, month float64) {
+	g.Nodes++
+	g.GPUs += n.GPUCapacity
+	g.CostPerMonth += month
+	if n.GPUBusyPercent != nil {
+		g.MeasuredNodes++
+		g.measured += n.GPUCapacity
+		g.busy += n.GPUCapacity * *n.GPUBusyPercent
+	}
+}
+
+func (g *gpuCosts) sum() *GPUCost {
+	if g.Nodes == 0 {
+		return nil
+	}
+	if g.measured > 0 {
+		busy := g.busy / g.measured
+		g.BusyPercent = &busy
+	}
+	return &g.GPUCost
 }
 
 // podShare is the part of a node a pod holds and really uses, from 0 to 1.

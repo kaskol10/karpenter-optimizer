@@ -191,3 +191,33 @@ func TestBuildCostsUse(t *testing.T) {
 		}
 	}
 }
+
+func TestGPUCosts(t *testing.T) {
+	gpuNode := func(name string, gpus, monthly float64) TopologyNode {
+		n := costNode("gpu", monthly)
+		n.Name, n.GPUCapacity = name, gpus
+		return n
+	}
+	nodes := []TopologyNode{gpuNode("a", 1, 100), gpuNode("b", 3, 300), gpuNode("c", 4, 400), costNode("general", 50)}
+	attachTopologyUsage(nodes, &usage.Snapshot{GPUBusy: map[string]float64{"a": 80, "b": 0, "node": 50}})
+	if nodes[3].GPUBusyPercent != nil {
+		t.Error("a node without GPUs has busy GPUs")
+	}
+	r := buildCosts(nodes, nil)
+	g := r.GPU
+	if g == nil || g.Nodes != 3 || g.MeasuredNodes != 2 || !near(g.GPUs, 8) || !near(g.CostPerMonth, 800) || g.BusyPercent == nil || !near(*g.BusyPercent, 20) {
+		t.Fatalf("gpu = %+v", g)
+	}
+	text, _ := costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "$800 of it is for 3 GPU nodes with 8 GPUs. Measured: the GPUs worked 20% of the time in the last 24 hours. That is of 2 of the nodes.")
+
+	*g.BusyPercent = 0
+	text, _ = costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "worked less than 1% of the time")
+	g.BusyPercent = nil
+	text, _ = costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "How much they work is not measured")
+	if buildCosts(nodes[3:], nil).GPU != nil {
+		t.Error("GPU costs without a GPU node")
+	}
+}

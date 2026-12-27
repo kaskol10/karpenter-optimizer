@@ -1662,7 +1662,10 @@ type TopologyNode struct {
 	GPUMemTotalMiB     float64               `json:"gpuMemTotalMiB,omitempty"`
 	GPUMemAllocatedMiB float64               `json:"gpuMemAllocatedMiB,omitempty"`
 	GPUPods            int                   `json:"gpuPods,omitempty"`
-	HamiDetected       bool                  `json:"hamiDetected,omitempty"`
+	// GPUBusyPercent is how much of the last 24 hours its GPUs were working.
+	// Of the node, not of a pod: pods can share a card. nil when not measured.
+	GPUBusyPercent *float64 `json:"gpuBusyPercent,omitempty"`
+	HamiDetected   bool     `json:"hamiDetected,omitempty"`
 	// NotReady is set when the node's Ready condition is not True.
 	NotReady *kubernetes.NodeNotReady `json:"notReady,omitempty"`
 	// LeavingSince is when the node was marked for deletion; it takes no new
