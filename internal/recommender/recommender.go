@@ -65,7 +65,7 @@ type pricingProvider interface {
 	InstanceSpec(string) (awspricing.InstanceSpec, bool)
 }
 
-// volumePricer is a price list that also has storage. Scaleway's does not.
+// volumePricer is a price list that also has storage.
 type volumePricer interface {
 	VolumePrices(context.Context) (map[string]float64, error)
 }

@@ -137,3 +137,21 @@ func TestListVolumesFailsRatherThanGuess(t *testing.T) {
 		}
 	}
 }
+
+func TestScalewayVolumeType(t *testing.T) {
+	classes := map[string]*storagev1.StorageClass{
+		"plain": {Provisioner: scalewayCSIDriver},
+		"fast":  {Provisioner: scalewayCSIDriver, Parameters: map[string]string{"iops": "15000"}},
+		"odd":   {Provisioner: scalewayCSIDriver, Parameters: map[string]string{"iops": "7000"}},
+	}
+	for class, want := range map[string]string{"plain": "sbs-5k", "fast": "sbs-15k", "odd": "", "gone": ""} {
+		v := Volume{Class: class, Driver: scalewayCSIDriver}
+		if setEBSType(&v, classes); v.EBSType != want {
+			t.Errorf("%s = %q, want %q", class, v.EBSType, want)
+		}
+	}
+	v := Volume{Class: "plain", Driver: "nfs.csi.k8s.io"}
+	if setEBSType(&v, classes); v.EBSType != "" {
+		t.Errorf("a volume of another driver is %q", v.EBSType)
+	}
+}

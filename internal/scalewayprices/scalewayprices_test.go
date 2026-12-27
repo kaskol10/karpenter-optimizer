@@ -154,3 +154,55 @@ func TestZoneIsChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestVolumePrices(t *testing.T) {
+	t.Parallel()
+	disk := func(kind, zone, currency string, nanos int) string {
+		return fmt.Sprintf(`{"sku":"/storage/block/%s/%s","locality":{"zone":%q},"price":{"retail_price":{"currency_code":%q,"nanos":%d}},"unit_of_measure":{"unit":"gigabyte","size":1}}`, kind, zone, zone, currency, nanos)
+	}
+	disks := []string{
+		disk("volume-low-latency-5k", "fr-par-2", "EUR", 90000),
+		disk("volume-low-latency-5k", "fr-par-1", "EUR", 100000),
+		disk("volume-low-latency-5k", "nl-ams-1", "EUR", 1),
+		disk("volume-low-latency-15k", "fr-par-3", "EUR", 300000),
+		disk("volume-low-latency-15k", "fr-par-2", "EUR", 200000),
+		disk("volume-low-latency-15k", "fr-par-1", "USD", 1),
+		disk("snapshot", "fr-par-1", "EUR", 50000),
+	}
+	var fail atomic.Bool
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if fail.Load() || r.URL.Query().Get("product_types") != "block_storage" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"products":[%s],"total_count":%d}`, strings.Join(disks, ","), len(disks))
+	}))
+	defer srv.Close()
+	c, _ := New("fr-par-1")
+	c.url = srv.URL
+
+	fail.Store(true)
+	for range 2 {
+		if _, err := c.VolumePrices(context.Background()); err == nil {
+			t.Error("prices without an answer")
+		}
+	}
+	if reads.Load() != 1 {
+		t.Errorf("a failed read was tried %d times at once", reads.Load())
+	}
+	fail.Store(false)
+	c.volumesRetry = time.Time{}
+	got, err := c.VolumePrices(context.Background())
+	// Per decimal GB and hour, to a GiB and a month.
+	month := 730 * 1.073741824
+	if err != nil || len(got) != 2 || math.Abs(got["sbs-5k"]-0.0001*month) > 1e-9 || math.Abs(got["sbs-15k"]-0.0002*month) > 1e-9 {
+		t.Errorf("prices = %v, %v", got, err)
+	}
+	fail.Store(true)
+	c.volumesAt = time.Now().Add(-2 * maxAge)
+	if got, err := c.VolumePrices(context.Background()); err != nil || len(got) != 2 {
+		t.Errorf("old prices are not kept: %v, %v", got, err)
+	}
+}

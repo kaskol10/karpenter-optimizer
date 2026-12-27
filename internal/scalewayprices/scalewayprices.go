@@ -1,4 +1,4 @@
-// Package scalewayprices reads what Scaleway Instances cost from Scaleway's
+// Package scalewayprices reads what Scaleway Instances and volumes cost from Scaleway's
 // public Product Catalog API. It needs no key, and the whole list is read at
 // once, so the cluster's instance types are never sent.
 //
@@ -36,6 +36,13 @@ const (
 	pageSize    = 100 // the API's maximum
 	maxPages    = 100
 	maxBody     = 8 << 20
+	// volumeTimeout is short: a page waits for it, and it is one small page.
+	volumeTimeout = 10 * time.Second
+
+	// Volumes are listed by the decimal gigabyte, and billed by the hour for
+	// their size: https://www.scaleway.com/en/docs/block-storage/faq/
+	hoursPerMonth = 730
+	gbPerGiB      = float64(1<<30) / 1e9
 )
 
 var zonePattern = regexp.MustCompile(`^[a-z]+-[a-z]+-[0-9]+$`)
@@ -58,6 +65,12 @@ type Catalog struct {
 	loadedAt time.Time
 	retryAt  time.Time
 	err      error
+
+	volumeMu     sync.Mutex // held while reading
+	volumes      map[string]float64
+	volumesAt    time.Time
+	volumesRetry time.Time
+	volumesErr   error
 }
 
 // New returns the catalogue of a zone such as "fr-par-2".
@@ -128,7 +141,67 @@ func (c *Catalog) current() (map[string]offer, error) {
 	return c.offers, nil
 }
 
+// volumeSKUs are the block storage products by the type a volume has in
+// kubernetes.Volume. Their SKU ends with the zone.
+var volumeSKUs = map[string]string{
+	"/storage/block/volume-low-latency-5k/":  "sbs-5k",
+	"/storage/block/volume-low-latency-15k/": "sbs-15k",
+}
+
+// VolumePrices is the list price of a GiB for a month in EUR, by volume type.
+// It is read apart from the Instances, and after a failed read the old prices
+// are kept.
+func (c *Catalog) VolumePrices(context.Context) (map[string]float64, error) {
+	c.volumeMu.Lock()
+	defer c.volumeMu.Unlock()
+	now := time.Now()
+	if (c.volumes == nil || now.Sub(c.volumesAt) > maxAge) && !now.Before(c.volumesRetry) {
+		// Not the caller's context: the read serves every caller.
+		ctx, cancel := context.WithTimeout(context.Background(), volumeTimeout)
+		volumes, err := c.loadVolumes(ctx)
+		cancel()
+		if err != nil {
+			c.volumesErr, c.volumesRetry = err, now.Add(retryAfter)
+			log.Printf("Warning: %v (trying again in %s)", err, retryAfter)
+		} else {
+			c.volumes, c.volumesAt, c.volumesErr = volumes, now, nil
+		}
+	}
+	if c.volumes == nil {
+		return nil, c.volumesErr
+	}
+	return c.volumes, nil
+}
+
+func (c *Catalog) loadVolumes(ctx context.Context) (map[string]float64, error) {
+	prices := map[string]float64{}
+	inZone := map[string]bool{}
+	err := c.each(ctx, "block_storage", func(p product) {
+		if !strings.HasPrefix(p.Locality.Zone, c.region+"-") || p.Price.Retail.Currency != Currency || p.Unit.Unit != "gigabyte" || p.Unit.Size <= 0 {
+			return
+		}
+		kind := volumeSKUs[strings.TrimSuffix(p.SKU, p.Locality.Zone)]
+		price := p.retail() / p.Unit.Size * gbPerGiB * hoursPerMonth
+		if kind == "" || price <= 0 {
+			return
+		}
+		here := p.Locality.Zone == c.zone
+		// As for Instances: the price of the zone, or the lowest in the region.
+		if old, ok := prices[kind]; !ok || (here && !inZone[kind]) || (here == inZone[kind] && price < old) {
+			prices[kind], inZone[kind] = price, here
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(prices) == 0 {
+		return nil, fmt.Errorf("scaleway prices: no volumes are listed for %s", c.region)
+	}
+	return prices, nil
+}
+
 type product struct {
+	SKU      string `json:"sku"`
 	Category string `json:"product_category"`
 	Product  string `json:"product"`
 	Locality struct {
@@ -166,13 +239,17 @@ type product struct {
 	} `json:"properties"`
 }
 
+func (p product) retail() float64 {
+	return float64(p.Price.Retail.Units) + float64(p.Price.Retail.Nanos)/1e9
+}
+
 // perHour is the hourly price; 0 when it cannot be told. GPU Instances are
 // listed per minute, the others per hour.
 func (p product) perHour() float64 {
 	if p.Price.Retail.Currency != Currency || p.Unit.Size <= 0 {
 		return 0
 	}
-	price := (float64(p.Price.Retail.Units) + float64(p.Price.Retail.Nanos)/1e9) / p.Unit.Size
+	price := p.retail() / p.Unit.Size
 	switch p.Unit.Unit {
 	case "hour":
 		return price
@@ -206,28 +283,39 @@ func (p product) offer(zone string) offer {
 
 func (c *Catalog) load(ctx context.Context) (map[string]offer, error) {
 	offers := map[string]offer{}
-	for page, seen := 1, 0; page <= maxPages; page++ {
-		products, total, err := c.page(ctx, page)
-		if err != nil {
-			return nil, fmt.Errorf("scaleway prices: %w", err)
+	err := c.each(ctx, "instance", func(p product) {
+		if p.Category == "Instance" && strings.HasPrefix(p.Locality.Zone, c.region+"-") {
+			c.add(offers, p)
 		}
-		for _, p := range products {
-			if p.Category == "Instance" && strings.HasPrefix(p.Locality.Zone, c.region+"-") {
-				c.add(offers, p)
-			}
-		}
-		seen += len(products)
-		if seen >= total {
-			break
-		}
-		if len(products) == 0 || page == maxPages {
-			return nil, fmt.Errorf("scaleway prices: the list stopped at %d of %d products", seen, total)
-		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(offers) == 0 {
 		return nil, fmt.Errorf("scaleway prices: nothing is listed for %s", c.region)
 	}
 	return offers, nil
+}
+
+// each reads every page of a kind of product. An incomplete list is an error.
+func (c *Catalog) each(ctx context.Context, kind string, do func(product)) error {
+	for page, seen := 1, 0; page <= maxPages; page++ {
+		products, total, err := c.page(ctx, kind, page)
+		if err != nil {
+			return fmt.Errorf("scaleway prices: %w", err)
+		}
+		for _, p := range products {
+			do(p)
+		}
+		seen += len(products)
+		if seen >= total {
+			return nil
+		}
+		if len(products) == 0 || page == maxPages {
+			return fmt.Errorf("scaleway prices: the list stopped at %d of %d products", seen, total)
+		}
+	}
+	return nil
 }
 
 // add keeps the price in the configured zone. A type that is not sold there
@@ -250,9 +338,9 @@ func (c *Catalog) add(offers map[string]offer, p product) {
 	}
 }
 
-func (c *Catalog) page(ctx context.Context, page int) ([]product, int, error) {
+func (c *Catalog) page(ctx context.Context, kind string, page int) ([]product, int, error) {
 	query := url.Values{
-		"product_types": {"instance"},
+		"product_types": {kind},
 		"page_size":     {strconv.Itoa(pageSize)},
 		"page":          {strconv.Itoa(page)},
 	}
