@@ -4,28 +4,18 @@ import { ArrowLeft, Coins } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
+import { CostBill, FILL, hatch } from './CostBill';
 import CostChanges from './CostChanges';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, outOf100, percent, slices, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
+import { SORTS, outOf100, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
 const LIST = 20;
 const GAP = 2;
-
-const HATCH = { backgroundImage: 'repeating-linear-gradient(45deg, hsl(var(--muted-foreground) / 0.45) 0 2px, transparent 2px 6px)' };
-const FILL = {
-  used: 'bg-primary',
-  idle: 'bg-primary/30',
-  unmeasured: 'bg-muted',
-  free: 'border border-dashed border-muted-foreground bg-card',
-  orphan: 'border-2 border-dashed border-amber-600 bg-card dark:border-amber-400',
-  unsplit: 'border bg-muted',
-};
-const hatch = (id) => (id === 'unmeasured' ? HATCH : undefined);
 
 function useWidth() {
   const ref = useRef(null);
@@ -40,30 +30,6 @@ function useWidth() {
     return () => observer.disconnect();
   }, []);
   return [ref, width];
-}
-
-// Bill is the whole month as one bar, and the same amounts as a list.
-function Bill({ data, money }) {
-  const list = slices(data);
-  return (
-    <div className="space-y-4">
-      <div className="flex h-10 gap-0.5" aria-hidden="true">
-        {list.map((s) => (
-          <span key={s.id} title={`${s.label}: ${money(s.value)}`} className={cn('min-w-[3px] rounded-sm', FILL[s.id])} style={{ ...hatch(s.id), flex: `${s.value} 0 0` }} />
-        ))}
-      </div>
-      <ul className="grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3" aria-label="What the month pays for">
-        {list.map((s) => (
-          <li key={s.id} className="flex items-center gap-2">
-            <span className={cn('h-3.5 w-3.5 shrink-0 rounded-sm', FILL[s.id])} style={hatch(s.id)} aria-hidden="true" />
-            <span className="min-w-0 flex-1">{s.label}</span>
-            <span className="font-medium tabular-nums">{money(s.value)}</span>
-            <span className="w-10 text-right tabular-nums text-muted-foreground">{percent(s.value, data.costPerMonth)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 // Tile is as large as what it costs, and filled as far as that is really used.
@@ -203,7 +169,7 @@ export default function CostsPage({ onOpenPath }) {
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
-          <Bill data={data} money={money} />
+          <CostBill data={data} money={money} />
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">How this is worked out</summary>

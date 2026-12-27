@@ -122,7 +122,7 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	if want := "can_it_fit explain_node find_savings inference_status what_changed whats_wrong"; strings.Join(got, " ") != want {
+	if want := "can_it_fit explain_costs explain_node find_savings inference_status what_changed whats_wrong"; strings.Join(got, " ") != want {
 		t.Errorf("tools = %v", got)
 	}
 
@@ -150,6 +150,9 @@ func TestMCPTools(t *testing.T) {
 	wantAll(t, text, "m6i.xlarge", "Nothing found wrong", "shop/web-1: 1.00 cores, 2.0 GiB", "https://karpenter-optimizer.example.com/cluster/topology?node=node-1")
 	text, _ = ask(t, session, "can_it_fit", map[string]any{"cpu": 1, "memory_gib": 2, "replicas": 3})
 	wantAll(t, text, "Yes. There is room for 3 pods", ": 3\n")
+	// With or without a price for the node: that depends on the network.
+	text, _ = ask(t, session, "explain_costs", nil)
+	wantAll(t, text, "price")
 	text, _ = ask(t, session, "inference_status", nil)
 	wantAll(t, text, "No vLLM or SGLang servers")
 	for tool, args := range map[string]map[string]any{

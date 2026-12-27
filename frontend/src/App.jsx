@@ -6,6 +6,7 @@ import { Alert, AlertTitle } from './components/ui/alert';
 import { Badge } from './components/ui/badge';
 import { Loader2, Settings, Info, X, Sun, Moon, Server, BrainCircuit, Sparkles, FileText, Search } from 'lucide-react';
 import { ClusterFacts } from './components/ClusterFacts';
+import { CostSummary } from './components/CostSummary';
 import { NeedsAttention } from './components/NeedsAttention';
 import FootprintCard from './components/FootprintCard';
 import FootprintEstimateCard from './components/FootprintEstimateCard';
@@ -512,6 +513,7 @@ function App() {
           {activeTab === 'overview' && (
             <>
               <NeedsAttention onOpenPath={openPath} />
+              <CostSummary onOpenPath={openPath} />
               <ClusterFacts />
               <FootprintCard />
               <FootprintEstimateCard />

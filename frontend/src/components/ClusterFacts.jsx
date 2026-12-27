@@ -121,7 +121,7 @@ export function ClusterFacts() {
         {error && <p role="alert" className="mb-3 text-sm">Could not refresh: {error}. These are the last figures.</p>}
         <div className="grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-3 lg:grid-cols-5">
           <Fact
-            label="Cost"
+            label="Cost of the nodes"
             value={priced ? `${currency(summary.estimatedCost)}/h` : 'n/a'}
             detail={priced ? (
               <>

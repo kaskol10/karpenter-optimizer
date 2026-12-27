@@ -1,0 +1,85 @@
+import React, { useCallback, useState } from 'react';
+import axios from 'axios';
+import { ArrowRight } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { Skeleton } from './ui/skeleton';
+import { CostBill } from './CostBill';
+import { API_URL } from '../lib/api';
+import { formatCurrency } from '../lib/currency';
+import { outOf100, workloadRows } from '../lib/costs';
+import { usePolling } from '../hooks/usePolling';
+
+const TOP = 3;
+
+// CostSummary is the month on the Overview: what it costs, what that pays for
+// and which workloads hold most of what is not used. Same figures as the Costs
+// page, which has the rest.
+export function CostSummary({ onOpenPath }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await axios.get(`${API_URL}/api/v1/costs`);
+      setData(res.data);
+      setError(null);
+    } catch (err) {
+      setError(err.response?.data?.error || err.message);
+    }
+  }, []);
+  // The prices of volumes come a few minutes after the first start.
+  usePolling(load, data?.pricesLoading ? 15000 : 60000);
+
+  if (!data) {
+    return (
+      <Card>
+        <CardContent className="pt-6">
+          {error ? <p role="alert" className="text-sm">Could not read the costs: {error}</p> : <Skeleton className="h-24 w-full" />}
+        </CardContent>
+      </Card>
+    );
+  }
+  if (!(data.costPerMonth > 0)) return null; // the cluster's figures say that no price is known
+
+  const money = (v) => formatCurrency(v, data.currency);
+  const symbol = money(0).replace('0.00', '');
+  const share = outOf100(data);
+  const idle = workloadRows(data, { sort: 'idle' }).slice(0, TOP);
+  const link = (path, children, className) => (
+    <a href={path} className={className} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{children}</a>
+  );
+
+  return (
+    <Card>
+      <CardHeader className="flex-col gap-3 space-y-0 pb-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <CardTitle className="text-lg">{money(data.costPerMonth)} a month, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
+            Estimated from today&apos;s prices.
+          </p>
+        </div>
+        {link('/cluster/costs', <>See who holds it<ArrowRight className="h-4 w-4" aria-hidden="true" /></>,
+          'inline-flex shrink-0 items-center gap-1 self-start rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted')}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error && <p role="alert" className="text-sm">Could not refresh: {error}. These are the last figures.</p>}
+        <CostBill data={data} money={money} />
+        {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
+        {idle.length > 0 && (
+          <div className="text-sm">
+            <p className="text-muted-foreground">Most requested and not used</p>
+            <ul className="mt-1 max-w-xl space-y-1" aria-label="Most requested and not used">
+              {idle.map((w) => (
+                <li key={`${w.namespace}/${w.name}`} className="flex items-baseline justify-between gap-4">
+                  {link(`/cluster/costs?namespace=${encodeURIComponent(w.namespace)}&sort=idle`, `${w.namespace}/${w.name}`, 'min-w-0 break-words text-primary hover:underline')}
+                  <span className="shrink-0 tabular-nums">{money(w.idlePerMonth)} of {money(w.costPerMonth)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

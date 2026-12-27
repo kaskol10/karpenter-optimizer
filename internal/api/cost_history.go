@@ -156,16 +156,23 @@ func (s *Server) getCostHistory(c *gin.Context) {
 		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
 		return
 	}
-	now := time.Now().UTC()
-	rows, err := s.costHistory.Rows(now.AddDate(0, 0, -costHistoryDays).Format(costhistory.DayLayout), now.Format(costhistory.DayLayout))
+	h, err := s.costHistoryReport(time.Now().UTC())
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	c.JSON(200, h)
+}
+
+func (s *Server) costHistoryReport(now time.Time) (*CostHistory, error) {
+	rows, err := s.costHistory.Rows(now.AddDate(0, 0, -costHistoryDays).Format(costhistory.DayLayout), now.Format(costhistory.DayLayout))
+	if err != nil {
+		return nil, err
+	}
 	h := buildCostHistory(rows, now)
 	h.Currency = recommender.Currency(s.config)
 	h.Durable = s.costHistoryDurable
-	c.JSON(200, h)
+	return h, nil
 }
 
 type moveKey struct{ kind, namespace, name string }
