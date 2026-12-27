@@ -1,5 +1,6 @@
 // Helpers for the Costs page (GET /costs): a month of the cluster, by who
 // holds it and what it pays for.
+import { range } from './costHistory';
 
 // slices splits the whole month into what it pays for. Only what has an amount.
 export function slices(data) {
@@ -91,4 +92,23 @@ export function outOf100(data) {
 export function percent(value, total) {
   const p = total > 0 ? (value / total) * 100 : 0;
   return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`;
+}
+
+// The same as minPaceShare in the backend.
+const MIN_PACE_SHARE = 0.05;
+
+// paceNotes says when the month at its current size is not what the cluster
+// really costs, because nodes come and go.
+export function paceNotes(data, money) {
+  const notes = [];
+  const { recorded: r, newNodes, newNodesPerMonth } = data;
+  const least = data.costPerMonth * MIN_PACE_SHARE;
+  if (r && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
+    notes.push(`It really ran at ${money(r.costPerMonth)} a month ${r.from === r.to ? 'on' : 'from'} ${range(r)}, with the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`);
+  }
+  if (!(r?.days >= 7) && newNodesPerMonth >= least) {
+    const one = newNodes === 1;
+    notes.push(`${money(newNodesPerMonth)} of it is for ${one ? '1 node' : `${newNodes} nodes`} started in the last 24 hours, counted as if running all month. It costs less if ${one ? 'it does' : 'they do'} not.`);
+  }
+  return notes;
 }

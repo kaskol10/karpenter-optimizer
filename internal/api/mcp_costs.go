@@ -13,6 +13,10 @@ import (
 	"github.com/karpenter-optimizer/internal/recommender"
 )
 
+// minPaceShare is the part of the month from which a difference is worth
+// saying. The frontend uses the same one (paceNotes in lib/costs.js).
+const minPaceShare = 0.05
+
 func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (string, error) {
 	report, err := s.costReport(ctx)
 	if err != nil {
@@ -58,6 +62,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		default:
 			b.WriteString(".\n")
 		}
+		paceText(&b, r, money)
 		b.WriteString("It pays for:\n")
 		for _, part := range []struct {
 			what  string
@@ -166,6 +171,17 @@ func useText(u WorkloadUse) string {
 		text += fmt.Sprintf(", %.0f of %.0f GiB of volumes full", u.VolumeUsedGiB, u.MeasuredVolumeGiB)
 	}
 	return text
+}
+
+// paceText says when the month at its current size is not what the cluster
+// really costs, because nodes come and go.
+func paceText(b *strings.Builder, r *CostReport, money func(float64) string) {
+	if p := r.Recorded; p != nil && math.Abs(p.CostPerMonth-r.CostPerMonth) >= r.CostPerMonth*minPaceShare {
+		fmt.Fprintf(b, "It really ran at %s a month over the %s recorded from %s to %s, with the nodes that came and went.\n", money(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
+	}
+	if (r.Recorded == nil || r.Recorded.Days < costPeriodDays) && r.NewNodesPerMonth >= r.CostPerMonth*minPaceShare {
+		fmt.Fprintf(b, "%s of it is for %s started in the last 24 hours, counted as if running all month. It costs less if they do not.\n", money(r.NewNodesPerMonth), count(r.NewNodes, "node"))
+	}
 }
 
 // changeText compares the last days with the ones before.

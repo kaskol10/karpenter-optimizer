@@ -3,6 +3,7 @@ package api
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/karpenter-optimizer/internal/costhistory"
 	"github.com/karpenter-optimizer/internal/usage"
@@ -68,4 +69,26 @@ func TestCostsTextUnusedVolumes(t *testing.T) {
 	wantAll(t, text, "- old: $8.00\n", "$8.00 (100%) volumes no pod uses")
 	text, _ = costsText(r, nil, "old", "$", noLink)
 	wantAll(t, text, "2 volumes are not used by any pod: $8.00")
+}
+
+func TestCostsTextPace(t *testing.T) {
+	gpu := costNode("gpu", 900)
+	gpu.CreationTime = time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	old := costNode("general", 100, costPod("shop", "web", 1, 10, nil))
+	old.CreationTime = time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
+	r := buildCosts([]TopologyNode{gpu, old}, nil)
+	const isNew, ran = "$900 of it is for 1 node started in the last 24 hours", "It really ran at $400 a month over the 7 whole days recorded from 2030-01-01 to 2030-01-07"
+	text, _ := costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, isNew)
+	r.Recorded = &CostPeriod{From: "2030-01-01", To: "2030-01-07", Days: 7, CostPerMonth: 400}
+	text, _ = costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, ran)
+	if strings.Contains(text, "started in the last 24 hours") {
+		t.Errorf("a recorded week already says it:\n%s", text)
+	}
+	r.Recorded.CostPerMonth = 980
+	text, _ = costsText(r, nil, "", "$", noLink)
+	if strings.Contains(text, "really ran") {
+		t.Errorf("names a difference that is too small:\n%s", text)
+	}
 }
