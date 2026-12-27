@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,9 +18,13 @@ import (
 
 const (
 	costSampleInterval = 30 * time.Minute
-	costHistoryDays    = 35 // of the chart
-	costPeriodDays     = 7  // compared, at most
-	costMovers         = 12
+	// A sample asks for the prices of volumes and the usage if nobody did
+	// lately. Both can take minutes, so an incomplete one is tried again.
+	costSampleTries = 6
+	costSampleRetry = 2 * time.Minute
+	costHistoryDays = 35 // of the chart
+	costPeriodDays  = 7  // compared, at most
+	costMovers      = 12
 	// minDayHours is from when a day counts: less is not that day.
 	minDayHours = 6.0
 	// minMove is the change per month from which something is worth naming.
@@ -97,26 +103,45 @@ func (s *Server) startCostSampler(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.sampleCosts(ctx)
+				if err := retry(ctx, costSampleTries, costSampleRetry, func() error { return s.sampleCosts(ctx) }); err != nil && ctx.Err() == nil {
+					log.Printf("cost history: this half hour is not recorded: %v", err)
+				}
 			}
 		}
 	}()
 }
 
-func (s *Server) sampleCosts(ctx context.Context) {
+// retry calls do until it works, at most tries times, and returns its last
+// error.
+func retry(ctx context.Context, tries int, wait time.Duration, do func() error) error {
+	for {
+		err := do()
+		tries--
+		if err == nil || tries <= 0 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
+// sampleCosts records one sample, or says why it cannot. An incomplete report
+// would look like a change of the cost later.
+func (s *Server) sampleCosts(ctx context.Context) error {
 	report, err := s.costReport(ctx)
 	if err != nil {
-		debugLog(s.config.Debug, "[cost-history] sample skipped: %v\n", err)
-		return
+		return err
 	}
-	// An incomplete report would look like a change of the cost later.
-	if !report.complete || (report.UsageSource == "" && s.config.PrometheusURL != "") {
-		debugLog(s.config.Debug, "[cost-history] sample skipped: prices, volumes or usage are missing\n")
-		return
+	if !report.complete {
+		return errors.New(strings.Join(append([]string{"prices or volumes are missing."}, report.Notes...), " "))
 	}
-	if err := s.costHistory.Add(costRows(report, time.Now(), costSampleInterval)); err != nil {
-		s.costHistoryErr.Do(func() { log.Printf("cost history: cannot write: %v", err) })
+	if report.UsageSource == "" && s.config.PrometheusURL != "" {
+		return errors.New(noUsageNote(s.config))
 	}
+	return s.costHistory.Add(costRows(report, time.Now(), costSampleInterval))
 }
 
 // costRows is what a report costs over d, on the day of now.
