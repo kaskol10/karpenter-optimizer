@@ -120,6 +120,40 @@ func TestBuildAttentionRanksAndExplains(t *testing.T) {
 	}
 }
 
+func TestGatewayItemsNameTheModel(t *testing.T) {
+	model := func(name string, failed, total int64) litellm.ModelStat {
+		rate := float64(failed) / float64(total) * 100
+		return litellm.ModelStat{Model: name, FailedRequests: failed, RequestsTotal: total, ErrorRatePct: &rate}
+	}
+	gateway := func(failed, total int64, models ...litellm.ModelStat) string {
+		g := &litellm.GatewayHealth{Online: true, FailedRequests: failed, TotalRequests: total, Models: models}
+		rate := float64(failed) / float64(total) * 100
+		g.ErrorRatePct = &rate
+		items := gatewayItems(attentionInput{gateway: g})
+		if len(items) == 0 {
+			return ""
+		}
+		return items[0].Title + " | " + strings.Join(items[0].Evidence, " ")
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		"one model": {
+			gateway(130, 1000, model("chat", 1, 700), model("video", 120, 200), model("small", 5, 10)),
+			"60.0% of the requests to video failed | 120 of 200 since the gateway's pods started. small: 5 of 10 failed. Everything else: 5 of 790 failed.",
+		},
+		"no model stands out": {
+			gateway(100, 1000, model("a", 40, 200), model("b", 30, 200), model("c", 2, 300)),
+			"10.0% of the gateway's requests failed | 100 of 1000 since its pods started. a: 40 of 200 failed. b: 30 of 200 failed. Everything else: 30 of 600 failed.",
+		},
+		"not by model": {gateway(100, 1000), "10.0% of the gateway's requests failed | 100 of 1000 since its pods started."},
+		"only model":   {gateway(20, 100, model("a", 20, 100)), "20.0% of the requests to a failed | 20 of 100 since the gateway's pods started."},
+		"few failures": {gateway(10, 1000, model("a", 9, 10)), ""},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s:\n%s\nwant\n%s", name, c.got, c.want)
+		}
+	}
+}
+
 func TestBuildAttentionEmpty(t *testing.T) {
 	items := buildAttention(attentionInput{now: attentionNow, gateway: &litellm.GatewayHealth{AuthError: "401"}})
 	if items == nil || len(items) != 0 {
