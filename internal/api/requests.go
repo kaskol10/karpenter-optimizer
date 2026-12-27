@@ -32,6 +32,9 @@ const (
 	minMemoryChange = 64.0 / 1024
 	minChangeShare  = 0.2
 	minHistory      = 24 * time.Hour
+	// The oldest day counts as one from this part of it. Its readings are used
+	// in any case: a peak is a peak.
+	wholeDay = 0.9
 )
 
 // ResourceFit is what a container requests of one resource, in cores or GiB,
@@ -94,7 +97,9 @@ type RequestReport struct {
 	SpareAfter NodesToSpare `json:"spareAfter"`
 	Nodes      int          `json:"nodes"` // the pools' nodes that were looked at
 	Currency   string       `json:"currency"`
-	Days       int          `json:"days"` // read so far
+	Days       int          `json:"days"` // whole days read so far
+	// Since is the oldest reading; empty when it is not known.
+	Since string `json:"since,omitempty"`
 	// Loading is true until every day has been read once; the suggestions can
 	// still change a lot.
 	Loading bool     `json:"loading"`
@@ -102,7 +107,7 @@ type RequestReport struct {
 }
 
 type containerDayReader interface {
-	ContainerDay(ctx context.Context, daysAgo int) (map[string]usage.PodUsage, error)
+	ContainerDay(ctx context.Context, daysAgo int) (*usage.ContainerDay, error)
 }
 
 // usageHistory reads the last days of container usage in the background and
@@ -111,7 +116,7 @@ type usageHistory struct {
 	reader containerDayReader
 
 	mu      sync.Mutex
-	days    []map[string]usage.PodUsage // 0 is the last 24 hours
+	days    []*usage.ContainerDay // 0 is the last 24 hours
 	readAt  time.Time
 	running bool
 	err     error
@@ -120,7 +125,7 @@ type usageHistory struct {
 // get returns the days known now, and starts reading when they are old. loading
 // is true until all have been read once: a quiet day alone would suggest too
 // little for a workload that is busy on others.
-func (h *usageHistory) get(now time.Time) (days []map[string]usage.PodUsage, loading bool, err error) {
+func (h *usageHistory) get(now time.Time) (days []*usage.ContainerDay, loading bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	ttl := usageDaysTTL
@@ -137,17 +142,17 @@ func (h *usageHistory) get(now time.Time) (days []map[string]usage.PodUsage, loa
 func (h *usageHistory) read() {
 	ctx, cancel := context.WithTimeout(context.Background(), usageDaysTimeout)
 	defer cancel()
-	var days []map[string]usage.PodUsage
+	var days []*usage.ContainerDay
 	var err error
 	for ago := 0; ago < usageDays; ago++ {
-		var day map[string]usage.PodUsage
-		if day, err = h.reader.ContainerDay(ctx, ago); err != nil || len(day) == 0 {
+		var day *usage.ContainerDay
+		if day, err = h.reader.ContainerDay(ctx, ago); err != nil || len(day.Containers) == 0 {
 			break // an empty day is before Prometheus's oldest
 		}
 		days = append(days, day)
 		h.mu.Lock()
 		if len(days) > len(h.days) {
-			h.days = append([]map[string]usage.PodUsage{}, days...)
+			h.days = append([]*usage.ContainerDay{}, days...)
 		}
 		h.mu.Unlock()
 	}
@@ -240,8 +245,19 @@ type workloadPods struct {
 	pods  []kubernetes.PodContainers
 }
 
-func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days []map[string]usage.PodUsage, now time.Time) *RequestReport {
-	r := &RequestReport{Workloads: []WorkloadFit{}, Days: len(days)}
+func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days []*usage.ContainerDay, now time.Time) *RequestReport {
+	r := &RequestReport{Workloads: []WorkloadFit{}}
+	covered := 0.0
+	for _, day := range days {
+		c := coverage(day)
+		covered += c
+		if c >= wholeDay {
+			r.Days++
+		}
+	}
+	if covered > 0 {
+		r.Since = now.Add(-time.Duration(covered * float64(24*time.Hour))).UTC().Format(time.RFC3339)
+	}
 	workloads := map[string]*workloadPods{}
 	for _, p := range pods {
 		if p.WorkloadType == "job" {
@@ -307,19 +323,29 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 	return r
 }
 
+// coverage is the part of a day with readings; a Prometheus that cannot say is
+// taken at its word.
+func coverage(day *usage.ContainerDay) float64 {
+	if day.Coverage == 0 {
+		return 1
+	}
+	return day.Coverage
+}
+
 type podReading struct {
 	pod, container string
 	day            int
+	whole          bool
 	usage.PodUsage
 }
 
-func podsByNamespace(days []map[string]usage.PodUsage) map[string][]podReading {
+func podsByNamespace(days []*usage.ContainerDay) map[string][]podReading {
 	split := regexp.MustCompile(`^([^/]+)/([^/]+)/(.+)$`)
 	out := map[string][]podReading{}
 	for i, day := range days {
-		for key, u := range day {
+		for key, u := range day.Containers {
 			if m := split.FindStringSubmatch(key); m != nil {
-				out[m[1]] = append(out[m[1]], podReading{pod: m[2], container: m[3], day: i, PodUsage: u})
+				out[m[1]] = append(out[m[1]], podReading{pod: m[2], container: m[3], day: i, whole: coverage(day) >= wholeDay, PodUsage: u})
 			}
 		}
 	}
@@ -360,7 +386,9 @@ func fitWorkload(w *workloadPods, past []podReading, now time.Time) (fit Workloa
 		}
 		u := used[reading.container]
 		used[reading.container] = usage.PodUsage{CPUCores: max(u.CPUCores, reading.CPUCores), MemoryGiB: max(u.MemoryGiB, reading.MemoryGiB)}
-		seen[reading.day] = true
+		if reading.whole {
+			seen[reading.day] = true
+		}
 		old = old || reading.day > 0
 	}
 	fit.Days = len(seen)

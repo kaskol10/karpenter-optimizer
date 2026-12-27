@@ -71,8 +71,8 @@ func TestBuildRequests(t *testing.T) {
 		runningPod("unseen", "statefulset", "unseen-0", 5*day, ask, kubernetes.Container{Name: "side"}),
 		runningPod("report", "job", "report-1-aaaaa", 5*day, ask),
 	}
-	days := []map[string]usage.PodUsage{
-		{
+	days := []*usage.ContainerDay{
+		{Coverage: 1, Containers: map[string]usage.PodUsage{
 			"shop/web-6b9f7c5d4-aaaaa/app": {CPUCores: 0.05, MemoryGiB: 1},
 			"shop/db-0/app":                {CPUCores: 0.1, MemoryGiB: 1},
 			"shop/small-0/app":             {CPUCores: 0.5, MemoryGiB: 1},
@@ -80,17 +80,22 @@ func TestBuildRequests(t *testing.T) {
 			"shop/fresh-0/app":             {CPUCores: 0.05, MemoryGiB: 1},
 			"shop/unseen-0/app":            {CPUCores: 0.05, MemoryGiB: 1},
 			"shop/report-1-aaaaa/app":      {CPUCores: 0.05, MemoryGiB: 1},
-		},
-		{
+		}},
+		{Coverage: 1, Containers: map[string]usage.PodUsage{
 			"shop/web-5c8d9f7b6-ccccc/app":    {CPUCores: 0.2, MemoryGiB: 2},
 			"shop/web-admin-5c8d9f7b6-cc/app": {CPUCores: 9, MemoryGiB: 90}, // another workload
 			"other/web-5c8d9f7b6-ccccc/app":   {CPUCores: 9, MemoryGiB: 90},
-		},
+		}},
 	}
+	// The oldest day has only its last hours: its peak counts, the day does not.
+	days = append(days, &usage.ContainerDay{Coverage: 0.25, Containers: map[string]usage.PodUsage{"shop/fine-0/app": {CPUCores: 0.1, MemoryGiB: 0.95}}})
 	node := costNode("general", 100)
 	r := buildRequests(pods, []TopologyNode{node}, days, requestsNow)
 	if r.Fitting != 1 || r.TooNew != 2 || len(r.Workloads) != 3 || r.Days != 2 {
 		t.Fatalf("report = %+v", r)
+	}
+	if r.Since != "2026-01-07T18:00:00Z" {
+		t.Errorf("since = %s, want two days and a quarter ago", r.Since)
 	}
 	web := fitOf(t, r, "web")
 	c := web.Containers[0]
@@ -141,21 +146,21 @@ func TestNodesToSpare(t *testing.T) {
 }
 
 type fakeDays struct {
-	days []map[string]usage.PodUsage
+	days []*usage.ContainerDay
 	fail int // the day that fails; -1 for none
 }
 
-func (f fakeDays) ContainerDay(_ context.Context, ago int) (map[string]usage.PodUsage, error) {
+func (f fakeDays) ContainerDay(_ context.Context, ago int) (*usage.ContainerDay, error) {
 	if ago == f.fail {
 		return nil, errors.New("too slow")
 	}
 	if ago < len(f.days) {
 		return f.days[ago], nil
 	}
-	return nil, nil
+	return &usage.ContainerDay{}, nil
 }
 
-func readAll(t *testing.T, h *usageHistory, now time.Time) ([]map[string]usage.PodUsage, error) {
+func readAll(t *testing.T, h *usageHistory, now time.Time) ([]*usage.ContainerDay, error) {
 	t.Helper()
 	for i := 0; i < 200; i++ {
 		days, _, err := h.get(now)
@@ -172,13 +177,13 @@ func readAll(t *testing.T, h *usageHistory, now time.Time) ([]map[string]usage.P
 }
 
 func TestUsageHistory(t *testing.T) {
-	day := map[string]usage.PodUsage{"shop/web-1/app": {CPUCores: 1}}
-	h := &usageHistory{reader: fakeDays{days: []map[string]usage.PodUsage{day, day, day}, fail: -1}}
+	day := &usage.ContainerDay{Containers: map[string]usage.PodUsage{"shop/web-1/app": {CPUCores: 1}}}
+	h := &usageHistory{reader: fakeDays{days: []*usage.ContainerDay{day, day, day}, fail: -1}}
 	if days, err := readAll(t, h, time.Now()); err != nil || len(days) != 3 {
 		t.Errorf("%d days, %v; it stops at the first empty one", len(days), err)
 	}
 	// A later failure keeps what is known, and says so.
-	h.reader = fakeDays{days: []map[string]usage.PodUsage{day}, fail: 1}
+	h.reader = fakeDays{days: []*usage.ContainerDay{day}, fail: 1}
 	_, _, _ = h.get(time.Now().Add(usageDaysTTL + time.Minute))
 	if days, err := readAll(t, h, time.Now()); err == nil || len(days) != 3 {
 		t.Errorf("%d days, %v", len(days), err)

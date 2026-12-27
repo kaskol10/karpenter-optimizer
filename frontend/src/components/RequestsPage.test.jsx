@@ -8,7 +8,7 @@ import RequestsPage from './RequestsPage';
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
 
 const data = {
-  currency: 'USD', notes: [], loading: false, days: 6, nodes: 8, fitting: 12, tooNew: 1, cpuChange: -3.2, memoryChange: -6,
+  currency: 'USD', notes: [], loading: false, days: 6, since: '2026-03-02T12:00:00Z', nodes: 8, fitting: 12, tooNew: 1, cpuChange: -3.2, memoryChange: -6,
   spareNow: { nodes: 0, costPerMonth: 0 }, spareAfter: { nodes: 2, costPerMonth: 120 },
   workloads: [
     { namespace: 'orders', name: 'orders-db', type: 'pod', pods: 3, days: 6, lower: true, raise: false, roomPerMonth: 22, containers: [{ name: 'postgres', cpu: { request: 1, used: 0.1, suggested: 0.12 }, memory: { request: 4, limit: 4, used: 2, suggested: 4 }, oomKilled: true }] },
@@ -25,7 +25,7 @@ describe('RequestsPage', () => {
     const user = userEvent.setup();
     render(<RequestsPage />);
     expect(await screen.findByText('Requests that fit could free 2 nodes, $120.00 a month')).toBeInTheDocument();
-    expect(screen.getByText(/Based on 6 days of use/)).toBeInTheDocument();
+    expect(screen.getByText(/Based on 6 days of use, since Mon, Mar 2/)).toHaveTextContent('such as a holiday');
     expect(screen.getByText(/3.2 cores less CPU/)).toHaveTextContent('6 GiB less memory');
     const list = screen.getByRole('list', { name: 'Workloads' });
     expect(within(list).getByText('orders-db')).toBeInTheDocument();
