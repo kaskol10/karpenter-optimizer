@@ -54,15 +54,10 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 
 *Detailed NodePool recommendations with before/after comparisons and cost savings*
 
-### Node Usage Visualization
-![Node Usage](docs/images/nodePoolOverallUsage.png)
+### Nodes
+![Nodes](docs/images/nodes.png)
 
-*Real-time visualization of CPU and memory usage per node with filtering capabilities*
-
-### Pod Location Tracking
-![Pod Location](docs/images/podLocation.png)
-
-*Track pods in nodes with detailed resource usage and filtering by node name or pod name*
+*Each node by NodePool: really used, requested and free, its pods and its cost a month (example data)*
 
 ### Node Disruption Tracking
 ![Node Disruptions](docs/images/nodeDisruption.png)
@@ -500,7 +495,7 @@ The tool fetches existing Karpenter NodePool configurations:
 │   │   │   ├── DisruptionTracker.jsx
 │   │   │   ├── LogExplorer.jsx
 │   │   │   ├── NeedsAttention.jsx
-│   │   │   ├── NodeUsageView.jsx
+│   │   │   ├── NodesPage.jsx
 │   │   │   ├── RecommendationsPage.jsx
 │   │   │   ├── WorkloadsPage.jsx
 │   │   │   ├── serving/        # Serving tab (ServingHealth, ServingCard, GatewayCard, ...)

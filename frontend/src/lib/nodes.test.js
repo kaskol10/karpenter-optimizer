@@ -1,0 +1,55 @@
+import { describe, expect, test } from 'vitest';
+import { ageText, costOf, fullness, matchingPods, monthly, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from './nodes';
+
+const NOW = new Date('2030-01-10T12:00:00Z').getTime();
+const pod = (name, cpu, memory, usage, extra = {}) => ({ namespace: 'shop', name, workloadType: 'deployment', requests: { cpuCores: cpu, memoryGiB: memory }, usage, ...extra });
+const node = (name, extra = {}) => ({
+  name, nodePool: 'general', instanceType: 'm7g.xlarge', capacityType: 'spot', zone: 'eu-west-1a', costPerHour: 0.1, creationTime: '2030-01-01T12:00:00Z',
+  cpuUsage: { used: 2, allocatable: 4 }, memoryUsage: { used: 6, allocatable: 8 }, podCount: 2,
+  pods: [pod('web-1', 0.5, 1, { cpuCores: 0.2, memoryGiB: 0.5 }), pod('db-1', 1.5, 5)], ...extra,
+});
+
+describe('nodes', () => {
+  test('used, requested and allocatable, added up', () => {
+    const [cpu, memory] = rooms([node('a'), node('b')]);
+    expect(cpu).toMatchObject({ total: 8, requested: 4, used: 0.4, unit: 'cores' });
+    expect(memory).toMatchObject({ total: 16, requested: 12, used: 1 });
+    expect(roomText(cpu)).toEqual(['0.4 used', '4 requested', 'of 8 cores']);
+    expect(rooms([node('a', { pods: [] })])[0].used).toBeNull();
+    expect(roomText(rooms([node('a', { pods: [] })])[0])[0]).toBe(false);
+    expect(fullness(node('a'))).toBe(0.75);
+    expect(fullness({ pods: [] })).toBe(0);
+  });
+
+  test('names only nodes that are hardly needed', () => {
+    const agent = pod('agent', 0.1, 0.1, null, { workloadType: 'daemonset' });
+    const low = { cpuUsage: { used: 0.5, allocatable: 4 }, memoryUsage: { used: 1, allocatable: 8 } };
+    expect(verdict(node('a'), NOW)).toBe('');
+    expect(verdict(node('a', low), NOW)).toBe('Mostly free');
+    expect(verdict(node('a', { pods: [agent], podCount: 1 }), NOW)).toBe('Runs only DaemonSets');
+    expect(verdict(node('a', { pods: [agent], podCount: 5 }), NOW)).toBe(''); // not all of its pods are known
+    ['notReady', 'leavingSince', 'gpuCapacity'].forEach((k) => expect(verdict(node('a', { ...low, [k]: 1 }), NOW)).toBe(''));
+    expect(verdict(node('a', { ...low, creationTime: '2030-01-10T11:50:00Z' }), NOW)).toBe('');
+    expect(verdict(node('a', { cpuUsage: undefined, memoryUsage: undefined }), NOW)).toBe('');
+  });
+
+  test('pools: the most expensive first, and only what matches', () => {
+    const nodes = [node('b'), node('a', { costPerHour: 0.2 }), node('gpu-1', { nodePool: 'gpu', costPerHour: 5, podCount: 9 }), node('own', { nodePool: '', costPerHour: null })];
+    expect(poolsOf(nodes).map((p) => [p.name, p.nodes.map((n) => n.name)])).toEqual([['gpu', ['gpu-1']], ['general', ['a', 'b']], ['', ['own']]]);
+    expect(poolsOf(nodes)[1].cost).toBeCloseTo(219);
+    expect(poolsOf(nodes, { text: 'GPU' })).toHaveLength(1);
+    expect(poolsOf(nodes, { text: 'shop/db' })).toHaveLength(3);
+    expect(poolsOf(nodes, { text: 'zzz' })).toEqual([]);
+    ['free', 'pods', 'newest', 'nope'].forEach((sort) => expect(poolsOf(nodes, { sort })).toHaveLength(3));
+    expect(costOf(nodes).unpriced).toBe(1);
+    expect(monthly(nodes[3])).toBeNull();
+  });
+
+  test('pods and names', () => {
+    expect(podsByRequest(node('a')).map((p) => p.name)).toEqual(['db-1', 'web-1']);
+    expect(matchingPods(node('a'), 'WEB')).toEqual(['shop/web-1']);
+    expect(matchingPods(node('a'), ' ')).toEqual([]);
+    expect(shortName('ip-10-0-0-1.example.internal')).toBe('ip-10-0-0-1');
+    expect(['2030-01-10T11:50:00Z', '2030-01-10T02:00:00Z', '2030-01-01T12:00:00Z', ''].map((t) => ageText(t, NOW))).toEqual(['up 10 min', 'up 10 h', 'up 9 days', '']);
+  });
+});

@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Est. Power" tile, and `power` in `/cluster/summary`**: a fixed wattage per instance family, the same for a large as for a 24xlarge. The estimated footprint card shows the average power at the measured load instead. The `cluster_power_watts` metric is deprecated.
 
 ### Changed
+- **A new Nodes page**: one line per node with what its pods really use, what they request and what is free, and its cost a month, grouped by NodePool with the most expensive first. Nodes that are under 25% requested or run only DaemonSets are named at the top with what they cost. One search field finds nodes by name, type, zone or pod.
+  - **Spot or on-demand** is one line per NodePool, with the details behind it.
+  - **Gone:** the cost per hour and per day (every page now says a month), the regex and pod-count filters, ungrouped nodes and the refresh controls. The page wrote the name of every pod to the browser console; it no longer does.
 - **A new Workloads page**: for each workload, the CPU, memory and volumes it really uses, of what it requests, and what it costs a month, sorted by cost. Pods that use more than they request are marked, and each row links to what it could request and to its volumes. The page moved to Cluster → Workloads; old links still work.
   - **What was wrong with the old one:** it showed no use and no cost, its totals only added up the 50 rows on screen, and workloads run by an operator, databases for instance, were missing. It also read the whole cluster again on every visit; the new one reads `/costs`, like the Overview and Costs pages, so the figures match.
   - **Gone:** limits, the column picker and workloads without a pod on a node.

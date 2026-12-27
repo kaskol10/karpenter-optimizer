@@ -24,7 +24,7 @@ import { AREAS, areaOf, buildUrl, logsParam, pagePath, parseLocation } from './l
 // Pages other than the Overview load on first visit, so the first paint
 // does not wait for Topology, Serving and the rest.
 const DisruptionTracker = lazy(() => import('./components/DisruptionTracker'));
-const NodeUsageView = lazy(() => import('./components/NodeUsageView'));
+const NodesPage = lazy(() => import('./components/NodesPage'));
 const TopologyView = lazy(() => import('./components/topology/TopologyView'));
 const WorkloadsPage = lazy(() => import('./components/WorkloadsPage'));
 const RequestsPage = lazy(() => import('./components/RequestsPage'));
@@ -521,7 +521,7 @@ function App() {
           )}
 
           {/* Nodes Tab */}
-          {activeTab === 'nodes' && <NodeUsageView />}
+          {activeTab === 'nodes' && <NodesPage onOpenPath={openPath} />}
 
           {/* Topology Tab */}
           {activeTab === 'topology' && (

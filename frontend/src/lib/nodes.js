@@ -1,0 +1,104 @@
+// Helpers for the Nodes page: the nodes of GET /topology, with what their pods
+// request and really use.
+import { amount } from './workloads';
+
+const HOURS_PER_MONTH = 730;
+
+export const monthly = (node) => (node.costPerHour == null ? null : node.costPerHour * HOURS_PER_MONTH);
+
+// ip-10-0-1-2.eu-west-1.compute.internal → ip-10-0-1-2
+export const shortName = (name) => name.split('.')[0];
+
+export function ageText(since, now = Date.now()) {
+  const mins = (now - new Date(since).getTime()) / 60000;
+  if (!since || Number.isNaN(mins)) return '';
+  if (mins < 90) return `up ${Math.max(Math.round(mins), 0)} min`;
+  if (mins < 2880) return `up ${Math.round(mins / 60)} h`;
+  return `up ${Math.round(mins / 1440)} days`;
+}
+
+const measured = (node) => node.pods.filter((p) => p.usage);
+
+// roomOf is one resource of the nodes given: allocatable to pods, requested by
+// them and really used (null when no pod was measured).
+function roomOf(nodes, id) {
+  const [field, request] = id === 'cpu' ? ['cpuUsage', 'cpuCores'] : ['memoryUsage', 'memoryGiB'];
+  const pods = nodes.flatMap(measured);
+  const sum = (key) => nodes.reduce((total, n) => total + (n[field]?.[key] || 0), 0);
+  return {
+    id,
+    label: id === 'cpu' ? 'CPU' : 'Memory',
+    unit: id === 'cpu' ? 'cores' : 'GiB',
+    total: sum('allocatable'),
+    requested: sum('used'),
+    used: pods.length > 0 ? pods.reduce((total, p) => total + p.usage[request], 0) : null,
+  };
+}
+
+export const rooms = (nodes) => [roomOf(nodes, 'cpu'), roomOf(nodes, 'memory')];
+
+export const roomText = (r) => [r.used !== null && `${amount(r.used)} used`, `${amount(r.requested)} requested`, `of ${amount(r.total)} ${r.unit}`];
+
+// fullness is the share of a node that is taken: the resource that runs out first.
+export function fullness(node) {
+  return Math.max(...rooms([node]).map((r) => (r.total > 0 ? r.requested / r.total : 0)));
+}
+
+// verdict names a node that is paid for and hardly needed. DaemonSets run on
+// every node, so they are no reason to keep one. '' for the others, and for
+// nodes that are down, on their way out, or have GPUs.
+export function verdict(node, now = Date.now()) {
+  if (node.notReady || node.leavingSince || node.gpuCapacity > 0) return '';
+  if (now - new Date(node.creationTime).getTime() < 15 * 60000) return ''; // its pods may still be coming
+  if (node.pods.length === node.podCount && node.pods.every((p) => p.workloadType === 'daemonset')) return 'Runs only DaemonSets';
+  return fullness(node) < 0.25 && rooms([node])[0].total > 0 ? 'Mostly free' : '';
+}
+
+export const SORTS = [
+  { value: 'cost', label: 'Costs the most', by: (n) => monthly(n) || 0 },
+  { value: 'free', label: 'Most free room', by: (n) => 1 - fullness(n) },
+  { value: 'pods', label: 'Most pods', by: (n) => n.podCount },
+  { value: 'newest', label: 'Newest', by: (n) => new Date(n.creationTime || 0).getTime() },
+];
+
+const podKey = (p) => `${p.namespace}/${p.name}`;
+
+// matchingPods is the pods of a node whose name has the text.
+export function matchingPods(node, text) {
+  const t = text.trim().toLowerCase();
+  return t ? node.pods.filter((p) => podKey(p).toLowerCase().includes(t)).map(podKey) : [];
+}
+
+function matches(node, text) {
+  const t = text.trim().toLowerCase();
+  return !t
+    || [node.name, node.instanceType, node.nodePool, node.zone, node.capacityType, node.architecture].some((v) => (v || '').toLowerCase().includes(t))
+    || matchingPods(node, t).length > 0;
+}
+
+// poolsOf groups the nodes that match by NodePool: the pool that costs most
+// first, nodes without a pool under ''.
+export function poolsOf(nodes, { text = '', sort = 'cost' } = {}) {
+  const { by } = SORTS.find((s) => s.value === sort) || SORTS[0];
+  const pools = new Map();
+  nodes.filter((n) => matches(n, text)).forEach((n) => {
+    const name = n.nodePool || '';
+    pools.set(name, [...(pools.get(name) || []), n]);
+  });
+  return [...pools]
+    .map(([name, list]) => ({ name, nodes: list.sort((a, b) => by(b) - by(a) || a.name.localeCompare(b.name)), ...costOf(list) }))
+    .sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name));
+}
+
+// costOf adds up the nodes that have a price and counts those that do not.
+export function costOf(nodes) {
+  const priced = nodes.filter((n) => n.costPerHour != null);
+  return { cost: priced.reduce((sum, n) => sum + monthly(n), 0), unpriced: nodes.length - priced.length };
+}
+
+// podsByRequest is the pods of a node, the largest request first.
+export function podsByRequest(node) {
+  const [cpu, memory] = rooms([node]);
+  const share = (p) => (cpu.total > 0 ? p.requests.cpuCores / cpu.total : 0) + (memory.total > 0 ? p.requests.memoryGiB / memory.total : 0);
+  return [...node.pods].sort((a, b) => share(b) - share(a) || podKey(a).localeCompare(podKey(b)));
+}
