@@ -6,7 +6,7 @@ import { Skeleton } from './ui/skeleton';
 import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { outOf100, paceNotes, workloadRows } from '../lib/costs';
+import { gpuNote, outOf100, paceNotes, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 
 const TOP = 3;
@@ -65,6 +65,7 @@ export function CostSummary({ onOpenPath }) {
       <CardContent className="space-y-4">
         {error && <p role="alert" className="text-sm">Could not refresh: {error}. These are the last figures.</p>}
         {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
+        {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
         <CostBill data={data} money={money} />
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         {idle.length > 0 && (

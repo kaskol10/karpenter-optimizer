@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { outOf100, paceNotes, percent, slices, tilesOf, treemap, workloadRows } from './costs';
+import { gpuNote, outOf100, paceNotes, percent, slices, tilesOf, treemap, workloadRows } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -80,4 +80,13 @@ describe('paceNotes', () => {
     expect(paceNotes({ costPerMonth: 1000, newNodes: 1, newNodesPerMonth: 20, recorded: { ...week, costPerMonth: 980 } }, money)).toEqual([]);
     expect(paceNotes({ costPerMonth: 1000 }, money)).toEqual([]);
   });
+});
+
+test('gpuNote says what was measured, and nothing without it', () => {
+  const money = (v) => `$${v}`;
+  const gpu = { nodes: 1, measuredNodes: 1, costPerMonth: 900, busyPercent: 0.4 };
+  expect(gpuNote({ gpu }, money)).toBe('$900 of it is for 1 GPU node. The GPUs worked less than 1% of the time in the last 24 hours.');
+  expect(gpuNote({ gpu: { ...gpu, nodes: 3, measuredNodes: 2, busyPercent: 37.6 } }, money)).toBe('$900 of it is for 3 GPU nodes. The GPUs worked 38% of the time in the last 24 hours. Measured on 2 of the 3.');
+  expect(gpuNote({ gpu: { ...gpu, busyPercent: undefined } }, money)).toBe('');
+  expect(gpuNote({}, money)).toBe('');
 });

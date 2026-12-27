@@ -16,6 +16,8 @@ describe('gpuSummaryText', () => {
 
   test('unknown model and memory fall back to plain counts', () => {
     expect(gpuSummaryText({ gpuCapacity: 1, gpuAllocated: 1 })).toBe('1x GPU (1/1)');
+    expect(gpuSummaryText({ gpuCapacity: 1, gpuAllocated: 1, gpuBusyPercent: 0 })).toBe('1x GPU (1/1) · worked less than 1% of the time (24 h)');
+    expect(gpuSummaryText({ ...topologyNodes[0], gpuBusyPercent: 41.6 })).toBe('4x L40S · 50% GPU mem · 2 GPU pods · worked 42% of the time (24 h)');
   });
 });
 

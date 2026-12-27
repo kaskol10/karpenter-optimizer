@@ -63,6 +63,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			b.WriteString(".\n")
 		}
 		paceText(&b, r, money)
+		gpuText(&b, r.GPU, money)
 		b.WriteString("It pays for:\n")
 		for _, part := range []struct {
 			what  string
@@ -171,6 +172,28 @@ func useText(u WorkloadUse) string {
 		text += fmt.Sprintf(", %.0f of %.0f GiB of volumes full", u.VolumeUsedGiB, u.MeasuredVolumeGiB)
 	}
 	return text
+}
+
+// gpuText says how much the GPU nodes cost and work. Their use cannot be split
+// by workload: pods can share a card, and only the card is measured.
+func gpuText(b *strings.Builder, g *GPUCost, money func(float64) string) {
+	if g == nil {
+		return
+	}
+	fmt.Fprintf(b, "%s of it is for %s with %s. ", money(g.CostPerMonth), count(g.Nodes, "GPU node"), count(int(g.GPUs), "GPU"))
+	if g.BusyPercent == nil {
+		b.WriteString("How much they work is not measured: it needs the DCGM exporter in Prometheus.\n")
+		return
+	}
+	busy := "less than 1%"
+	if *g.BusyPercent >= 1 {
+		busy = fmt.Sprintf("%.0f%%", *g.BusyPercent)
+	}
+	fmt.Fprintf(b, "Measured: the GPUs worked %s of the time in the last 24 hours.", busy)
+	if g.MeasuredNodes < g.Nodes {
+		fmt.Fprintf(b, " That is of %d of the nodes.", g.MeasuredNodes)
+	}
+	b.WriteString("\n")
 }
 
 // paceText says when the month at its current size is not what the cluster

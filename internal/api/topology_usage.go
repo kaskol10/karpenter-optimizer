@@ -29,13 +29,17 @@ func newUsageCollector(cfg *config.Config, k8s *kubernetes.Client) *usage.Collec
 	return usage.NewCollector(usageCacheTTL, providers...)
 }
 
-// attachTopologyUsage sets each pod's Usage from a snapshot. A nil snapshot
+// attachTopologyUsage sets each pod's Usage, and how busy the GPUs of a node
+// are, from a snapshot. A nil snapshot
 // (no usage source) leaves every pod without usage.
 func attachTopologyUsage(nodes []TopologyNode, snap *usage.Snapshot) {
 	if snap == nil {
 		return
 	}
 	for i := range nodes {
+		if busy, ok := snap.GPUBusy[nodes[i].Name]; ok && nodes[i].GPUCapacity > 0 {
+			nodes[i].GPUBusyPercent = &busy
+		}
 		for j := range nodes[i].Pods {
 			p := &nodes[i].Pods[j]
 			if u, ok := snap.Pods[p.Namespace+"/"+p.Name]; ok {

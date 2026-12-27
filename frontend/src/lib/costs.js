@@ -1,6 +1,7 @@
 // Helpers for the Costs page (GET /costs): a month of the cluster, by who
 // holds it and what it pays for.
 import { range } from './costHistory';
+import { busyText } from './nodes';
 
 // slices splits the whole month into what it pays for. Only what has an amount.
 export function slices(data) {
@@ -111,4 +112,14 @@ export function paceNotes(data, money) {
     notes.push(`${money(newNodesPerMonth)} of it is for ${one ? '1 node' : `${newNodes} nodes`} started in the last 24 hours, counted as if running all month. It costs less if ${one ? 'it does' : 'they do'} not.`);
   }
   return notes;
+}
+
+// gpuNote says what the GPU nodes cost and how much their GPUs work. Empty
+// when that is not measured.
+export function gpuNote(data, money) {
+  const g = data.gpu;
+  if (g?.busyPercent == null) return '';
+  const nodes = g.nodes === 1 ? '1 GPU node' : `${g.nodes} GPU nodes`;
+  const part = g.measuredNodes < g.nodes ? ` Measured on ${g.measuredNodes} of the ${g.nodes}.` : '';
+  return `${money(g.costPerMonth)} of it is for ${nodes}. The GPUs worked ${busyText(g.busyPercent)} of the time in the last 24 hours.${part}`;
 }

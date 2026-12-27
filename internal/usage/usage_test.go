@@ -110,6 +110,7 @@ func TestPrometheusFetch(t *testing.T) {
 			sample(`"namespace":"prod","pod":"nan"`, "NaN"),
 		),
 		"container_memory_working_set_bytes": vector(sample(`"namespace":"prod","pod":"web-1"`, "2147483648")),
+		"DCGM_FI_DEV_GPU_UTIL":               vector(sample(`"Hostname":"gpu-1"`, "12.5"), sample(`"x":"no node"`, "5")),
 		"DCGM_FI_DEV_FB_USED":                vector(sample(`"UUID":"GPU-aaa"`, "31000"), sample(`"gpu":"0"`, "5")),
 	})
 	defer srv.Close()
@@ -121,6 +122,9 @@ func TestPrometheusFetch(t *testing.T) {
 	}
 	if p.Name() != "prometheus" || snap.Source != "prometheus" || snap.Window != "p95 over 24h" {
 		t.Errorf("meta = %q %q %q", p.Name(), snap.Source, snap.Window)
+	}
+	if len(snap.GPUBusy) != 1 || !near(snap.GPUBusy["gpu-1"], 12.5) {
+		t.Errorf("GPUBusy = %v", snap.GPUBusy)
 	}
 	if u := snap.Pods["prod/web-1"]; !near(u.CPUCores, 0.42) || !near(u.MemoryGiB, 2) {
 		t.Errorf("web-1 = %+v", u)

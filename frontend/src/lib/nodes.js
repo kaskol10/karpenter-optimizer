@@ -102,3 +102,6 @@ export function podsByRequest(node) {
   const share = (p) => (cpu.total > 0 ? p.requests.cpuCores / cpu.total : 0) + (memory.total > 0 ? p.requests.memoryGiB / memory.total : 0);
   return [...node.pods].sort((a, b) => share(b) - share(a) || podKey(a).localeCompare(podKey(b)));
 }
+
+// busyText is how much of a day the GPUs of a node were working.
+export const busyText = (percentage) => (percentage < 1 ? 'less than 1%' : `${Math.round(percentage)}%`);
