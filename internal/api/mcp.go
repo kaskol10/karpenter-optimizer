@@ -598,11 +598,11 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 		fmt.Fprintf(&b, "Gateway: does not answer. %s\n", gateway.Error)
 	default:
 		fmt.Fprintf(&b, "Gateway: up, %s, %d requests in flight, %d queued", count(gateway.Pods, "replica"), gateway.InFlightRequests, gateway.AdmissionQueued)
-		if gateway.ErrorRatePct != nil {
-			fmt.Fprintf(&b, ", %.1f%% of requests failed since it started", *gateway.ErrorRatePct)
-			failing := failingModels(gateway)
+		if r := gateway.Recent; r != nil && r.ErrorRatePct != nil {
+			fmt.Fprintf(&b, ", %.1f%% of %d requests failed in the last %s", *r.ErrorRatePct, r.TotalRequests, recentText(r.Minutes))
+			failing := failingModels(r)
 			for _, m := range failing[:min(len(failing), maxNames)] {
-				fmt.Fprintf(&b, ", %d of %d to %s", m.FailedRequests, m.RequestsTotal, m.Model)
+				fmt.Fprintf(&b, ", %d of %d to %s", m.FailedRequests, m.TotalRequests, m.Model)
 			}
 		}
 		b.WriteString(".\n")

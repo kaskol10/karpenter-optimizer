@@ -41,6 +41,22 @@ describe('GatewayPage', () => {
     expect(screen.queryByText('The gateway is not answering')).not.toBeInTheDocument();
   });
 
+  test('failures are those of the last hour, not since the pods started', async () => {
+    route({ ...gateway, errorRatePct: 12.7, recent: { minutes: 60, totalRequests: 400, failedRequests: 2, errorRatePct: 0.5, models: [] } });
+    const { unmount } = render(<GatewayPage />);
+    expect(await screen.findByText('Failed, last hour')).toBeInTheDocument();
+    expect(screen.getByText('0.5%')).toBeInTheDocument();
+    expect(screen.queryByText('12.7%')).not.toBeInTheDocument();
+    unmount();
+    route({ ...gateway, recent: { minutes: 7, totalRequests: 0, failedRequests: 0, models: [] } });
+    const second = render(<GatewayPage />);
+    expect(await screen.findByText('Failed, last 7 min')).toBeInTheDocument();
+    second.unmount();
+    route(gateway);
+    render(<GatewayPage />);
+    expect(await screen.findByText('Failed lately')).toBeInTheDocument();
+  });
+
   test('shows the gateway card; the split is a URL param', async () => {
     route(gateway);
     render(<GatewayPage />);

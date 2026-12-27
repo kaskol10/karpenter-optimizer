@@ -69,7 +69,7 @@ func TestBuildAttentionRanksAndExplains(t *testing.T) {
 			{Namespace: "llm", Name: "b", Model: "model-b", Online: true, KVCachePercent: of(91.0), PreemptionsRecent: of(int64(1))},
 			{Namespace: "llm", Name: "c", Error: "connection refused"},
 		},
-		gateway: &litellm.GatewayHealth{Online: true, Pods: 2, ErrorRatePct: of(7.5), FailedRequests: 75, TotalRequests: 1000},
+		gateway: &litellm.GatewayHealth{Online: true, Pods: 2, Recent: &litellm.RecentTraffic{Minutes: 60, ErrorRatePct: of(7.5), FailedRequests: 75, TotalRequests: 1000}},
 		firing: []alerts.FiringAlert{
 			{ID: alerts.CondServingOffline, Title: "Serving pod offline", Severity: alerts.SeverityCritical, Since: attentionNow},
 			{ID: alerts.CondCostSpike, Title: "Cluster cost spike", Severity: alerts.SeverityWarning, Since: attentionNow},
@@ -121,15 +121,16 @@ func TestBuildAttentionRanksAndExplains(t *testing.T) {
 }
 
 func TestGatewayItemsNameTheModel(t *testing.T) {
-	model := func(name string, failed, total int64) litellm.ModelStat {
+	model := func(name string, failed, total int64) litellm.RecentModel {
 		rate := float64(failed) / float64(total) * 100
-		return litellm.ModelStat{Model: name, FailedRequests: failed, RequestsTotal: total, ErrorRatePct: &rate}
+		return litellm.RecentModel{Model: name, FailedRequests: failed, TotalRequests: total, ErrorRatePct: &rate}
 	}
-	gateway := func(failed, total int64, models ...litellm.ModelStat) string {
-		g := &litellm.GatewayHealth{Online: true, FailedRequests: failed, TotalRequests: total, Models: models}
+	gateway := func(failed, total int64, models ...litellm.RecentModel) string {
 		rate := float64(failed) / float64(total) * 100
-		g.ErrorRatePct = &rate
-		items := gatewayItems(attentionInput{gateway: g})
+		all := 99.0 // since the pods started: says nothing about now
+		items := gatewayItems(attentionInput{gateway: &litellm.GatewayHealth{
+			Online: true, ErrorRatePct: &all, Recent: &litellm.RecentTraffic{Minutes: 60, FailedRequests: failed, TotalRequests: total, ErrorRatePct: &rate, Models: models},
+		}})
 		if len(items) == 0 {
 			return ""
 		}
@@ -138,19 +139,30 @@ func TestGatewayItemsNameTheModel(t *testing.T) {
 	for name, c := range map[string]struct{ got, want string }{
 		"one model": {
 			gateway(130, 1000, model("chat", 1, 700), model("video", 120, 200), model("small", 5, 10)),
-			"60.0% of the requests to video failed | 120 of 200 since the gateway's pods started. small: 5 of 10 failed. Everything else: 5 of 790 failed.",
+			"60.0% of the requests to video failed | 120 of 200 in the last hour. small: 5 of 10 failed. Everything else: 5 of 790 failed.",
 		},
 		"no model stands out": {
 			gateway(100, 1000, model("a", 40, 200), model("b", 30, 200), model("c", 2, 300)),
-			"10.0% of the gateway's requests failed | 100 of 1000 since its pods started. a: 40 of 200 failed. b: 30 of 200 failed. Everything else: 30 of 600 failed.",
+			"10.0% of the gateway's requests failed | 100 of 1000 in the last hour. a: 40 of 200 failed. b: 30 of 200 failed. Everything else: 30 of 600 failed.",
 		},
-		"not by model": {gateway(100, 1000), "10.0% of the gateway's requests failed | 100 of 1000 since its pods started."},
-		"only model":   {gateway(20, 100, model("a", 20, 100)), "20.0% of the requests to a failed | 20 of 100 since the gateway's pods started."},
+		"not by model": {gateway(100, 1000), "10.0% of the gateway's requests failed | 100 of 1000 in the last hour."},
+		"only model":   {gateway(20, 100, model("a", 20, 100)), "20.0% of the requests to a failed | 20 of 100 in the last hour."},
 		"few failures": {gateway(10, 1000, model("a", 9, 10)), ""},
+		"a quiet hour": {gateway(2, 4, model("a", 2, 4)), ""},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, c.got, c.want)
 		}
+	}
+}
+
+func TestGatewayFailuresNeedARecentCount(t *testing.T) {
+	all := 60.0
+	if items := gatewayItems(attentionInput{gateway: &litellm.GatewayHealth{Online: true, FailedRequests: 600, TotalRequests: 1000, ErrorRatePct: &all}}); len(items) != 0 {
+		t.Errorf("old failures are reported: %+v", items)
+	}
+	if got := recentText(12); got != "12 minutes" {
+		t.Errorf("got %q", got)
 	}
 }
 

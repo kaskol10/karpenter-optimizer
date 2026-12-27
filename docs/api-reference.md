@@ -493,6 +493,13 @@ Discovers in-cluster LiteLLM proxy pods (container image or command contains `li
     "totalRequests": 170,
     "failedRequests": 5,
     "errorRatePct": 2.9,
+    "recent": {
+      "minutes": 60,
+      "totalRequests": 420,
+      "failedRequests": 12,
+      "errorRatePct": 2.86,
+      "models": [{ "model": "team/chat", "totalRequests": 400, "failedRequests": 12, "errorRatePct": 3 }]
+    },
     "requestsPerSec": 0.42,
     "e2eP95Seconds": 8.6,
     "ttftP95Seconds": 1.8,
