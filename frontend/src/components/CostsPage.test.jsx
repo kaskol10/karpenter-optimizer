@@ -39,6 +39,14 @@ describe('CostsPage', () => {
     expect(screen.getByText(/For 1 node the hourly price is an estimate too/)).toBeInTheDocument();
   });
 
+  test('says when volumes have no price, and what it really ran at', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, storagePerMonth: 0, unpricedVolumes: 3, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 120 } } });
+    render(<CostsPage />);
+    expect(await screen.findByText(/is for 3 nodes\. 3 volumes are not in it, without a known price/)).toBeInTheDocument();
+    expect(screen.queryByText(/for volumes\./)).not.toBeInTheDocument();
+    expect(screen.getByText(/It really ran at \$120\.00 a month from Jan 1 to Jan 7/)).toBeInTheDocument();
+  });
+
   test('opens a namespace, and goes back', async () => {
     axios.get.mockResolvedValue({ data });
     const user = userEvent.setup();

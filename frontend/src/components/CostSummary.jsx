@@ -6,7 +6,7 @@ import { Skeleton } from './ui/skeleton';
 import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { outOf100, workloadRows } from '../lib/costs';
+import { outOf100, paceNotes, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 
 const TOP = 3;
@@ -53,7 +53,7 @@ export function CostSummary({ onOpenPath }) {
     <Card>
       <CardHeader className="flex-col gap-3 space-y-0 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle className="text-lg">{money(data.costPerMonth)} a month, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
+          <CardTitle className="text-lg">{money(data.costPerMonth)} a month at today&apos;s size, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
           <p className="text-sm text-muted-foreground">
             {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
             Estimated from today&apos;s prices.
@@ -64,6 +64,7 @@ export function CostSummary({ onOpenPath }) {
       </CardHeader>
       <CardContent className="space-y-4">
         {error && <p role="alert" className="text-sm">Could not refresh: {error}. These are the last figures.</p>}
+        {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
         <CostBill data={data} money={money} />
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         {idle.length > 0 && (

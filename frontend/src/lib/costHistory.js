@@ -44,7 +44,7 @@ export function changeHeadline(h, money) {
 
 export const comparedText = (h) => `The last ${count(h.after.days)} (${range(h.after)}) against the ${count(h.before.days)} before (${range(h.before)}), at their rate per month.${h.after.days < 7 ? ' Less than a week each, so weekends weigh in.' : ''}`;
 
-const range = (p) => (p.from === p.to ? shortDay(p.from) : `${shortDay(p.from)} to ${shortDay(p.to)}`);
+export const range = (p) => (p.from === p.to ? shortDay(p.from) : `${shortDay(p.from)} to ${shortDay(p.to)}`);
 
 // periodOf says in which of the compared periods a day is.
 export function periodOf(h, day) {

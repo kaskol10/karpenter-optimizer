@@ -9,7 +9,7 @@ import CostChanges from './CostChanges';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, outOf100, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
+import { SORTS, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -164,11 +164,14 @@ export default function CostsPage({ onOpenPath }) {
           <CardTitle>{money(data.costPerMonth)} a month at today&apos;s size</CardTitle>
           <p className="text-sm text-muted-foreground">
             {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
-            {money(data.nodesPerMonth)} is for {data.nodes - data.unpricedNodes} nodes and {money(data.storagePerMonth)} for volumes.
+            {money(data.nodesPerMonth)} is for {data.nodes - data.unpricedNodes} nodes{data.storagePerMonth > 0 || !data.unpricedVolumes
+              ? ` and ${money(data.storagePerMonth)} for volumes.`
+              : `. ${data.unpricedVolumes === 1 ? '1 volume is' : `${data.unpricedVolumes} volumes are`} not in it, without a known price.`}
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
+          {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
           <CostBill data={data} money={money} />
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">

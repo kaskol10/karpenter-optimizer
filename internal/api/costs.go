@@ -134,6 +134,13 @@ type CostReport struct {
 	UnpricedNodes         int             `json:"unpricedNodes"`
 	UnpricedVolumes       int             `json:"unpricedVolumes"`
 	EstimatedPriceNodes   int             `json:"estimatedPriceNodes"` // price is not a list or market price
+	// NewNodes started in the last 24 hours, and NewNodesPerMonth is what they
+	// count for in NodesPerMonth, as if they ran all month.
+	NewNodes         int     `json:"newNodes"`
+	NewNodesPerMonth float64 `json:"newNodesPerMonth"`
+	// Recorded is what the last whole days cost, with the nodes that came and
+	// went. It is nil until a day is recorded.
+	Recorded *CostPeriod `json:"recorded,omitempty"`
 	Namespaces            []NamespaceCost `json:"namespaces"`
 	FreeRoom              []FreeRoom      `json:"freeRoom"`
 	UsageSource           string          `json:"usageSource,omitempty"`
@@ -215,6 +222,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	r := buildCosts(nodes, storage)
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+	r.Recorded = s.recordedCosts(time.Now())
 	if snap != nil {
 		r.UsageSource, r.UsageWindow = snap.Source, snap.Window
 	} else {
@@ -288,6 +296,10 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		}
 		month := *n.CostPerHour * hoursPerMonth
 		r.NodesPerMonth += month
+		if created, err := time.Parse(time.RFC3339, n.CreationTime); err == nil && time.Since(created) < 24*time.Hour {
+			r.NewNodes++
+			r.NewNodesPerMonth += month
+		}
 		shares, ok := podShares(n)
 		if !ok {
 			r.UnsplitPerMonth += month

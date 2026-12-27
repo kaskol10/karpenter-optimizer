@@ -21,7 +21,7 @@ describe('CostSummary', () => {
     axios.get.mockResolvedValue({ data });
     const onOpenPath = vi.fn();
     render(<CostSummary onOpenPath={onOpenPath} />);
-    expect(await screen.findByText('$200.00 a month, nodes and volumes')).toBeInTheDocument();
+    expect(await screen.findByText("$200.00 a month at today's size, nodes and volumes")).toBeInTheDocument();
     expect(screen.getByText(/Of every \$100, \$25 pays for what is really used/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'What the month pays for' })).getAllByRole('listitem')).toHaveLength(3);
     const idle = within(screen.getByRole('list', { name: 'Most requested and not used' })).getAllByRole('listitem');
@@ -33,11 +33,17 @@ describe('CostSummary', () => {
     expect(onOpenPath).toHaveBeenLastCalledWith('/cluster/costs');
   });
 
+  test('says what it really ran at when nodes come and go', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 120 } } });
+    render(<CostSummary onOpenPath={() => {}} />);
+    expect(await screen.findByText('It really ran at $120.00 a month from Jan 1 to Jan 7, with the nodes that came and went.')).toBeInTheDocument();
+  });
+
   test('without measurements it claims no share', async () => {
     axios.get.mockResolvedValue({ data: { ...data, storagePerMonth: 0, usedPerMonth: 0, idlePerMonth: 0, unmeasuredPerMonth: 140, namespaces: [], notes: ['It needs Prometheus.'] } });
     render(<CostSummary onOpenPath={() => {}} />);
     expect(await screen.findByText('It needs Prometheus.')).toBeInTheDocument();
-    expect(screen.getByText('$200.00 a month, nodes only')).toBeInTheDocument();
+    expect(screen.getByText("$200.00 a month at today's size, nodes only")).toBeInTheDocument();
     expect(screen.queryByText(/Of every/)).not.toBeInTheDocument();
     expect(screen.queryByText('Most requested and not used')).not.toBeInTheDocument();
   });

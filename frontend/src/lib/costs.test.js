@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { outOf100, percent, slices, tilesOf, treemap, workloadRows } from './costs';
+import { outOf100, paceNotes, percent, slices, tilesOf, treemap, workloadRows } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -59,5 +59,25 @@ describe('costs', () => {
 
   test('percent', () => {
     expect([percent(1, 4), percent(1, 400), percent(0, 4), percent(1, 0)]).toEqual(['25%', '<1%', '0%', '0%']);
+  });
+});
+
+describe('paceNotes', () => {
+  const money = (v) => `$${v}`;
+  const month = { costPerMonth: 1000, newNodes: 1, newNodesPerMonth: 900 };
+  const week = { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 400 };
+  test('nodes that just started, until a week is recorded', () => {
+    expect(paceNotes(month, money)).toEqual(['$900 of it is for 1 node started in the last 24 hours, counted as if running all month. It costs less if it does not.']);
+    expect(paceNotes({ ...month, newNodes: 2 }, money)[0]).toContain('2 nodes started in the last 24 hours, counted as if running all month. It costs less if they do not.');
+    expect(paceNotes({ ...month, recorded: week }, money)).toEqual(['It really ran at $400 a month from Jan 1 to Jan 7, with the nodes that came and went.']);
+  });
+  test('a single day says so', () => {
+    const notes = paceNotes({ ...month, recorded: { ...week, to: '2030-01-01', days: 1 } }, money);
+    expect(notes[0]).toBe('It really ran at $400 a month on Jan 1, with the nodes that came and went. That is less than a whole week.');
+    expect(notes).toHaveLength(2);
+  });
+  test('says nothing about small differences', () => {
+    expect(paceNotes({ costPerMonth: 1000, newNodes: 1, newNodesPerMonth: 20, recorded: { ...week, costPerMonth: 980 } }, money)).toEqual([]);
+    expect(paceNotes({ costPerMonth: 1000 }, money)).toEqual([]);
   });
 });

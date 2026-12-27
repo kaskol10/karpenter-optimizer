@@ -27,6 +27,9 @@ const (
 	costMovers      = 12
 	// minDayHours is from when a day counts: less is not that day.
 	minDayHours = 6.0
+	// minRecordedHours is from when a day says what it cost. It is stricter:
+	// nodes that only run at night or by day would weigh too much.
+	minRecordedHours = 20.0
 	// minMove is the change per month from which something is worth naming.
 	minMove = 1.0
 )
@@ -198,6 +201,42 @@ func (s *Server) costHistoryReport(now time.Time) (*CostHistory, error) {
 	h.Currency = recommender.Currency(s.config)
 	h.Durable = s.costHistoryDurable
 	return h, nil
+}
+
+// recordedCosts is what the whole days of the last week cost, as a rate per
+// month, or nil when none was recorded.
+func (s *Server) recordedCosts(now time.Time) *CostPeriod {
+	if s.costHistory == nil {
+		return nil
+	}
+	now = now.UTC()
+	rows, err := s.costHistory.Rows(now.AddDate(0, 0, -costPeriodDays).Format(costhistory.DayLayout), now.AddDate(0, 0, -1).Format(costhistory.DayLayout))
+	if err != nil {
+		log.Printf("cost history: the last days could not be read: %v", err)
+		return nil
+	}
+	return recordedPeriod(rows)
+}
+
+func recordedPeriod(rows []costhistory.Row) *CostPeriod {
+	hours := map[string]float64{}
+	for _, r := range rows {
+		if r.Kind == costhistory.Hours {
+			hours[r.Day] += r.Units
+		}
+	}
+	var days []string
+	for day, h := range hours {
+		if h >= minRecordedHours {
+			days = append(days, day)
+		}
+	}
+	if len(days) == 0 {
+		return nil
+	}
+	sort.Strings(days)
+	p, _ := costPeriod(rows, hours, days)
+	return p
 }
 
 type moveKey struct{ kind, namespace, name string }

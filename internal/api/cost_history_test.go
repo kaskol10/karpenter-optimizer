@@ -121,3 +121,38 @@ func TestRetry(t *testing.T) {
 		t.Errorf("after the end: %v, %d calls", err, calls)
 	}
 }
+
+func TestRecordedPeriod(t *testing.T) {
+	day := func(d string, hours, perMonth float64) []costhistory.Row {
+		return []costhistory.Row{
+			{Day: d, Kind: costhistory.Hours, Units: hours},
+			{Day: d, Kind: costhistory.Workload, Namespace: "shop", Name: "web", Cost: perMonth / hoursPerMonth * hours},
+		}
+	}
+	if p := recordedPeriod(day("2030-01-01", 10, 100)); p != nil {
+		t.Errorf("half a day says what a month costs: %+v", p)
+	}
+	rows := append(day("2030-01-01", 24, 100), day("2030-01-02", 24, 300)...)
+	rows = append(rows, day("2030-01-03", 8, 9000)...)
+	p := recordedPeriod(rows)
+	if p == nil || p.Days != 2 || p.From != "2030-01-01" || p.To != "2030-01-02" || !near(p.CostPerMonth, 200) {
+		t.Errorf("recorded = %+v", p)
+	}
+}
+
+func TestRecordedCostsLeavesTodayAndOldDaysOut(t *testing.T) {
+	now := time.Date(2030, 1, 20, 23, 0, 0, 0, time.UTC)
+	store := costhistory.NewMemStore(costhistory.DefaultRetention)
+	for day, cost := range map[string]float64{"2030-01-12": 9000, "2030-01-13": 100, "2030-01-19": 300, "2030-01-20": 9000} {
+		if err := store.Add([]costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: 24}, {Day: day, Kind: costhistory.Free, Cost: cost / hoursPerMonth * 24}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := (&Server{costHistory: store}).recordedCosts(now)
+	if p == nil || p.Days != 2 || !near(p.CostPerMonth, 200) {
+		t.Errorf("recorded = %+v", p)
+	}
+	if p := (&Server{}).recordedCosts(now); p != nil {
+		t.Errorf("without a history: %+v", p)
+	}
+}
