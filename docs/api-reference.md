@@ -347,6 +347,42 @@ Get node disruption information (on-demand nodes only).
 ]
 ```
 
+### Get What Holds Nodes
+
+```http
+GET /api/v1/disruptions/holds
+```
+
+Every Karpenter node with the reasons Karpenter gave, in its events of the last two hours, for not removing or replacing it. `why` is the reason that weighs most: `budget`, `annotation`, `blocked`, `policy`, `spot-off`, `spot-choice`, `other` or `fits`, and missing when Karpenter wrote nothing. Karpenter names one budget at a time, so there can be more than what is listed. `freePerMonth` is the part of the cost that no pod holds.
+
+**Response**:
+```json
+{
+  "currency": "USD",
+  "checkedAt": "2026-01-01T10:00:00Z",
+  "nodes": [
+    {
+      "name": "node-1",
+      "nodePool": "general",
+      "instanceType": "m6g.xlarge",
+      "capacityType": "spot",
+      "why": "budget",
+      "holds": [
+        {
+          "kind": "budget",
+          "object": "shop/db",
+          "covers": 1,
+          "message": "Pdb prevents pod evictions (PodDisruptionBudget=[shop/db])",
+          "lastSeen": "2026-01-01T09:55:00Z"
+        }
+      ],
+      "costPerMonth": 52.5,
+      "freePerMonth": 12.1
+    }
+  ]
+}
+```
+
 ### List LLM Serving Pods
 
 ```http

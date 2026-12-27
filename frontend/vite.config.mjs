@@ -32,7 +32,7 @@ export default defineConfig({
       // Serving and Topology logic; CI fails if any one of them drops.
       thresholds: {
         perFile: true,
-        'src/lib/{api,attention,costs,costHistory,requests,storage,workloads,nodes,lineDiff,fallbackMap,gatewayFlow,gatewayOperator,routingMap,teamDashboard,blastRadius,drainSim,gpuFit,nodeActions,placementPlanner,pollingClock,servingCost,servingHeadroom,servingLatency,servingModels,servingPlacement,servingStatus,servingTriage,routes,commandPalette,topologyHistory,topologyLenses}.js': {
+        'src/lib/{api,attention,costs,costHistory,requests,storage,workloads,nodes,nodeHolds,lineDiff,fallbackMap,gatewayFlow,gatewayOperator,routingMap,teamDashboard,blastRadius,drainSim,gpuFit,nodeActions,placementPlanner,pollingClock,servingCost,servingHeadroom,servingLatency,servingModels,servingPlacement,servingStatus,servingTriage,routes,commandPalette,topologyHistory,topologyLenses}.js': {
           statements: 90,
           lines: 90,
           functions: 90,
