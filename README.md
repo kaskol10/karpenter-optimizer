@@ -72,6 +72,10 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 Auto-refreshes every 60s (toggleable). Shows how much a stuck node is still costing (`$X/hr`, spot-aware) plus a cluster-level "still billed" summary, and lists recently-terminated nodes from the `disruptions/recent` endpoint. Node/PDB/pod names are click-to-copy.
 
 ### Costs
+![Overview](docs/images/overview.png)
+
+*The Overview: what needs attention, and what the month pays for (example data)*
+
 ![Costs](docs/images/costs.png)
 
 *Each namespace is as large as what it costs, and filled as far as that is really used (example data)*
@@ -400,6 +404,7 @@ Clients with a JSON file (the name of the keys differs a little between clients)
 |------|----------|-----------|
 | `whats_wrong` | What needs attention, the most urgent first? | |
 | `explain_node` | What is this node, is it healthy, what runs on it, what does it cost? | `node` |
+| `explain_costs` | Where does the money go, how much of it is really used, and what changed? | `namespace` (optional) |
 | `find_savings` | Which NodePools can run on cheaper nodes, and what do I change? | `nodepool` (optional) |
 | `can_it_fit` | Do pods of this size fit now, and where? | `cpu`, `memory_gib`, `gpus` or `gpu_memory_gib`, `replicas` |
 | `what_changed` | Which nodes came and went, and which pods moved? | `hours` (24) |
@@ -487,6 +492,7 @@ The tool fetches existing Karpenter NodePool configurations:
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── ClusterFacts.jsx
+│   │   │   ├── CostSummary.jsx
 │   │   │   ├── DisruptionTracker.jsx
 │   │   │   ├── LogExplorer.jsx
 │   │   │   ├── NeedsAttention.jsx

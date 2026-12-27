@@ -43,6 +43,10 @@ type findSavingsArgs struct {
 	NodePool string `json:"nodepool,omitempty" jsonschema:"Only this NodePool, with the YAML change to make. Leave out for all of them."`
 }
 
+type explainCostsArgs struct {
+	Namespace string `json:"namespace,omitempty" jsonschema:"Only this namespace, workload by workload. Leave out for the whole cluster."`
+}
+
 type canItFitArgs struct {
 	CPU          float64 `json:"cpu,omitempty" jsonschema:"CPU request of one pod, in cores"`
 	MemoryGiB    float64 `json:"memory_gib,omitempty" jsonschema:"Memory request of one pod, in GiB"`
@@ -86,6 +90,9 @@ func (s *Server) newMCPServer() *mcp.Server {
 	addMCPTool(s, server, "explain_node", "Explain a node",
 		"Everything about one node: type, price, health, how full it is, what runs on it, whether something blocks its removal and how often AWS takes its Spot type back.",
 		s.mcpExplainNode)
+	addMCPTool(s, server, "explain_costs", "Explain the costs",
+		"Where the money goes: what the cluster costs a month, how much of that is really used, requested and not used, or free room, which namespaces or workloads hold it, and what changed since the days before.",
+		s.mcpExplainCosts)
 	addMCPTool(s, server, "find_savings", "Find savings",
 		"The cheapest nodes that hold each Karpenter NodePool's pods, with the saving, the risk and, for one NodePool, the YAML change. May take 30 seconds the first time.",
 		s.mcpFindSavings)

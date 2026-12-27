@@ -1,0 +1,71 @@
+package api
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/karpenter-optimizer/internal/costhistory"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+func TestCostsText(t *testing.T) {
+	r := buildCosts([]TopologyNode{
+		costNode("general", 100,
+			costPod("shop", "web", 4, 20, &usage.PodUsage{CPUCores: 1, MemoryGiB: 10}), // holds 30, uses 10
+			costPod("tools", "ci", 2, 0, nil)),                                         // holds 10, not measured
+	}, nil)
+	r.UsageWindow = "p95 over 24h"
+	r.Notes = []string{"A note."}
+
+	text, err := costsText(r, nil, "", "$", noLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, text, "about $100 a month", "$100 for 1 node.\n", "- $10 (10%) really used", "- $20 (20%) requested and not used", "- $10 (10%) requested, use not measured",
+		"- $60 (60%) free room", "- shop: $30 ($10 really used, $20 not used)\n", "- tools: $10 ($10 not measured)\n", "- general: $60 of the $100 its 1 node costs",
+		"two whole days", "not the bill", "p95 over 24h", "A note.", "/cluster/costs")
+	if strings.Contains(text, "volumes no pod uses") {
+		t.Errorf("names a part that is empty:\n%s", text)
+	}
+
+	h := &CostHistory{
+		Before: &CostPeriod{From: "2030-01-01", To: "2030-01-02", CostPerMonth: 90}, After: &CostPeriod{From: "2030-01-03", To: "2030-01-04", CostPerMonth: 100},
+		Moves: []CostMove{
+			{Kind: costhistory.Workload, Namespace: "shop", Name: "web", Change: 15, UnitsBefore: 2, UnitsAfter: 3.5},
+			{Kind: costhistory.Free, Name: "general", Change: -4, UnitsBefore: 1, UnitsAfter: 1},
+			{Kind: costhistory.Volumes, Namespace: "tools", Change: -1, UnitsBefore: 1},
+			{Kind: costhistory.Unsplit, Change: 0.5},
+		},
+	}
+	text, _ = costsText(r, h, "", "$", noLink)
+	wantAll(t, text, "From 2030-01-03 to 2030-01-04 it cost $100 a month, against $90", "- shop/web: +$15 (2 to 3.5 pods on average)", "- free room, general: -$4.00", "- volumes no pod uses, tools: -$1.00", "- nodes of unknown size: +$0.50\n")
+
+	text, _ = costsText(r, h, "shop", "$", noLink)
+	wantAll(t, text, "Namespace shop holds about $30 of the $100", "- web, 1 pod: $30 ($10 really used, $20 not used)", "namespace=shop")
+	if _, err := costsText(r, nil, "nope", "$", noLink); err == nil || !strings.Contains(err.Error(), "shop, tools") {
+		t.Errorf("unknown namespace: %v", err)
+	}
+	if _, err := costsText(buildCosts(nil, nil), nil, "", "$", noLink); err == nil {
+		t.Error("no prices gives an answer")
+	}
+}
+
+func TestCostsTextUnpricedVolumes(t *testing.T) {
+	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 0.05, 0, nil))}, nil)
+	r.UnpricedVolumes = 3
+	text, _ := costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "$100 for 1 node. 3 volumes are not in it, without a known price.", "(<1%) requested, use not measured")
+	r.StoragePerMonth = 5
+	text, _ = costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "$100 for 1 node and $5.00 for volumes.")
+}
+
+func TestCostsTextUnusedVolumes(t *testing.T) {
+	r := buildCosts(nil, nil)
+	r.CostPerMonth, r.UnusedVolumesPerMonth = 8, 8
+	r.Namespaces = []NamespaceCost{{Name: "old", UnusedVolumes: 2, UnusedVolumesPerMonth: 8}}
+	text, _ := costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "- old: $8.00\n", "$8.00 (100%) volumes no pod uses")
+	text, _ = costsText(r, nil, "old", "$", noLink)
+	wantAll(t, text, "2 volumes are not used by any pod: $8.00")
+}

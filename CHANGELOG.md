@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Costs say how sure they are**: a Spot price guessed as 25% of the on-demand price was shown with the same green "AWS Pricing API" tick as a list price. It now reads "Spot estimated at 25% of on-demand", and a total is named after the least certain price in it. API: `pricingSource` / `costSource` can be `spot-estimate` or `spot-market`.
 
 ### Added
+- **The month on the Overview**: what the nodes and volumes cost, how much of it is really used, requested and not used, or free room, and the three workloads with most requested and not used. Same figures as the Costs page. The cost under "The cluster now" is now called "Cost of the nodes", because it never had the volumes in it.
+- **`explain_costs` over MCP**: an assistant can say where the money goes, by namespace or by the workloads of one namespace, how much of it is really used, and what changed since the days before.
 - **What changed, on the Costs page**: the cost of each day, and the workloads, free room and unused volumes that moved it most between the last days (up to 7) and the ones before, with how many pods or nodes there were. The changes add up to the difference.
   - **History starts when this version first runs:** the cost is recorded every half hour, and the first comparison shows after two whole days. A sample with missing prices, volumes or usage is skipped, because it would look like a change later.
   - **Storage:** table `cost_daily` in `COST_HISTORY_DSN` (default: the `GATEWAY_HISTORY_DSN` database), kept 400 days. In memory without a database, and the page says so.

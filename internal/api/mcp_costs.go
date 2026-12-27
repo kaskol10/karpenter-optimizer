@@ -1,0 +1,228 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/karpenter-optimizer/internal/costhistory"
+	"github.com/karpenter-optimizer/internal/recommender"
+)
+
+func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (string, error) {
+	report, err := s.costReport(ctx)
+	if err != nil {
+		return "", err
+	}
+	var history *CostHistory
+	if s.costHistory != nil {
+		// What changed is extra: without it the rest still answers.
+		history, _ = s.costHistoryReport(time.Now().UTC())
+	}
+	return costsText(report, history, strings.TrimSpace(in.Namespace), recommender.CurrencySymbol(s.config), s.link)
+}
+
+func costsText(r *CostReport, h *CostHistory, namespace, currency string, link func(string) string) (string, error) {
+	if r.CostPerMonth <= 0 {
+		return "", errors.New(strings.TrimSpace("no node or volume has a known price. " + strings.Join(r.Notes, " ")))
+	}
+	money := func(v float64) string { return moneyText(currency, v) }
+	var b strings.Builder
+	if namespace != "" {
+		ns, err := findNamespace(r, namespace)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "Namespace %s holds about %s of the %s a month the cluster costs (%s).\n", ns.Name, money(ns.CostPerMonth+ns.UnusedVolumesPerMonth), money(r.CostPerMonth), splitText(ns.CostSplit, money))
+		if ns.UnusedVolumes > 0 {
+			fmt.Fprintf(&b, "%s not used by any pod: %s.\n", isAreCount(ns.UnusedVolumes, "volume"), money(ns.UnusedVolumesPerMonth))
+		}
+		for i, w := range ns.Workloads {
+			if i == mcpMaxLines {
+				fmt.Fprintf(&b, "...and %s more\n", count(len(ns.Workloads)-i, "workload"))
+				break
+			}
+			fmt.Fprintf(&b, "- %s, %s: %s (%s)\n", w.Name, count(w.Pods, "pod"), money(w.CostPerMonth), splitText(w.CostSplit, money))
+		}
+	} else {
+		fmt.Fprintf(&b, "The cluster costs about %s a month at its current size: %s for %s", money(r.CostPerMonth), money(r.NodesPerMonth), count(r.Nodes-r.UnpricedNodes, "node"))
+		switch {
+		case r.StoragePerMonth > 0:
+			fmt.Fprintf(&b, " and %s for volumes.\n", money(r.StoragePerMonth))
+		case r.UnpricedVolumes > 0:
+			fmt.Fprintf(&b, ". %s not in it, without a known price.\n", isAreCount(r.UnpricedVolumes, "volume"))
+		default:
+			b.WriteString(".\n")
+		}
+		b.WriteString("It pays for:\n")
+		for _, part := range []struct {
+			what  string
+			value float64
+		}{
+			{"really used", r.UsedPerMonth},
+			{"requested and not used", r.IdlePerMonth},
+			{"requested, use not measured", r.UnmeasuredPerMonth},
+			{"free room on nodes", r.FreePerMonth},
+			{"volumes no pod uses", r.UnusedVolumesPerMonth},
+			{"not split, size of the node unknown", r.UnsplitPerMonth},
+		} {
+			if part.value > 0 {
+				fmt.Fprintf(&b, "- %s (%s) %s\n", money(part.value), sharePercent(part.value, r.CostPerMonth), part.what)
+			}
+		}
+		b.WriteString("Who holds it, by namespace:\n")
+		list := append([]NamespaceCost(nil), r.Namespaces...)
+		sort.SliceStable(list, func(i, j int) bool {
+			return list[i].CostPerMonth+list[i].UnusedVolumesPerMonth > list[j].CostPerMonth+list[j].UnusedVolumesPerMonth
+		})
+		for i, ns := range list {
+			if i == mcpMaxLines {
+				fmt.Fprintf(&b, "...and %s more\n", count(len(list)-i, "namespace"))
+				break
+			}
+			fmt.Fprintf(&b, "- %s: %s", orText(ns.Name, "no namespace"), money(ns.CostPerMonth+ns.UnusedVolumesPerMonth))
+			if ns.CostPerMonth > 0 {
+				fmt.Fprintf(&b, " (%s)", splitText(ns.CostSplit, money))
+			}
+			b.WriteString("\n")
+		}
+		if len(r.FreeRoom) > 0 {
+			b.WriteString("Free room, by NodePool:\n")
+			for i, p := range r.FreeRoom {
+				if i == mcpMaxLines {
+					fmt.Fprintf(&b, "...and %d more\n", len(r.FreeRoom)-i)
+					break
+				}
+				fmt.Fprintf(&b, "- %s: %s of the %s its %s\n", orText(p.NodePool, "nodes without a NodePool"), money(p.CostPerMonth), money(p.PoolPerMonth), costsVerb(p.Nodes))
+			}
+		}
+		changeText(&b, h, money)
+	}
+
+	b.WriteString("Estimated from today's prices for 730 hours. It is not the bill: discounts, traffic, load balancers, snapshots and the control plane are not in it.\n")
+	if r.UsageWindow != "" {
+		fmt.Fprintf(&b, "Really used is measured: %s for CPU and memory, the data in them now for volumes.\n", r.UsageWindow)
+	}
+	for _, note := range r.Notes {
+		b.WriteString(note + "\n")
+	}
+	b.WriteString("Requesting less only saves money when it leaves a node empty or a smaller one is enough.\n")
+	if namespace != "" {
+		fmt.Fprintf(&b, "See it: %s\n", link(pathTo("/cluster/costs", "namespace", namespace)))
+	} else {
+		fmt.Fprintf(&b, "Ask for one namespace to see its workloads. See it: %s\n", link("/cluster/costs"))
+	}
+	return b.String(), nil
+}
+
+func findNamespace(r *CostReport, name string) (*NamespaceCost, error) {
+	var known []string
+	for i := range r.Namespaces {
+		if r.Namespaces[i].Name == name {
+			return &r.Namespaces[i], nil
+		}
+		if r.Namespaces[i].Name != "" {
+			known = append(known, r.Namespaces[i].Name)
+		}
+	}
+	sort.Strings(known)
+	return nil, fmt.Errorf("namespace %q holds no node or volume that has a price; these do: %s", name, strings.Join(known, ", "))
+}
+
+// splitText says what an amount pays for, only the parts there are.
+func splitText(c CostSplit, money func(float64) string) string {
+	var parts []string
+	if c.UsedPerMonth > 0 || c.IdlePerMonth > 0 {
+		parts = append(parts, money(c.UsedPerMonth)+" really used", money(c.IdlePerMonth)+" not used")
+	}
+	if c.UnmeasuredPerMonth > 0 {
+		parts = append(parts, money(c.UnmeasuredPerMonth)+" not measured")
+	}
+	if len(parts) == 0 {
+		return "nothing held by its pods"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// changeText compares the last days with the ones before.
+func changeText(b *strings.Builder, h *CostHistory, money func(float64) string) {
+	if h == nil || h.Before == nil || h.After == nil {
+		b.WriteString("What changed is not known yet: it takes two whole days of history.\n")
+		return
+	}
+	fmt.Fprintf(b, "From %s to %s it cost %s a month, against %s from %s to %s.", h.After.From, h.After.To, money(h.After.CostPerMonth), money(h.Before.CostPerMonth), h.Before.From, h.Before.To)
+	if len(h.Moves) == 0 {
+		b.WriteString("\n")
+		return
+	}
+	b.WriteString(" What moved it most:\n")
+	for i, m := range h.Moves {
+		if i == 5 {
+			break
+		}
+		sign := "+"
+		if m.Change < 0 {
+			sign = "-"
+		}
+		fmt.Fprintf(b, "- %s: %s%s", moveName(m), sign, money(math.Abs(m.Change)))
+		if unit := moveUnit(m.Kind); unit != "" {
+			fmt.Fprintf(b, " (%.3g to %.3g %s on average)", m.UnitsBefore, m.UnitsAfter, unit)
+		}
+		b.WriteString("\n")
+	}
+}
+
+func moveName(m CostMove) string {
+	switch m.Kind {
+	case costhistory.Free:
+		return "free room, " + orText(m.Name, "nodes without a NodePool")
+	case costhistory.Volumes:
+		return "volumes no pod uses, " + orText(m.Namespace, "no namespace")
+	case costhistory.Workload:
+		return orText(m.Namespace, "no namespace") + "/" + m.Name
+	}
+	return "nodes of unknown size"
+}
+
+func moveUnit(kind string) string {
+	switch kind {
+	case costhistory.Free:
+		return "nodes"
+	case costhistory.Volumes:
+		return "volumes"
+	case costhistory.Workload:
+		return "pods"
+	}
+	return ""
+}
+
+func isAreCount(n int, word string) string {
+	return count(n, word) + " " + isAre(n)
+}
+
+func costsVerb(nodes int) string {
+	if nodes == 1 {
+		return "1 node costs"
+	}
+	return fmt.Sprintf("%d nodes cost", nodes)
+}
+
+// sharePercent never calls something nothing.
+func sharePercent(part, whole float64) string {
+	if part > 0 && part < whole/100 {
+		return "<1%"
+	}
+	return percent(part, whole)
+}
+
+// moneyText keeps cents only where they matter.
+func moneyText(currency string, v float64) string {
+	if v < 10 {
+		return fmt.Sprintf("%s%.2f", currency, v)
+	}
+	return fmt.Sprintf("%s%.0f", currency, v)
+}
