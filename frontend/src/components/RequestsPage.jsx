@@ -14,6 +14,7 @@ import { cn } from '../lib/utils';
 
 const LIST = 15;
 
+const sinceText = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 function Legend() {
@@ -140,7 +141,7 @@ export default function RequestsPage() {
       <EmptyState icon={Scaling} title="Reading what the workloads used" hint={`Prometheus is asked for one day at a time, up to 7, which takes a few minutes. ${data.days > 0 ? `${days(data.days)} read so far.` : ''}`} />
     );
   }
-  if (!(data.days > 0)) {
+  if (!(data.days > 0) && data.workloads.length === 0) {
     return <EmptyState icon={Scaling} title="What the workloads use is not known" hint={data.notes.join(' ') || 'Prometheus has no container metrics (container_memory_working_set_bytes).'} onRetry={load} />;
   }
 
@@ -162,8 +163,8 @@ export default function RequestsPage() {
         <CardContent className="space-y-3 text-sm">
           {error && <p role="alert" className="text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
           <p>
-            Based on {days(data.days)} of use. A peak that did not happen in that time is not seen: check what runs once a month or only on demand
-            before you lower it.
+            Based on {data.days > 0 ? days(data.days) : 'less than a day'} of use{data.since ? `, since ${sinceText(data.since)}` : ''}. A peak that did not happen in that time is not seen: check what runs once a month or only on demand
+            before you lower it{data.days < 7 && ', and wait if these were quiet days, such as a holiday'}.
           </p>
           {data.notes.map((n) => <p key={n} className="text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">

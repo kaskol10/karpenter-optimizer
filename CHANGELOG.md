@@ -46,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Requests page**: what each workload requests next to what it really used, and a request that would fit (Optimize → Requests). It opens with what that is worth: the nodes that could go and their cost, not only a sum of unused cores. Workloads that request too little are listed too.
-  - **Up to 7 days of use:** the highest memory reading and the CPU of the busiest day, plus 20%, never above the limit. Pods of earlier versions count, and nothing is suggested until every available day is read, because a workload can be quiet on one day and busy on the next. A container that was stopped for lack of memory is not lowered.
+  - **Up to 7 days of use:** the highest memory reading and the CPU of the busiest day, plus 20%, never above the limit. The page says how many whole days it has and since when, so a holiday week is easy to spot. Pods of earlier versions count, and nothing is suggested until every available day is read, because a workload can be quiet on one day and busy on the next. A container that was stopped for lack of memory is not lowered.
   - **Easy on Prometheus:** one day per query, in the background, when someone opens the page, and kept for six hours. It needs `PROMETHEUS_URL`.
   - **Nothing is changed for you:** each workload has the YAML to copy.
   - **API:** `GET /api/v1/requests`.

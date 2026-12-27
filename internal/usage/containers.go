@@ -14,13 +14,23 @@ const (
 	promContainerCPUQuery = `quantile_over_time(0.95, (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[10m])))[1d:10m]%s)`
 	promContainerMemQuery = `max_over_time((max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"}))[1d:5m]%s)`
 
+	// How much of the day Prometheus has: its oldest day is seldom whole.
+	promCoverageQuery = `count_over_time((count(up))[1d:10m]%s) / 144`
+
 	containerDayTimeout = time.Minute
 )
 
-// ContainerDay reads what every container used in one day, keyed
-// "namespace/pod/container": CPU as the p95, memory as the highest. daysAgo 0
-// is the last 24 hours. It is empty when Prometheus does not go back that far.
-func (p *Prometheus) ContainerDay(ctx context.Context, daysAgo int) (map[string]PodUsage, error) {
+// ContainerDay is what every container used in one day, keyed
+// "namespace/pod/container": CPU as the p95, memory as the highest.
+type ContainerDay struct {
+	Containers map[string]PodUsage
+	// Coverage is the part of the day with readings, from 0 to 1.
+	Coverage float64
+}
+
+// ContainerDay reads one day; daysAgo 0 is the last 24 hours. It has no
+// containers when Prometheus does not go back that far.
+func (p *Prometheus) ContainerDay(ctx context.Context, daysAgo int) (*ContainerDay, error) {
 	slow := *p
 	client := *p.Client
 	client.Timeout = containerDayTimeout
@@ -38,6 +48,10 @@ func (p *Prometheus) ContainerDay(ctx context.Context, daysAgo int) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	coverage, err := slow.query(ctx, fmt.Sprintf(promCoverageQuery, offset))
+	if err != nil {
+		return nil, err
+	}
 	cores := make(map[string]float64, len(cpu))
 	for _, s := range cpu {
 		cores[containerKey(s.Metric)] = s.Value
@@ -50,7 +64,11 @@ func (p *Prometheus) ContainerDay(ctx context.Context, daysAgo int) (map[string]
 			out[key] = PodUsage{CPUCores: c, MemoryGiB: s.Value / (1 << 30)}
 		}
 	}
-	return out, nil
+	day := &ContainerDay{Containers: out}
+	if len(coverage) > 0 {
+		day.Coverage = min(coverage[0].Value, 1)
+	}
+	return day, nil
 }
 
 func containerKey(m map[string]string) string {
