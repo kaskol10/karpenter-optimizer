@@ -1,0 +1,108 @@
+// Package costhistory keeps what each workload, the free room of each NodePool
+// and the volumes nobody uses cost per day, to say later why the cost changed.
+package costhistory
+
+import (
+	"sort"
+	"sync"
+	"time"
+)
+
+// DayLayout is how days are written: UTC dates.
+const DayLayout = "2006-01-02"
+
+// DefaultRetention is a year and a bit, to compare a month with last year's.
+const DefaultRetention = 400 * 24 * time.Hour
+
+// Kinds of rows. Workload, Free, Volumes and Unsplit add up to the whole.
+const (
+	Workload = "workload"
+	Free     = "free"    // room of a NodePool that no pod holds; Units are its nodes
+	Volumes  = "volumes" // of a namespace, that no pod mounts; Units are volumes
+	Unsplit  = "unsplit" // nodes of unknown size
+	// Hours is how much of the day was sampled: Units are hours, without cost.
+	Hours = "hours"
+)
+
+// Row is a cost of one day. Cost is money, Units is pods, nodes or volumes
+// times the hours they were there.
+type Row struct {
+	Day       string
+	Kind      string
+	Namespace string
+	Name      string
+	Cost      float64
+	Units     float64
+}
+
+// Store keeps rows by day. Add adds to what a day already has.
+type Store interface {
+	Add(rows []Row) error
+	// Rows returns the days from and to, both included, by day.
+	Rows(from, to string) ([]Row, error)
+	Close() error
+}
+
+type rowKey struct{ day, kind, namespace, name string }
+
+// MemStore keeps rows in memory; a restart loses them.
+type MemStore struct {
+	mu        sync.Mutex
+	rows      map[rowKey]Row
+	retention time.Duration
+	now       func() time.Time
+}
+
+// NewMemStore returns an empty in-memory store.
+func NewMemStore(retention time.Duration) *MemStore {
+	return &MemStore{rows: map[rowKey]Row{}, retention: retention, now: time.Now}
+}
+
+// Add implements Store.
+func (m *MemStore) Add(rows []Row) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range rows {
+		k := rowKey{r.Day, r.Kind, r.Namespace, r.Name}
+		have := m.rows[k]
+		r.Cost += have.Cost
+		r.Units += have.Units
+		m.rows[k] = r
+	}
+	cutoff := m.now().UTC().Add(-m.retention).Format(DayLayout)
+	for k := range m.rows {
+		if k.day < cutoff {
+			delete(m.rows, k)
+		}
+	}
+	return nil
+}
+
+// Rows implements Store.
+func (m *MemStore) Rows(from, to string) ([]Row, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Row
+	for _, r := range m.rows {
+		if r.Day >= from && r.Day <= to {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Day != b.Day {
+			return a.Day < b.Day
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		if a.Namespace != b.Namespace {
+			return a.Namespace < b.Namespace
+		}
+		return a.Name < b.Name
+	})
+	return out, nil
+}
+
+// Close implements Store.
+func (m *MemStore) Close() error { return nil }

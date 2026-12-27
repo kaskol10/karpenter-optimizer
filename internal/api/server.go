@@ -52,6 +52,7 @@ import (
 	"github.com/karpenter-optimizer/internal/agent"
 	"github.com/karpenter-optimizer/internal/alerts"
 	"github.com/karpenter-optimizer/internal/config"
+	"github.com/karpenter-optimizer/internal/costhistory"
 	"github.com/karpenter-optimizer/internal/gatewaydash"
 	"github.com/karpenter-optimizer/internal/gatewayhistory"
 	"github.com/karpenter-optimizer/internal/history"
@@ -155,6 +156,12 @@ type Server struct {
 	volumeUsage volumeReader
 	storage     storageCache
 	costs       costsCache
+
+	// costHistory keeps the cost per day; costHistoryDurable is false when a
+	// restart loses it.
+	costHistory        costhistory.Store
+	costHistoryDurable bool
+	costHistoryErr     sync.Once
 
 	// usageHistory is what containers used over days; nil without PROMETHEUS_URL.
 	usageHistory *usageHistory
@@ -324,6 +331,8 @@ func NewServer(cfg *config.Config) *Server {
 		server.startGatewayHistorySampler(rootCtx)
 		server.startAlertsSampler(rootCtx)
 		server.startPlacementSampler(rootCtx)
+		server.costHistory, server.costHistoryDurable = newCostHistory(cfg)
+		server.startCostSampler(rootCtx)
 	}
 	// The provider footprint needs no cluster access: a no-op unless a
 	// provider is configured.
@@ -354,6 +363,11 @@ func (s *Server) Close() {
 	if s.gatewayUsage.store != nil {
 		if err := s.gatewayUsage.store.Close(); err != nil {
 			log.Printf("warning: close gateway usage store: %v", err)
+		}
+	}
+	if s.costHistory != nil {
+		if err := s.costHistory.Close(); err != nil {
+			log.Printf("warning: close cost history: %v", err)
 		}
 	}
 	if s.footprint != nil && s.footprint.store != nil {
@@ -536,6 +550,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/savings", s.getSavings)
 		protected.GET("/storage", s.getStorage)
 		protected.GET("/costs", s.getCosts)
+		protected.GET("/costs/history", s.getCostHistory)
 		protected.GET("/requests", s.getRequests)
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)

@@ -30,7 +30,7 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 🌗 **Dark/Light Theme**: sun/moon toggle in the header (persisted, defaults to system preference, no flash on first paint) — every view, chart, and table is themed through semantic tokens
 - 🖼️ **Polished UI States**: consistent empty-state cards with retry actions, loading skeletons that avoid layout shift, and error banners with retry across every tab
 - ⌘ **Command palette** (⌘K / Ctrl+K): jump to any page, node, pod, GPU or model by typing part of its name, or type `drain <node>`, `logs <pod>` or `fit 40GiB 3`. The header also shows one status line: cluster connection, Karpenter, last refresh and firing alerts
-- 💰 **Costs**: where a month of the cluster goes, by namespace and workload: what is really used, what is requested and not used, the free room on nodes and the volumes no pod uses
+- 💰 **Costs**: where a month of the cluster goes, by namespace and workload: what is really used, what is requested and not used, the free room on nodes and the volumes no pod uses. What changed since the days before, and which workloads moved it
 - 📏 **Requests**: what each workload requests next to what it used over up to 7 days, a request that would fit, and the nodes that could go with it (needs Prometheus)
 - 💾 **Storage**: what the cluster's volumes cost, how much of them holds data and which ones no pod uses. EBS list prices need no AWS key; how full a volume is comes from Prometheus (optional)
 - 🧭 **Three areas**: **Cluster** (Overview, Costs, Nodes, Topology, Storage, Disruptions), **Inference** (Serving, Gateway) and **Optimize** (Recommendations, Requests, Workloads). Every page has its own path (`/cluster/topology`, `/inference/gateway`) and an area remembers the page you last had open in it. Old `?tab=` links still work: they redirect to the new paths
@@ -75,6 +75,10 @@ Auto-refreshes every 60s (toggleable). Shows how much a stuck node is still cost
 ![Costs](docs/images/costs.png)
 
 *Each namespace is as large as what it costs, and filled as far as that is really used (example data)*
+
+![What changed](docs/images/cost-changes.png)
+
+*What changed since the days before, and which workloads moved it (example data)*
 
 ### Requests
 ![Requests](docs/images/requests.png)
@@ -223,6 +227,7 @@ The API will be available at `http://localhost:8080` and the frontend at `http:/
 - `FOOTPRINT_SCALEWAY_SECRET_KEY` / `FOOTPRINT_SCALEWAY_ORGANIZATION_ID`: turn on the **Provider footprint** card: carbon (kg CO2e) and water (m³) per day and product, as Scaleway's Environmental Footprint API reports them for the organization (optional; both are needed). The key needs only the `EnvironmentalImpactReadOnly` permission set. Karpenter Optimizer estimates none of these figures; without a provider that publishes them the card is hidden
 - `FOOTPRINT_SCALEWAY_PROJECT_IDS`: comma-separated project IDs to limit the footprint to (optional; default: every project of the organization)
 - `FOOTPRINT_DSN`: Postgres DSN for the footprint history (optional; defaults to `GATEWAY_HISTORY_DSN`). Without a database it is held in memory and read again from the provider on start
+- `COST_HISTORY_DSN`: Postgres that keeps the cost per day behind "What changed" on the Costs page (default: the gateway history database; in memory without one)
 - `FOOTPRINT_RETENTION_DAYS` / `FOOTPRINT_BACKFILL_DAYS`: days of footprint history to keep (default 400) and how far back the first collection reaches (default 90)
 - `FOOTPRINT_ESTIMATE_BOAVIZTA_URL`: turn on the **Estimated footprint: AWS nodes** card: Karpenter Optimizer's own carbon estimate for the cluster's AWS nodes, kept apart from what a provider reports (optional; needs `PROMETHEUS_URL` too). The URL is a [BoaviztAPI](https://github.com/Boavizta/boaviztapi) server; the Helm chart can run one as a sidecar. European regions only (not London), because the estimate needs how the country generated its electricity each day
 - `FOOTPRINT_ESTIMATE_LIFETIME_YEARS`: years the hardware's manufacturing footprint is spread over (default: 6)

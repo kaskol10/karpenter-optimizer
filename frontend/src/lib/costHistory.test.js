@@ -1,0 +1,38 @@
+import { describe, expect, test } from 'vitest';
+import { changeHeadline, comparedText, longDay, moveName, moveReason, periodOf } from './costHistory';
+
+const move = (m) => ({ kind: 'workload', name: 'web', before: 10, after: 20, change: 10, unitsBefore: 2, unitsAfter: 2, ...m });
+const money = (v) => `$${v}`;
+const history = (before, after, days = 7) => ({ before: { from: '2026-01-01', to: '2026-01-07', days, costPerMonth: before }, after: { from: '2026-01-08', to: '2026-01-14', days, costPerMonth: after } });
+
+describe('cost history', () => {
+  test('names', () => {
+    expect([moveName(move()), moveName({ kind: 'free', name: 'general' }), moveName({ kind: 'free' }), moveName({ kind: 'volumes' }), moveName({ kind: 'unsplit' })])
+      .toEqual(['web', 'Free room, general', 'Free room, nodes without a NodePool', 'Volumes no pod uses', 'Nodes of unknown size']);
+  });
+
+  test('the reason is what was recorded, and else what is left', () => {
+    expect(moveReason(move({ before: 0 }))).toBe('new');
+    expect(moveReason(move({ after: 0 }))).toBe('gone');
+    expect(moveReason(move({ unitsAfter: 4.52 }))).toBe('2 to 4.5 pods on average');
+    expect(moveReason(move({ unitsBefore: 12.3, unitsAfter: 1 }))).toBe('12 to 1 pod on average');
+    expect(moveReason(move())).toBe('as many pods, each holds more or costs more');
+    expect(moveReason(move({ change: -1 }))).toBe('as many pods, each holds less or costs less');
+    expect(moveReason(move({ kind: 'free' }))).toContain('pods hold less of them');
+    expect(moveReason(move({ kind: 'free', change: -1 }))).toContain('pods hold more of them');
+    expect(moveReason(move({ kind: 'volumes' }))).toBe('as many volumes, larger ones');
+    expect(moveReason(move({ kind: 'volumes', change: -1 }))).toBe('as many volumes, smaller ones');
+    expect(moveReason({ kind: 'unsplit' })).toBe('');
+  });
+
+  test('headline and periods', () => {
+    expect(changeHeadline(history(100, 120), money)).toBe('Up $20 a month (20%)');
+    expect(changeHeadline(history(100, 75), money)).toBe('Down $25 a month (25%)');
+    expect(changeHeadline(history(100, 100.5), money)).toBe('The cost has not changed');
+    expect(comparedText(history(1, 1))).toBe('The last 7 days (Jan 8 to Jan 14) against the 7 days before (Jan 1 to Jan 7), at their rate per month.');
+    const one = { before: { from: '2026-01-01', to: '2026-01-01', days: 1 }, after: { from: '2026-01-02', to: '2026-01-02', days: 1 } };
+    expect(comparedText(one)).toBe('The last day (Jan 2) against the day before (Jan 1), at their rate per month. Less than a week each, so weekends weigh in.');
+    expect(['2025-12-31', '2026-01-03', '2026-01-08', '2026-01-15'].map((d) => periodOf(history(1, 1), d))).toEqual(['', 'before', 'after', '']);
+    expect(longDay('2026-01-01')).toBe('Thu, Jan 1');
+  });
+});

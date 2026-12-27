@@ -42,6 +42,9 @@ type Config struct {
 	// keeps the history: FOOTPRINT_DSN wins, otherwise the gateway DSN is
 	// reused; empty keeps it in memory and re-reads the provider on start.
 	FootprintDSN string
+	// CostHistoryDSN is the Postgres DSN that keeps the cost per day:
+	// COST_HISTORY_DSN, else the gateway history DSN. "" keeps it in memory.
+	CostHistoryDSN string
 	// Scaleway Environmental Footprint API: a secret key with the
 	// EnvironmentalImpactReadOnly permission set, the organization it
 	// belongs to and, optionally, the projects to keep (comma-separated in
@@ -168,6 +171,7 @@ func Load() *Config {
 		ServingHistoryDSN:    resolveServingHistoryDSN(),
 		PlacementHistoryDSN:  resolvePlacementHistoryDSN(),
 		FootprintDSN:         resolveFootprintDSN(),
+		CostHistoryDSN:       resolveCostHistoryDSN(),
 		PrometheusURL:        getEnv("PROMETHEUS_URL", ""),
 		PrometheusTenant:     getEnv("PROMETHEUS_TENANT", ""),
 
@@ -297,6 +301,13 @@ func resolvePlacementHistoryDSN() string {
 // memory only.
 func resolveFootprintDSN() string {
 	if dsn := os.Getenv("FOOTPRINT_DSN"); dsn != "" {
+		return dsn
+	}
+	return resolveGatewayHistoryDSN()
+}
+
+func resolveCostHistoryDSN() string {
+	if dsn := os.Getenv("COST_HISTORY_DSN"); dsn != "" {
 		return dsn
 	}
 	return resolveGatewayHistoryDSN()
