@@ -12,6 +12,7 @@ export const AREAS = [
     pages: [
       { id: 'overview', label: 'Overview' },
       { id: 'costs', label: 'Costs' },
+      { id: 'workloads', label: 'Workloads' },
       { id: 'nodes', label: 'Nodes' },
       { id: 'topology', label: 'Topology' },
       { id: 'storage', label: 'Storage' },
@@ -32,7 +33,6 @@ export const AREAS = [
     pages: [
       { id: 'recommendations', label: 'Recommendations' },
       { id: 'requests', label: 'Requests' },
-      { id: 'workloads', label: 'Workloads' },
     ],
   },
 ];
@@ -75,7 +75,8 @@ function pageFromPath(pathname) {
   }
   const [areaId, page] = parts;
   const area = AREA_OF.get(page);
-  if (area && area.id === areaId) return { page, known: parts.length === 2 };
+  // A page keeps its id when it moves to another area.
+  if (area && AREAS.some((a) => a.id === areaId)) return { page, known: area.id === areaId && parts.length === 2 };
   return { page: HOME, known: false };
 }
 

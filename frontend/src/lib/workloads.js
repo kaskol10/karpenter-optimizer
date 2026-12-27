@@ -1,0 +1,80 @@
+// Helpers for the Workloads page: every workload of GET /costs, with what it
+// requests, really uses and costs.
+
+export const TYPES = [
+  { id: 'all', label: 'All' },
+  { id: 'deployment', label: 'Deployments' },
+  { id: 'statefulset', label: 'StatefulSets' },
+  { id: 'daemonset', label: 'DaemonSets' },
+  { id: 'job', label: 'Jobs' },
+  { id: 'other', label: 'Other' },
+];
+const NAMES = { deployment: 'Deployment', statefulset: 'StatefulSet', daemonset: 'DaemonSet', job: 'Job' };
+
+export const typeName = (type) => NAMES[type] || '';
+const typeId = (type) => (NAMES[type] ? type : 'other');
+
+export const SORTS = [
+  { value: 'cost', label: 'Costs the most', by: (w) => w.costPerMonth },
+  { value: 'cpu', label: 'Uses the most CPU', by: (w) => w.cpuUsed },
+  { value: 'memory', label: 'Uses the most memory', by: (w) => w.memoryUsed },
+  { value: 'volumes', label: 'Largest volumes', by: (w) => w.volumeGiB || 0 },
+  { value: 'pods', label: 'Most pods', by: (w) => w.pods },
+];
+
+export const allWorkloads = (data) => data.namespaces.flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })));
+
+const key = (w) => `${w.namespace}/${w.name}`;
+
+export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost' } = {}) {
+  const t = text.trim().toLowerCase();
+  const { by } = SORTS.find((s) => s.value === sort) || SORTS[0];
+  return workloads
+    .filter((w) => (type === 'all' || typeId(w.type) === type) && (!t || key(w).toLowerCase().includes(t)))
+    .sort((a, b) => by(b) - by(a) || key(a).localeCompare(key(b)));
+}
+
+// typesOf is the filters that have something to show.
+export function typesOf(workloads) {
+  const there = new Set(workloads.map((w) => typeId(w.type)));
+  return TYPES.filter((t) => t.id === 'all' || there.has(t.id));
+}
+
+const SUMS = ['costPerMonth', 'pods', 'cpuRequested', 'memoryRequested', 'measuredPods', 'cpuUsed', 'memoryUsed', 'measuredCpuRequested', 'measuredMemoryRequested', 'volumeGiB', 'measuredVolumeGiB', 'volumeUsedGiB', 'unpriced'];
+
+// totals adds up the rows given, all of them and not only those on screen.
+export function totals(rows) {
+  return Object.fromEntries(SUMS.map((k) => [k, rows.reduce((sum, w) => sum + (w[k] || 0), 0)]));
+}
+
+// amount writes cores or GiB with the digits that matter.
+export function amount(value) {
+  if (value <= 0) return '0';
+  if (value < 0.01) return '<0.01';
+  if (value < 10) return String(Number(value.toFixed(2)));
+  return value < 100 ? String(Number(value.toFixed(1))) : Math.round(value).toLocaleString('en-US');
+}
+
+export const unitOf = (m, value) => (m.unit === 'cores' && amount(value) === '1' ? 'core' : m.unit);
+
+// meters is what a row shows for CPU, memory and volumes: `used` of `of`. used
+// is null when nothing was measured. note says when only a part was.
+export function meters(w) {
+  const pods = w.measuredPods > 0;
+  const some = pods && w.measuredPods < w.pods ? `${w.measuredPods} of ${w.pods} pods measured` : '';
+  const list = [
+    { id: 'cpu', label: 'CPU', unit: 'cores', used: pods ? w.cpuUsed : null, of: pods ? w.measuredCpuRequested : w.cpuRequested, note: some },
+    { id: 'memory', label: 'Memory', unit: 'GiB', used: pods ? w.memoryUsed : null, of: pods ? w.measuredMemoryRequested : w.memoryRequested, note: some },
+  ];
+  const disk = w.measuredVolumeGiB > 0;
+  if (w.volumeGiB > 0) {
+    list.push({
+      id: 'volumes', label: 'Volumes', unit: 'GiB', used: disk ? w.volumeUsedGiB : null, of: disk ? w.measuredVolumeGiB : w.volumeGiB,
+      note: disk && w.measuredVolumeGiB < w.volumeGiB * 0.99 ? `${amount(w.measuredVolumeGiB)} of ${amount(w.volumeGiB)} GiB measured` : '',
+    });
+  }
+  return list;
+}
+
+// over is whether pods use more than they request. Volumes cannot.
+export const over = (m) => m.id !== 'volumes' && m.used !== null && m.used > m.of * 1.01 && m.used >= 0.01;

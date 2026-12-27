@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import React from 'react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axios from 'axios';
+import WorkloadsPage from './WorkloadsPage';
+
+vi.mock('axios', () => ({ default: { get: vi.fn() } }));
+
+const w = (name, type, cost, extra = {}) => ({
+  name, type, pods: 2, measuredPods: 2, costPerMonth: cost, cpuRequested: 2, measuredCpuRequested: 2, cpuUsed: 1.5, memoryRequested: 4, measuredMemoryRequested: 4, memoryUsed: 3, ...extra,
+});
+const data = {
+  currency: 'USD', notes: [], pricesLoading: false, costPerMonth: 100, usageSource: 'prometheus', usageWindow: 'p95 over 24h',
+  namespaces: [
+    { name: 'shop', workloads: [w('web', 'deployment', 30, { cpuUsed: 3 }), w('db', 'pod', 20, { cpuUsed: 0.2, volumes: 2, volumeGiB: 100, measuredVolumeGiB: 100, volumeUsedGiB: 10, unpriced: 1 })] },
+    { name: 'ops', workloads: [w('agent', 'daemonset', 0, { measuredPods: 0, unpriced: 2 })] },
+  ],
+};
+const items = () => within(screen.getByRole('list', { name: 'Workloads' })).getAllByRole('listitem');
+
+describe('WorkloadsPage', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/cluster/workloads'));
+  afterEach(() => vi.clearAllMocks());
+
+  test('each workload: use of what it requests, cost and where to go', async () => {
+    axios.get.mockResolvedValue({ data });
+    const onOpenPath = vi.fn();
+    render(<WorkloadsPage onOpenPath={onOpenPath} />);
+    expect(await screen.findByText('3 workloads, 6 pods, $50.00 a month')).toBeInTheDocument();
+    const [web, db, agent] = items();
+    expect(web).toHaveTextContent('3 of 2 cores');
+    expect(web).toHaveTextContent('More than requested');
+    expect(db).toHaveTextContent('10 of 100 GiB');
+    expect(db).toHaveTextContent('part has no price');
+    expect(agent).toHaveTextContent('2 cores, use not measured');
+    expect(agent).toHaveTextContent('No price');
+    expect(screen.getByText(/The cluster costs \$100.00 in all/)).toBeInTheDocument();
+
+    await userEvent.click(within(web).getByRole('link', { name: 'What it could request' }));
+    expect(onOpenPath).toHaveBeenLastCalledWith('/optimize/requests?show=raise&find=shop%2Fweb');
+    await userEvent.click(within(db).getByRole('link', { name: 'Its 2 volumes' }));
+    expect(onOpenPath).toHaveBeenLastCalledWith('/cluster/storage?find=db');
+    expect(within(db).getByRole('link', { name: 'What it could request' })).toHaveAttribute('href', '/optimize/requests?find=shop%2Fdb');
+  });
+
+  test('filters change the totals too', async () => {
+    axios.get.mockResolvedValue({ data });
+    render(<WorkloadsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Other' }));
+    expect(items()).toHaveLength(1);
+    expect(screen.getByText('1 of 3 workloads, 2 pods, $20.00 a month')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByText('No workload matches.')).toBeInTheDocument();
+  });
+
+  test('a long list is cut until asked for', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => w(`app-${i}`, 'deployment', 30 - i));
+    axios.get.mockResolvedValue({ data: { ...data, namespaces: [{ name: 'shop', workloads: many }] } });
+    render(<WorkloadsPage />);
+    expect(await screen.findByText(/30 workloads, 60 pods/)).toBeInTheDocument();
+    expect(items()).toHaveLength(25);
+    await userEvent.click(screen.getByRole('button', { name: 'Show all 30' }));
+    expect(items()).toHaveLength(30);
+  });
+
+  test('says when nothing runs, and when it fails', async () => {
+    axios.get.mockResolvedValueOnce({ data: { ...data, namespaces: [] } });
+    const { unmount } = render(<WorkloadsPage />);
+    expect(await screen.findByText('Nothing runs in this cluster')).toBeInTheDocument();
+    unmount();
+    axios.get.mockRejectedValueOnce(new Error('no answer'));
+    render(<WorkloadsPage />);
+    expect(await screen.findByText('no answer')).toBeInTheDocument();
+  });
+});

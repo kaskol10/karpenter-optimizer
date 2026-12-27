@@ -162,3 +162,32 @@ func TestNoUsageNote(t *testing.T) {
 		t.Errorf("note = %q", note)
 	}
 }
+
+func TestBuildCostsUse(t *testing.T) {
+	priced := costNode("general", 100, costPod("shop", "db", 2, 8, &usage.PodUsage{CPUCores: 0.5, MemoryGiB: 6}), costPod("shop", "db", 2, 8, nil))
+	noPrice := costNode("general", 100, costPod("shop", "db", 1, 4, &usage.PodUsage{CPUCores: 0.25, MemoryGiB: 1}), costPod("lab", "test", 1, 1, nil))
+	noPrice.CostPerHour = nil
+	r := buildCosts([]TopologyNode{priced, noPrice}, testStorage())
+	checkCosts(t, r)
+
+	// Everything it requests and uses counts, with or without a price.
+	db := namespaceCost(t, r, "shop").Workloads[0]
+	if db.Name != "db" || db.Pods != 3 || db.Unpriced != 1 || !near(db.CPURequested, 5) || !near(db.MemoryRequested, 20) {
+		t.Errorf("db = %+v", db)
+	}
+	if db.MeasuredPods != 2 || !near(db.CPUUsed, 0.75) || !near(db.MeasuredCPURequested, 3) || !near(db.MemoryUsed, 7) || !near(db.MeasuredMemoryRequested, 12) {
+		t.Errorf("db measured = %+v", db.WorkloadUse)
+	}
+	if db.Volumes != 1 || !near(db.VolumeGiB, 100) || !near(db.MeasuredVolumeGiB, 100) || math.Abs(db.VolumeUsedGiB-10) > 1e-9 {
+		t.Errorf("db volumes = %+v", db.WorkloadUse)
+	}
+	lab := namespaceCost(t, r, "lab")
+	if lab.CostPerMonth != 0 || len(lab.Workloads) != 1 || lab.Workloads[0].Unpriced != 1 {
+		t.Errorf("lab = %+v", lab)
+	}
+	for _, w := range namespaceCost(t, r, "shop").Workloads {
+		if w.Name == "web" && (w.Volumes != 1 || w.Unpriced != 1 || w.MeasuredVolumeGiB != 0) { // a volume without a price
+			t.Errorf("web = %+v", w)
+		}
+	}
+}
