@@ -83,6 +83,11 @@ func (p *Prometheus) Name() string { return "prometheus" }
 // Fetch runs the CPU and memory queries (both required) and the DCGM query
 // (optional: clusters without the exporter simply have no GPU usage).
 func (p *Prometheus) Fetch(ctx context.Context) (*Snapshot, error) {
+	slow := *p
+	client := *p.Client
+	client.Timeout = queryTimeout // a day of every pod takes a small Prometheus a while
+	slow.Client = &client
+	p = &slow
 	cpu, err := p.query(ctx, promCPUQuery)
 	if err != nil {
 		return nil, err
@@ -295,17 +300,32 @@ func ParseQuantity(s string) (float64, error) {
 
 // --- Collector ----------------------------------------------------------
 
-// Collector asks its providers in order and caches the first answer for TTL,
-// so a busy Topology tab does not hammer Prometheus or the API server. With
-// no provider answering it caches the miss too, and logs each provider's
-// first failure once.
+const (
+	// windowTTL is how long usage over a day is kept: it hardly moves in ten
+	// minutes, and working it out is the heaviest query Prometheus gets here.
+	windowTTL = 10 * time.Minute
+	// windowKeep is how long it is still better than nothing, or than a live
+	// reading, when Prometheus does not answer.
+	windowKeep = time.Hour
+	// fetchTimeout is per provider, so a slow one leaves time for the next.
+	fetchTimeout = 90 * time.Second
+	queryTimeout = time.Minute
+)
+
+// Collector asks its providers in order and caches the first answer, so a busy
+// Topology tab does not hammer Prometheus or the API server. The question goes
+// on when a caller stops waiting: a slow Prometheus answers the next one. With
+// no provider answering it caches the miss too, and logs each provider's first
+// failure once.
 type Collector struct {
 	providers []Provider
-	ttl       time.Duration
+	ttl       time.Duration // of a live reading and of a miss
 
 	mu      sync.Mutex
 	last    *Snapshot
-	at      time.Time
+	lastAt  time.Time     // when last was read
+	at      time.Time     // of the last try
+	running chan struct{} // closed when the fetch under way ends; nil without one
 	logged  map[string]bool
 	nowFunc func() time.Time
 }
@@ -315,30 +335,78 @@ func NewCollector(ttl time.Duration, providers ...Provider) *Collector {
 	return &Collector{providers: providers, ttl: ttl, logged: map[string]bool{}, nowFunc: time.Now}
 }
 
-// Get returns the cached snapshot, refreshing it when older than the TTL. nil
-// means no source is available.
+// overWindow is true for usage over a day, false for a live reading.
+func overWindow(s *Snapshot) bool { return s != nil && s.Source == "prometheus" }
+
+// Get returns the cached snapshot. An old one is read again: usage over a day
+// is returned meanwhile, for a live reading or none it waits until ctx is
+// done. nil means no source is available, or not yet; Snapshot.FetchedAt says
+// how old an answer is.
 func (c *Collector) Get(ctx context.Context) *Snapshot {
 	if c == nil {
 		return nil
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	now := c.nowFunc()
-	if !c.at.IsZero() && now.Sub(c.at) < c.ttl {
+	ttl := c.ttl
+	if overWindow(c.last) && c.lastAt.Equal(c.at) {
+		ttl = max(windowTTL, c.ttl)
+	}
+	if c.running == nil {
+		if !c.at.IsZero() && now.Sub(c.at) < ttl {
+			defer c.mu.Unlock()
+			return c.last
+		}
+		c.running = make(chan struct{})
+		// The answer is shared, so one caller going away must not cut it short.
+		go c.fetch(context.WithoutCancel(ctx), now, c.running)
+	}
+	running := c.running
+	if overWindow(c.last) && now.Sub(c.lastAt) < windowKeep {
+		defer c.mu.Unlock()
 		return c.last
 	}
-	c.at = now
-	c.last = nil
+	c.mu.Unlock()
+	select {
+	case <-running:
+	case <-ctx.Done():
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.last
+}
+
+func (c *Collector) fetch(ctx context.Context, now time.Time, done chan struct{}) {
+	var got *Snapshot
 	for _, p := range c.providers {
-		snap, err := p.Fetch(ctx)
+		one, cancel := context.WithTimeout(ctx, fetchTimeout)
+		snap, err := p.Fetch(one)
+		cancel()
 		if err == nil {
-			c.last = snap
-			return snap
+			got = snap
+			break
 		}
+		c.mu.Lock()
 		if !c.logged[p.Name()] {
 			log.Printf("usage: %s unavailable: %v (the Usage lens hides without a source)", p.Name(), err)
 			c.logged[p.Name()] = true
 		}
+		// Usage over a day is worth more than what the next source sees now.
+		keep := overWindow(c.last) && now.Sub(c.lastAt) < windowKeep
+		c.mu.Unlock()
+		if keep {
+			break
+		}
 	}
-	return nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = now
+	if got != nil {
+		c.last, c.lastAt = got, now
+	} else if !overWindow(c.last) || now.Sub(c.lastAt) >= windowKeep {
+		c.last = nil
+	}
+	c.running = nil
+	close(done)
 }

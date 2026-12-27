@@ -2,8 +2,10 @@ package api
 
 import (
 	"math"
+	"strings"
 	"testing"
 
+	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/usage"
 )
@@ -149,5 +151,14 @@ func TestBuildCostsUnknown(t *testing.T) {
 	}
 	if r.Notes[0] != "1 node has no known price and is left out." {
 		t.Errorf("note = %q", r.Notes[0])
+	}
+}
+
+func TestNoUsageNote(t *testing.T) {
+	if note := noUsageNote(&config.Config{PrometheusURL: "http://prometheus"}); !strings.Contains(note, "not answered in time") {
+		t.Errorf("note = %q", note)
+	}
+	if note := noUsageNote(&config.Config{}); !strings.Contains(note, "PROMETHEUS_URL") {
+		t.Errorf("note = %q", note)
 	}
 }
