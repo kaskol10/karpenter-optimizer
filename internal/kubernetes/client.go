@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -2377,6 +2378,10 @@ func podCheckInfoFromObject(pod *corev1.Pod) *podCheckInfo {
 	}
 }
 
+// cronJobRun is what a CronJob adds to its name for each Job: the minute it
+// was due.
+var cronJobRun = regexp.MustCompile(`-\d{8,}$`)
+
 // buildPodInfoFromObject converts a full pod object into a PodInfo.
 func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 	// Always use the actual pod name - this is critical
@@ -2410,10 +2415,18 @@ func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 			workloadType = "statefulset"
 			break // Found workload, stop looking
 		} else if owner.Kind == "DaemonSet" {
-			// For DaemonSet, workload name is same as pod name
-			workloadName = podName
+			workloadName = owner.Name
 			workloadType = "daemonset"
 			break // Found workload, stop looking
+		} else if owner.Kind == "Job" {
+			workloadName = cronJobRun.ReplaceAllString(owner.Name, "")
+			workloadType = "job"
+			break
+		} else if owner.Controller != nil && *owner.Controller && owner.Kind != "Node" {
+			// An operator runs the pods itself, as for a database cluster: its
+			// resource is the workload. The Node owns its static pods.
+			workloadName = owner.Name
+			break
 		}
 	}
 

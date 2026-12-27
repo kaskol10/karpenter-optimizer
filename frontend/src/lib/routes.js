@@ -11,6 +11,7 @@ export const AREAS = [
     label: 'Cluster',
     pages: [
       { id: 'overview', label: 'Overview' },
+      { id: 'costs', label: 'Costs' },
       { id: 'nodes', label: 'Nodes' },
       { id: 'topology', label: 'Topology' },
       { id: 'storage', label: 'Storage' },

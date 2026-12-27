@@ -154,6 +154,7 @@ type Server struct {
 	// volumeUsage reads how full volumes are; nil without PROMETHEUS_URL.
 	volumeUsage volumeReader
 	storage     storageCache
+	costs       costsCache
 }
 
 // learningAgent returns the process-wide LearningAgent, constructing it (once)
@@ -529,6 +530,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/attention", s.getAttention)
 		protected.GET("/savings", s.getSavings)
 		protected.GET("/storage", s.getStorage)
+		protected.GET("/costs", s.getCosts)
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)
 		protected.GET("/footprint/estimate", s.getFootprintEstimate)
