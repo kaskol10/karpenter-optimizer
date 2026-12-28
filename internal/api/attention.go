@@ -93,6 +93,7 @@ type attentionInput struct {
 	nodes       []kubernetes.NodeInfo
 	deadPods    map[string][]kubernetes.PodInfo // by node, only nodes that are down
 	pending     []kubernetes.PendingPod
+	restarts    []kubernetes.ContainerRestart
 	disruptions []kubernetes.NodeDisruptionInfo
 	serving     []llmhealth.PodHealth
 	gateway     *litellm.GatewayHealth
@@ -161,7 +162,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	}
 
 	// Each one only waits for the cluster, so they run side by side.
-	var nodesErr, pendingErr, disruptionsErr, storageErr, servingErr, gatewayErr error
+	var nodesErr, pendingErr, restartsErr, disruptionsErr, storageErr, servingErr, gatewayErr error
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if in.nodes, nodesErr = s.k8sClient.GetAllNodesWithUsage(ctx); nodesErr == nil {
@@ -169,6 +170,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 		}
 	})
 	wg.Go(func() { in.pending, pendingErr = s.k8sClient.ListPendingPods(ctx) })
+	wg.Go(func() { in.restarts, restartsErr = s.k8sClient.ListRestarts(ctx) })
 	wg.Go(func() { in.disruptions, disruptionsErr = s.k8sClient.GetNodeDisruptions(ctx, 24) })
 	wg.Go(func() { in.storage, storageErr = s.storageReport(ctx) })
 	wg.Go(func() { in.serving, servingErr = s.servingHealth(ctx) })
@@ -177,6 +179,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 
 	check("Nodes", nodesErr)
 	check("Pods waiting to start", pendingErr)
+	check("Restarts", restartsErr)
 	check("Node disruptions", disruptionsErr)
 	check("Volumes", storageErr)
 	if servingErr != nil || len(in.serving) > 0 {
@@ -241,6 +244,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 		items = append(items, deadNodeItem(in, n))
 	}
 	items = append(items, pendingItems(in)...)
+	items = append(items, restartItems(in)...)
 	items = append(items, blockedItems(in, dead)...)
 	items = append(items, servingItems(in)...)
 	items = append(items, gatewayItems(in)...)
