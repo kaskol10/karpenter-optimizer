@@ -14,12 +14,8 @@ const keepsMost = 60
 // noRequest is the change that takes a pod away.
 var noRequest = [2]float64{math.Inf(-1), math.Inf(-1)}
 
-// attachKeeps works out which nodes are there for one workload alone, and which
-// for the quiet ones together: the nodes whose pods would fit on the others
-// without it, on top of those that could go already. Same rules and limits as
-// nodesToSpare. A job that runs for a minute can fill the last room there is, and
-// the answer would change every other minute, so jobs are left out.
-func attachKeeps(r *CostReport, nodes []TopologyNode) {
+// withoutJobs is the change that takes the pods of jobs away.
+func withoutJobs(nodes []TopologyNode) map[string][2]float64 {
 	jobs := map[string][2]float64{}
 	for i := range nodes {
 		for _, p := range nodes[i].Pods {
@@ -28,6 +24,16 @@ func attachKeeps(r *CostReport, nodes []TopologyNode) {
 			}
 		}
 	}
+	return jobs
+}
+
+// attachKeeps works out which nodes are there for one workload alone, and which
+// for the quiet ones together: the nodes whose pods would fit on the others
+// without it, on top of those that could go already. Same rules and limits as
+// nodesToSpare. A job that runs for a minute can fill the last room there is, and
+// the answer would change every other minute, so jobs are left out.
+func attachKeeps(r *CostReport, nodes []TopologyNode) {
+	jobs := withoutJobs(nodes)
 	looked, now := nodesToSpare(nodes, jobs)
 	if looked == 0 {
 		return

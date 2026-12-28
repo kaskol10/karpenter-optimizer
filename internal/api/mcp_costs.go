@@ -38,6 +38,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 	money := func(v float64) string { return moneyText(currency, v) }
 	var b strings.Builder
 	split := r.CostSplit
+	kg := r.carbon.kgByWorkload()
 	if namespace != "" {
 		ns, err := findNamespace(r, namespace)
 		if err != nil {
@@ -48,12 +49,15 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		if ns.UnusedVolumes > 0 {
 			fmt.Fprintf(&b, "%s not used by any pod: %s.\n", isAreCount(ns.UnusedVolumes, "volume"), money(ns.UnusedVolumesPerMonth))
 		}
+		if part := kg[[2]string{ns.Name}]; part > 0 {
+			fmt.Fprintf(&b, "Its part of the estimated footprint of the nodes is %.1f of %.1f kg CO2e a month.\n", part, r.carbon.KgPerMonth)
+		}
 		for i, w := range ns.Workloads {
 			if i == mcpMaxLines {
 				fmt.Fprintf(&b, "...and %s more\n", count(len(ns.Workloads)-i, "workload"))
 				break
 			}
-			fmt.Fprintf(&b, "- %s, %s: %s (%s)%s\n", w.Name, count(w.Pods, "pod"), money(w.CostPerMonth), splitText(w.CostSplit, money), useText(w.WorkloadUse))
+			fmt.Fprintf(&b, "- %s, %s: %s (%s)%s%s%s\n", w.Name, count(w.Pods, "pod"), money(w.CostPerMonth), splitText(w.CostSplit, money), useText(w.WorkloadUse), kgText(kg[[2]string{ns.Name, w.Name}]), keepsText(w.Keeps, money))
 		}
 	} else {
 		fmt.Fprintf(&b, "The cluster costs about %s a month at its current size: %s for %s", money(r.CostPerMonth), money(r.NodesPerMonth), count(r.Nodes-r.UnpricedNodes, "node"))
@@ -103,7 +107,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			if ns.CostPerMonth > 0 {
 				fmt.Fprintf(&b, " (%s)", splitText(ns.CostSplit, money))
 			}
-			b.WriteString("\n")
+			b.WriteString(kgText(kg[[2]string{ns.Name}]) + "\n")
 		}
 		if len(r.FreeRoom) > 0 {
 			b.WriteString("Free room, by NodePool:\n")
@@ -174,6 +178,14 @@ func splitText(c CostSplit, money func(float64) string) string {
 		return "nothing held by its pods"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// keepsText says that nodes are there for one workload alone.
+func keepsText(k *NodesToSpare, money func(float64) string) string {
+	if k == nil {
+		return ""
+	}
+	return fmt.Sprintf(". Without it %s could go, about %s a month", count(k.Nodes, "node"), money(k.CostPerMonth))
 }
 
 // useText is what the measured pods and volumes use, next to what they have.

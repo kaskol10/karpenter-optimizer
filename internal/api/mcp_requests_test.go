@@ -1,0 +1,45 @@
+package api
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestRightSizeText(t *testing.T) {
+	r := &RequestReport{
+		Days: 5, Fitting: 4, TooNew: 1,
+		Workloads: []WorkloadFit{
+			{Namespace: "shop", Name: "web", Pods: 2, Lower: true, RoomPerMonth: 12, Containers: []ContainerFit{
+				{Name: "app", CPU: ResourceFit{Request: 1, Used: 0.2, Suggested: 0.24}, Memory: ResourceFit{Request: 4, Used: 3.5, Suggested: 4}, OOMKilled: true},
+				{Name: "proxy", CPU: ResourceFit{Request: 0.1, Used: 0.1, Suggested: 0.1}},
+			}},
+			{Namespace: "data", Name: "db", Pods: 1, Raise: true, MemoryChange: 1.25, Containers: []ContainerFit{{Name: "db", Memory: ResourceFit{Used: 1, Suggested: 1.25}}}},
+			{Namespace: "data", Name: "index", Pods: 1, Raise: true, CPUChange: 1, Containers: []ContainerFit{{Name: "index", CPU: ResourceFit{Request: 1, Used: 1.6, Suggested: 2}}}},
+		},
+		SpareNow: NodesToSpare{Nodes: 1, CostPerMonth: 50}, SpareAfter: NodesToSpare{Nodes: 2, CostPerMonth: 90},
+	}
+	text := rightSizeText(r, "", "", "$", noLink)
+	wantAll(t, text, "From 5 whole days", "less than a week", "1 ask for more than they need, 2 only for too little, 4 for about what they need, and 1 have no whole day",
+		"- shop/web, 2 pods, gives back room worth $12 a month\n  app: cpu request 1000m to 240m (used 200m), it ran out of memory",
+		"largest gap first:\n- data/index, 1 pod\n  index: cpu request 1000m to 2000m (used 1600m)\n- data/db, 1 pod\n  db: memory request none to 1280Mi (used 1024Mi)\n", "1 more node could go, for about $40 a month", "/optimize/requests")
+	if strings.Contains(text, "proxy") {
+		t.Errorf("names a container that is fine:\n%s", text)
+	}
+
+	r.Days, r.SpareAfter = 7, r.SpareNow
+	text = rightSizeText(r, "data", "", "$", noLink)
+	wantAll(t, text, "data/db", "no more nodes could go")
+	if strings.Contains(text, "shop") || strings.Contains(text, "less than a week") {
+		t.Errorf("only data was asked for:\n%s", text)
+	}
+	wantAll(t, rightSizeText(r, "shop", "nope", "$", noLink), "Nothing to change was found for shop/nope", "Namespaces with something to change: data, shop.")
+
+	for i := range mcpMaxLines + 1 {
+		r.Workloads = append(r.Workloads, WorkloadFit{Namespace: "many", Name: fmt.Sprint(i), Raise: true})
+	}
+	wantAll(t, rightSizeText(r, "many", "", "$", noLink), "...and 1 workload more")
+
+	text = rightSizeText(&RequestReport{Loading: true, Notes: []string{"A note."}}, "", "", "$", noLink)
+	wantAll(t, text, "still being read", "A note.", "no whole day of measured use")
+}

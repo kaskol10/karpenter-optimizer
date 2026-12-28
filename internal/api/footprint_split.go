@@ -149,6 +149,30 @@ func carbonOf(c CostSplit) CarbonSplit {
 	}
 }
 
+// kgByWorkload is the footprint of each workload and, with an empty name, of
+// each namespace. Empty without an estimate.
+func (r *CarbonReport) kgByWorkload() map[[2]string]float64 {
+	kg := map[[2]string]float64{}
+	if r != nil {
+		for _, w := range r.Workloads {
+			kg[[2]string{w.Namespace, w.Name}] += w.KgPerMonth
+			kg[[2]string{w.Namespace}] += w.KgPerMonth
+		}
+	}
+	return kg
+}
+
+// kgText follows an amount of money; nothing when there is no estimate.
+func kgText(kg float64) string {
+	switch {
+	case kg <= 0:
+		return ""
+	case kg < 0.1:
+		return ", <0.1 kg CO2e"
+	}
+	return fmt.Sprintf(", %.1f kg CO2e", kg)
+}
+
 // carbonText is the footprint in explain_costs. Nothing without an estimate.
 func carbonText(b *strings.Builder, r *CarbonReport) {
 	if r == nil || r.KgPerMonth <= 0 {

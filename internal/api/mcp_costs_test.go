@@ -51,6 +51,19 @@ func TestCostsText(t *testing.T) {
 	}
 }
 
+func TestCostsTextFootprintAndKeeps(t *testing.T) {
+	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 4, 20, nil), costPod("tools", "ci", 2, 0, nil))}, nil)
+	r.carbon = &CarbonReport{CarbonSplit: CarbonSplit{KgPerMonth: 5}, Workloads: []WorkloadCarbon{
+		{Namespace: "shop", Name: "web", CarbonSplit: CarbonSplit{KgPerMonth: 1.5}},
+		{Namespace: "tools", Name: "ci", CarbonSplit: CarbonSplit{KgPerMonth: 0.04}},
+	}}
+	r.Namespaces[0].Workloads[0].Keeps = &NodesToSpare{Nodes: 1, CostPerMonth: 60}
+	text, _ := costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "- shop: $30 ($30 not measured), 1.5 kg CO2e\n", "- tools: $10 ($10 not measured), <0.1 kg CO2e\n")
+	text, _ = costsText(r, nil, "shop", "$", noLink)
+	wantAll(t, text, "1.5 of 5.0 kg CO2e a month", ", 1.5 kg CO2e. Without it 1 node could go, about $60 a month\n")
+}
+
 func TestCostsTextUnpricedVolumes(t *testing.T) {
 	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 0.05, 0, nil))}, nil)
 	r.UnpricedVolumes = 3

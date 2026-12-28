@@ -122,7 +122,7 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	if want := "can_it_fit explain_costs explain_node find_savings inference_status what_changed whats_wrong"; strings.Join(got, " ") != want {
+	if want := "can_it_fit explain_costs explain_node find_savings inference_status right_size what_changed whats_wrong"; strings.Join(got, " ") != want {
 		t.Errorf("tools = %v", got)
 	}
 
@@ -153,6 +153,8 @@ func TestMCPTools(t *testing.T) {
 	// With or without a price for the node: that depends on the network.
 	text, _ = ask(t, session, "explain_costs", nil)
 	wantAll(t, text, "price")
+	text, _ = ask(t, session, "right_size", nil)
+	wantAll(t, text, "needs Prometheus", "no whole day of measured use")
 	text, _ = ask(t, session, "inference_status", nil)
 	wantAll(t, text, "No vLLM or SGLang servers")
 	// Without Karpenter there are still other savings to look for.
