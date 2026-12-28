@@ -21,6 +21,9 @@ export const totalOf = (ns) => ns.costPerMonth + ns.unusedVolumesPerMonth;
 // notUsed is what is held and not used, GPUs that did nothing included.
 export const notUsed = (c) => c.idlePerMonth + (c.gpuIdlePerMonth || 0);
 
+// PARTS is what a tile is filled with, from the bottom up.
+export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'orphan', 'free'];
+
 const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth });
 
 // tilesOf is what the map draws: every namespace and the free room of every
@@ -34,9 +37,23 @@ export function tilesOf(data, namespace) {
     ]
     : [
       ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth })),
-      ...data.freeRoom.map((p) => ({ id: `free/${p.nodePool}`, kind: 'free', label: `Free room, ${p.nodePool || 'nodes without a NodePool'}`, value: p.costPerMonth })),
+      ...data.freeRoom.map((p) => ({ id: `free/${p.nodePool}`, kind: 'free', label: p.label || `Free room, ${p.nodePool || 'nodes without a NodePool'}`, value: p.costPerMonth })),
     ];
   return tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
+}
+
+// foldSmall puts what is too small to name in one tile, with those it is made
+// of: a phone has room for a dozen boxes, and a cluster has a hundred.
+export function foldSmall(tiles, most) {
+  if (tiles.length <= most) return tiles;
+  const small = tiles.slice(most - 1);
+  const rest = { id: 'rest', label: `${small.length} smaller ones`, small, value: 0 };
+  small.forEach((t) => {
+    rest.value += t.value;
+    if (t.kind) rest[t.kind] = (rest[t.kind] || 0) + t.value;
+    else PARTS.forEach((id) => { rest[id] = (rest[id] || 0) + (t[id] || 0); });
+  });
+  return [...tiles.slice(0, most - 1), rest];
 }
 
 const worst = (row, side) => {
@@ -67,6 +84,18 @@ export function treemap(tiles, width, height) {
     box = w >= h ? { x: x + thick, y, w: w - thick, h } : { x, y: y + thick, w, h: h - thick };
   }
   return out;
+}
+
+const MOST_BOXES = 60;
+const LEAST_BOXES = 4;
+
+// readableMap is the treemap with as many boxes as can carry their name; the
+// smaller ones share one.
+export function readableMap(tiles, width, height, named) {
+  for (let most = Math.min(tiles.length, MOST_BOXES); ; most -= 1) {
+    const boxes = treemap(foldSmall(tiles, most), width, height);
+    if (most <= LEAST_BOXES || boxes.every(named)) return boxes;
+  }
 }
 
 export const SORTS = [

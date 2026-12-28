@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { ArrowLeft, Coins } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -10,17 +10,22 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
+import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, tilesOf, totalOf, workloadRows } from '../lib/costs';
+import { carbonCosts, formatCarbon } from '../lib/footprint';
 import { KEEPS_NOTE, gpuText, keepsText } from '../lib/workloads';
 import { withRooms } from '../lib/rightsize';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
+import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
 import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
 const LIST = 20;
 const GAP = 2;
+// named says whether a box has room for its name.
+const named = (t) => t.w - GAP >= 64 && t.h - GAP >= 30;
+const MEASURES = [{ id: 'cost', label: 'Cost' }, { id: 'footprint', label: 'Footprint' }];
 
 function useWidth() {
   const ref = useRef(null);
@@ -41,7 +46,6 @@ function useWidth() {
 function Tile({ tile, money, onOpen }) {
   const w = Math.max(tile.w - GAP, 1);
   const h = Math.max(tile.h - GAP, 1);
-  const named = w >= 64 && h >= 30;
   const label = [
     tile.label,
     `${money(tile.value)} a month`,
@@ -64,30 +68,49 @@ function Tile({ tile, money, onOpen }) {
     >
       {!tile.kind && (
         <span className="absolute inset-0 flex flex-col-reverse" aria-hidden="true">
-          {['used', 'idle', 'gpuIdle', 'unmeasured', 'orphan'].map((id) => tile[id] > 0 && (
+          {PARTS.map((id) => tile[id] > 0 && (
             <span key={id} className={cn('w-full shrink-0', FILL[id])} style={{ ...hatch(id), height: `${(tile[id] / tile.value) * 100}%` }} />
           ))}
         </span>
       )}
-      {named && (
+      {named(tile) && (
         <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] rounded-sm bg-card/90 px-1.5 py-0.5 text-xs leading-tight text-foreground">
           <span className="block truncate font-medium">{tile.label}</span>
-          {h >= 46 && <span className="block tabular-nums">{money(tile.value)}</span>}
+          {h >= 46 && <span className="block truncate tabular-nums">{money(tile.value)}</span>}
         </span>
       )}
     </Box>
   );
 }
 
+// CostMap starts over with another key: what is open of the small ones is only
+// about what it shows now.
 function CostMap({ data, namespace, money, onOpen }) {
   const [ref, width] = useWidth();
+  const [skip, setSkip] = useState([]); // how many larger ones each step left out
   const height = width < 520 ? 460 : 420;
+  const out = skip.at(-1) || 0;
+  const boxes = readableMap(tilesOf(data, namespace).slice(out), width, height, named);
+  const open = (t) => {
+    if (t.small) return () => setSkip([...skip, out + boxes.length - 1]);
+    return t.namespace ? () => onOpen(t.namespace) : undefined;
+  };
   return (
-    <div ref={ref} className="relative w-full" style={{ height }}>
-      {treemap(tilesOf(data, namespace), width, height).map((t) => (
-        <Tile key={t.id} tile={t} money={money} onOpen={t.namespace ? () => onOpen(t.namespace) : undefined} />
-      ))}
-    </div>
+    <>
+      {out > 0 && (
+        <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <button type="button" onClick={() => setSkip(skip.slice(0, -1))} className="flex items-center gap-1 font-medium text-primary hover:underline">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />Larger ones
+          </button>
+          <span className="text-muted-foreground">Without the {out} largest</span>
+        </p>
+      )}
+      <div ref={ref} className="relative w-full" style={{ height }}>
+        {boxes.map((t) => (
+          <Tile key={t.id} tile={t} money={money} onOpen={open(t)} />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -135,6 +158,7 @@ export default function CostsPage({ onOpenPath }) {
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.id));
   const [text, setText] = useUrlParam('find');
   const [showAll, setShowAll] = useState(false);
+  const [by, setBy] = useUrlParam('by', 'cost', MEASURES.map((m) => m.id));
 
   const load = useCallback(async () => {
     try {
@@ -147,6 +171,8 @@ export default function CostsPage({ onOpenPath }) {
   }, []);
   usePolling(load, refreshEvery(data));
   const fits = useRightsize();
+  const footprint = useWorkloadFootprint();
+  const carbon = useMemo(() => footprint && carbonCosts(footprint), [footprint]);
   const order = sort === 'room' && !fits ? 'cost' : sort;
 
   if (!data) {
@@ -160,6 +186,10 @@ export default function CostsPage({ onOpenPath }) {
 
   const money = (v) => formatCurrency(v, data.currency);
   const picked = namespace && data.namespaces.find((n) => n.name === namespace);
+  // A namespace can have a cost and no footprint: volumes are not in it.
+  const heavy = carbon && (picked ? carbon.namespaces.find((n) => n.name === picked.name) : carbon);
+  const inCarbon = by === 'footprint' && Boolean(heavy);
+  const kg = (v) => `≈ ${formatCarbon(v)}`;
   const rows = workloadRows(withRooms(data, fits), { namespace: picked?.name, text, sort: order });
   const max = Math.max(...rows.map((r) => r.costPerMonth), 0.01);
   const share = outOf100(data);
@@ -212,7 +242,7 @@ export default function CostsPage({ onOpenPath }) {
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-lg">{picked ? `${picked.name}: ${money(totalOf(picked))} a month` : 'Who holds it'}</CardTitle>
+            <CardTitle className="text-lg">{picked ? `${picked.name}: ${inCarbon ? `${kg(heavy.costPerMonth)} CO₂e` : money(totalOf(picked))} a month` : 'Who holds it'}</CardTitle>
             {picked && (
               <button type="button" onClick={() => setNamespace('')} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm hover:bg-muted">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />All namespaces
@@ -220,12 +250,28 @@ export default function CostsPage({ onOpenPath }) {
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            Each box is as large as what it costs, and filled as far as that is really used.{!picked && ' Select a namespace to see its workloads.'}
+            Each box is as large as {inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.{!picked && ' Select a namespace to see its workloads.'}
           </p>
+          {heavy && (
+            <div className="flex gap-1 pt-1" role="group" aria-label="What the boxes show">
+              {MEASURES.map((m) => (
+                <button key={m.id} type="button" aria-pressed={(m.id === 'footprint') === inCarbon} onClick={() => setBy(m.id)}
+                  className={cn('rounded-md border px-3 py-1.5 text-sm', (m.id === 'footprint') === inCarbon ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
         </CardHeader>
         <CardContent>
-          <CostMap data={data} namespace={picked?.name} money={money} onOpen={setNamespace} />
-          {picked && picked.unusedVolumes > 0 && (
+          <CostMap key={`${inCarbon}/${picked?.name}`} data={inCarbon ? carbon : data} namespace={picked?.name} money={inCarbon ? kg : money} onOpen={setNamespace} />
+          {inCarbon && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              CO₂e of the nodes that run now, for a month, with their manufacturing. An estimate, split like the cost. Volumes are not in it.
+              {footprint.notEstimated > 0 && ` ${footprint.notEstimated} of the ${footprint.nodes} nodes left out: their type has no estimate yet.`}
+            </p>
+          )}
+          {!inCarbon && picked && picked.unusedVolumes > 0 && (
             <p className="mt-3 text-sm text-muted-foreground">
               {picked.unusedVolumes === 1 ? '1 volume is' : `${picked.unusedVolumes} volumes are`} not used by any pod. {link(`/cluster/storage?show=unused&find=${encodeURIComponent(picked.name)}`, 'See them')}
             </p>

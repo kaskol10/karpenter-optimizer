@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { gpuNote, outOf100, paceNotes, percent, slices, tilesOf, treemap, workloadRows } from './costs';
+import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, slices, tilesOf, treemap, workloadRows } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -20,6 +20,26 @@ describe('costs', () => {
     expect(tilesOf(data, '').map((t) => [t.label, t.value])).toEqual([['shop', 45], ['Free room, general', 30], ['No namespace', 25]]);
     expect(tilesOf(data, 'shop').map((t) => [t.label, t.value])).toEqual([['web', 26], ['db', 14], ['Volumes no pod uses', 5]]);
     expect(tilesOf({ ...data, freeRoom: [{ nodePool: '', costPerMonth: 3 }] }, 'gone').at(-1).label).toBe('Free room, nodes without a NodePool');
+  });
+
+  test('what is too small to name goes in one tile, with all its parts', () => {
+    const tiles = tilesOf({ ...data, freeRoom: [{ nodePool: 'general', costPerMonth: 3 }] }, '');
+    expect(foldSmall(tiles, 3)).toBe(tiles);
+    const [first, rest] = foldSmall(tiles, 2);
+    expect(first.label).toBe('shop');
+    expect(rest).toMatchObject({ label: '2 smaller ones', value: 28, idle: 20, unmeasured: 5, free: 3 });
+    expect(rest.small.map((t) => t.label)).toEqual(['No namespace', 'Free room, general']);
+  });
+
+  test('the map has as many boxes as can carry their name', () => {
+    const tiles = Array.from({ length: 40 }, (_, i) => ({ id: i, label: `t${i}`, value: 40 - i }));
+    const named = (t) => t.w >= 60 && t.h >= 30;
+    const boxes = readableMap(tiles, 300, 400, named);
+    expect(boxes.every(named)).toBe(true);
+    expect(boxes.length).toBeGreaterThan(5);
+    expect(boxes.at(-1).small).toHaveLength(41 - boxes.length);
+    expect(readableMap(tiles.slice(0, 3), 300, 400, named)).toHaveLength(3);
+    expect(readableMap(tiles, 300, 400, () => false)).toHaveLength(4);
   });
 
   test('the treemap gives each tile its share, inside the box and without overlap', () => {

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The footprint of each namespace, on the Costs page**: with an estimated footprint, "Who holds it" can show CO₂e instead of money, by namespace and by the workloads of one. Boxes too small to name are now one box, "49 smaller ones", which opens: on a phone most of them had no name.
 - **Days of use are kept**: right-sizing on the Requests page, in the savings and over MCP was empty for minutes after each start, and never knew more days than Prometheus keeps. With a database (`COST_HISTORY_DSN`, by default the gateway history database) each day that is over is now read once and kept, so a restart shows them at once and up to 7 days build up behind a Prometheus that keeps fewer. Prometheus is asked for one day every 6 hours instead of seven. Days are now UTC days, plus today so far.
 - **`right_size` over MCP**: an assistant can say which workloads ask for more or less than they really used, and the CPU and memory request that would fit each container, for the cluster, a namespace or one workload.
 - **Footprint per namespace and workload in `explain_costs` over MCP**: each line has its part of the estimated CO₂e next to its cost, and a workload that alone keeps a node says so.
