@@ -106,6 +106,23 @@ func TestPoolsThatAreNotSized(t *testing.T) {
 	assert.Contains(t, got.Reasoning, "no known price")
 }
 
+func TestANearlyEmptyPoolIsSaid(t *testing.T) {
+	// The cheapest type already, with almost nothing on it.
+	got := recommend(t, sizingRecommender(), sizedNode("c6a.xlarge", "on-demand", 0.2, 0.5))
+	assert.False(t, got.HasRecommendation)
+	assert.True(t, got.NearlyEmpty)
+	assert.Contains(t, got.Reasoning, "Current setup: 1 node providing")
+	assert.Contains(t, got.Reasoning, "It is nearly empty: what could be saved is the node itself")
+
+	got = recommend(t, sizingRecommender(), sizedNode("c6a.xlarge", "on-demand", 0.2, 20))
+	assert.False(t, got.NearlyEmpty, "its memory is in use")
+	assert.NotContains(t, got.Reasoning, "nearly empty")
+
+	gpu := sizedNode("g5.2xlarge", "on-demand", 0.2, 0.5)
+	gpu.GPUCapacity = 1
+	assert.False(t, recommend(t, sizingRecommender(), gpu).NearlyEmpty, "its GPU may be busy")
+}
+
 func TestSpotRankingWeighsInterruptions(t *testing.T) {
 	rec := sizingRecommender()
 	rec.SetSpotMarket(fakeSpotMarket{

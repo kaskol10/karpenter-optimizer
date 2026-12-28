@@ -215,7 +215,7 @@ func TestSavingsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, text, "Estimated saving: $73 a month, of $1460", "web: 4 nodes to 3 x m6g.xlarge, $73 less a month (10%), medium risk", "Leave as they are: fine")
+	wantAll(t, text, "Estimated saving: $73 a month, of $1460", "web: 4 nodes to 3 x m6g.xlarge, $73 less a month (10%), medium risk", "No change proposed: fine")
 	text, _ = savingsText(res, "web", "$", noLink)
 	wantAll(t, text, "Three hold it.", "Risk: medium. Fewer nodes.", "sized on their requests", "spec.x", "```yaml\n- a\n```", "pool=web")
 	text, _ = savingsText(res, "fine", "$", noLink)
@@ -225,6 +225,11 @@ func TestSavingsText(t *testing.T) {
 	}
 	text, _ = savingsText(savingsResult{recs: res.recs[:1]}, "", "$", noLink)
 	wantAll(t, text, "No NodePool can run on clearly cheaper nodes")
+	text, _ = savingsText(savingsResult{recs: []recommender.NodePoolCapacityRecommendation{
+		{NodePoolName: "batch", NearlyEmpty: true, CurrentNodes: 1, CurrentCost: 0.1},
+		{NodePoolName: "odd", NearlyEmpty: true, CurrentNodes: 2, CurrentCostUnknown: true},
+	}}, "", "$", noLink)
+	wantAll(t, text, "no cheaper type would help: batch (1 node, $73 a month), odd (2 nodes). What")
 }
 
 func TestCanItFitText(t *testing.T) {

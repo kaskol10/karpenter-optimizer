@@ -114,6 +114,8 @@ Every NodePool now and as recommended. Worked out at most every 10 minutes; `ref
 - `risk` (`low`, `medium`, `high`) and `riskReasons`: how often AWS takes the Spot type back, few types to choose from, a pool on very few nodes, estimated prices.
 - `patch`: the NodePool change. `path` is where the block is (`spec.template.spec.requirements`), `before` and `after` are YAML. Only the instance types change.
 
+`nearlyEmpty` is `true` on a NodePool, with or without a recommendation, whose pods request, and use, under 20% of its CPU and of its memory. Pools with GPU nodes, or with pods that could not be read, never have it.
+
 ### List NodePools
 
 ```http
