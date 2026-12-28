@@ -80,7 +80,7 @@ export default function SavingsPage({ onOpenPath }) {
             {savings.map((s) => <Row key={`${s.kind}/${s.title}`} saving={s} cost={data.costPerMonth} money={money} onOpenPath={onOpenPath} />)}
           </ul>
           <p className="mt-2 border-t pt-3 text-xs text-muted-foreground">
-            &quot;Up to&quot; is what the nodes cost now: how much of it can go is yours to say. Looked at: {CHECKED}.
+            &quot;Up to&quot; is the most there is to it: how much of it can go is yours to say. Looked at: {CHECKED}.
           </p>
         </CardContent>
       )}

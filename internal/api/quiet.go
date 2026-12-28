@@ -119,15 +119,16 @@ func attachQuiet(r *CostReport, nodes []TopologyNode, pods map[string][]float64)
 	}
 }
 
-// quietSaving is what the workloads without traffic cost together. PerMonth is
-// 0 when there are none.
+// quietSaving is what goes when the workloads without traffic do: nodes that
+// are there for them, and their volumes. That is less than what they hold, which
+// it says too: the rest is only room for other pods.
 func quietSaving(r *CostReport, symbol string) Saving {
 	type one struct {
 		name string
 		cost float64
 	}
 	var list []one
-	sum, days := 0.0, 0
+	held, volumes, days := 0.0, 0.0, 0
 	for _, ns := range r.Namespaces {
 		for _, w := range ns.Workloads {
 			if w.Quiet == nil || w.CostPerMonth <= 0 {
@@ -137,28 +138,39 @@ func quietSaving(r *CostReport, symbol string) Saving {
 				days = w.Quiet.Days
 			}
 			list = append(list, one{ns.Name + "/" + w.Name, w.CostPerMonth})
-			sum += w.CostPerMonth
+			held += w.CostPerMonth
+			volumes += w.StoragePerMonth
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].cost > list[j].cost })
-	title := "1 workload hardly gets any traffic"
+	title, they := "1 workload hardly gets any traffic", "It holds"
 	if len(list) != 1 {
-		title = count(len(list), "workload") + " hardly get any traffic"
+		title, they = count(len(list), "workload")+" hardly get any traffic", "They hold"
+	}
+	worth, less := held, fmt.Sprintf("%s %s%.2f of the cluster. Nodes cost less only when what stops leaves one empty, or a smaller one is enough.", they, symbol, held)
+	if r.keepsKnown {
+		worth, less = volumes, "no more nodes could go"
+		if k := r.quietKeeps; k != nil {
+			worth += k.CostPerMonth
+			less = fmt.Sprintf("%s could go, for %s%.2f", count(k.Nodes, "node"), symbol, k.CostPerMonth)
+		}
+		less = fmt.Sprintf("%s %s%.2f of the cluster, but most of that can be room that other pods then take. Without them, %s today.", they, symbol, held, less)
+		if volumes >= minSaving {
+			less += fmt.Sprintf(" Deleting their volumes saves %s%.2f.", symbol, volumes)
+		}
 	}
 	var top []string
 	for _, w := range list[:min(len(list), 3)] {
 		top = append(top, fmt.Sprintf("%s (%s%.2f)", w.name, symbol, w.cost))
 	}
-	mind := []string{fmt.Sprintf("Each pod received at most %.0f MB a day over %s or more, about what health checks alone make, and hardly used the CPU.", quietBytes/1e6, count(days, "day"))}
+	mind := []string{less, fmt.Sprintf("Each pod received at most %.0f MB a day over %s or more, about what health checks alone make, and hardly used the CPU.", quietBytes/1e6, count(days, "day"))}
 	if len(list) > 1 {
 		mind = append(mind, "Cost the most: "+names(top)+".")
 	}
 	return Saving{
-		Kind: "quiet-workloads", Title: title, PerMonth: sum, UpTo: true,
-		How: "Ask who needs them. Stop the ones nobody does, or run them only in working hours.",
-		Mind: append(mind,
-			"A tool opened now and then, a standby and a webhook look the same, and so does everything in a week of holidays.",
-			"Nodes cost less only when what stops leaves one empty, or a smaller one is enough."),
+		Kind: "quiet-workloads", Title: title, PerMonth: worth, UpTo: true,
+		How:    "Ask who needs them. Stop the ones nobody does, or run them only in working hours.",
+		Mind:   append(mind, "A tool opened now and then, a standby and a webhook look the same, and so does everything in a week of holidays."),
 		Action: "See the workloads", Path: pathTo("/cluster/workloads", "show", "quiet"),
 	}
 }

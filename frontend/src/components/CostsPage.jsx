@@ -11,7 +11,7 @@ import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
-import { gpuText } from '../lib/workloads';
+import { KEEPS_NOTE, gpuText, keepsText } from '../lib/workloads';
 import { withRooms } from '../lib/rightsize';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
@@ -108,6 +108,7 @@ function WorkloadRow({ row, max, money, onOpenNamespace }) {
             row.gpuIdlePerMonth > 0 && 'GPU use is that of its node',
           ]}
         />
+        {row.keeps && <p className="mt-0.5 text-xs" title={KEEPS_NOTE}>{keepsText(row, money)}</p>}
       </div>
       <div className="text-right tabular-nums">
         <p className="font-medium">{money(row.costPerMonth)}</p>

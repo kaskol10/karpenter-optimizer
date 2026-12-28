@@ -11,7 +11,7 @@ import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
-import { SORTS, allWorkloads, amount, gpuText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
+import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useRightsize } from '../hooks/useRightsize';
@@ -61,6 +61,7 @@ function Row({ w, money, link }) {
               w.volumes > 0 && link(`/cluster/storage?find=${encodeURIComponent(w.name)}`, w.volumes === 1 ? 'Its volume' : `Its ${w.volumes} volumes`),
             ]}
           />
+          {w.keeps && <p className="mt-0.5 text-xs">{keepsText(w, money)}</p>}
           {w.quiet && <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">{quietText(w)}</p>}
         </div>
         <Cost w={w} money={money} className="lg:hidden" />
@@ -204,6 +205,7 @@ export default function WorkloadsPage({ onOpenPath }) {
         <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
           {data.usageWindow && `Really used: ${data.usageWindow} for each pod, from ${data.usageSource === 'prometheus' ? 'Prometheus' : 'metrics-server'}, added up. For volumes, the data in them now. `}
           Costs are estimated from today&apos;s prices.
+          {rows.some((w) => w.keeps) && ` ${KEEPS_NOTE}`}
           {footprint && ` The footprint is an estimate for the nodes at today's size, not for volumes, split like their cost${footprint.notEstimated > 0 ? `; ${footprint.notEstimated} of ${footprint.nodes} nodes have none yet` : ''}.`}
           {data.costPerMonth > 0 && <> The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}.</>} Workloads without a pod on a node are not listed.
         </p>
