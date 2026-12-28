@@ -122,8 +122,8 @@ Every way found to pay less, the largest first. Works without Karpenter.
 }
 ```
 
-- `kind`: `idle-gpu`, `quiet-gpu`, `empty-node`, `spare-node`, `cheaper-nodes`, `right-size`, `unused-volumes` or `large-volumes`.
-- `perMonth` is an estimate at today's prices. With `upTo` it is what the nodes cost now, and how much of it can go is yours to say.
+- `kind`: `idle-gpu`, `quiet-gpu`, `empty-node`, `spare-node`, `cheaper-nodes`, `right-size`, `quiet-workloads` (pods that received at most 10 MB a day on each of the last days and hardly used the CPU), `unused-volumes` or `large-volumes`.
+- `perMonth` is an estimate at today's prices. With `upTo` it is what the thing costs now, and how much of it can go is yours to say.
 - **Do not add them up**: two of them can empty the same node.
 - `pending` names what is still being worked out (ask again), `missing` what could not be.
 

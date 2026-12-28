@@ -36,12 +36,19 @@ export function withFootprint(workloads, footprint) {
   return workloads.map((w) => ({ ...w, kgPerMonth: kg.get(key(w)) || 0 }));
 }
 
-export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost' } = {}) {
+export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost', quiet = false } = {}) {
   const t = text.trim().toLowerCase();
   const { by } = SORTS.find((s) => s.value === sort) || SORTS[0];
   return workloads
-    .filter((w) => (type === 'all' || typeId(w.type) === type) && (!t || key(w).toLowerCase().includes(t)))
+    .filter((w) => (!quiet || w.quiet) && (type === 'all' || typeId(w.type) === type) && (!t || key(w).toLowerCase().includes(t)))
     .sort((a, b) => by(b) - by(a) || key(a).localeCompare(key(b)));
+}
+
+// quietText is what a workload that hardly gets any traffic received.
+export function quietText(w) {
+  if (!w.quiet) return '';
+  const { mbPerDay: mb, days } = w.quiet;
+  return `Hardly any traffic: ${mb < 1 ? 'under 1' : `at most ${Math.ceil(mb)}`} MB a day in ${days} days`;
 }
 
 // typesOf is the filters that have something to show.

@@ -54,6 +54,20 @@ describe('WorkloadsPage', () => {
     expect(screen.getByText('No workload matches.')).toBeInTheDocument();
   });
 
+  test('those that hardly get any traffic, from the savings', async () => {
+    const quiet = { ...data, namespaces: [{ name: 'shop', workloads: [w('web', 'deployment', 30), w('tool', 'deployment', 5, { quiet: { days: 4, mbPerDay: 5.2 } }), w('spare', 'deployment', 4, { quiet: { days: 4, mbPerDay: 0 } })] }] };
+    axios.get.mockResolvedValue({ data: quiet });
+    window.history.replaceState(null, '', '/cluster/workloads?show=quiet');
+    render(<WorkloadsPage />);
+    expect(await screen.findByText('2 of 3 workloads, 4 pods, $9.00 a month')).toBeInTheDocument();
+    expect(items()[0]).toHaveTextContent('Hardly any traffic: at most 6 MB a day in 4 days');
+    expect(items()[1]).toHaveTextContent('under 1 MB a day');
+    expect(screen.getByText(/ask who needs it before you stop it/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hardly any traffic 2' }));
+    expect(items()).toHaveLength(3);
+    expect(items()[0]).not.toHaveTextContent('Hardly any traffic');
+  });
+
   test('a long list is cut until asked for', async () => {
     const many = Array.from({ length: 30 }, (_, i) => w(`app-${i}`, 'deployment', 30 - i));
     axios.get.mockResolvedValue({ data: { ...data, namespaces: [{ name: 'shop', workloads: many }] } });

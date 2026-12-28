@@ -165,6 +165,8 @@ type Server struct {
 	// usageHistory is what containers used over days; nil without PROMETHEUS_URL.
 	usageHistory *usageHistory
 	requests     requestsCache
+	// traffic is what pods received over days; nil without PROMETHEUS_URL.
+	traffic *trafficHistory
 }
 
 // learningAgent returns the process-wide LearningAgent, constructing it (once)
@@ -296,6 +298,7 @@ func NewServer(cfg *config.Config) *Server {
 		prom.Tenant = cfg.PrometheusTenant
 		server.volumeUsage = prom
 		server.usageHistory = &usageHistory{reader: prom}
+		server.traffic = &trafficHistory{reader: prom}
 	}
 	if k8sClient != nil && server.placementWindow > 0 {
 		server.placementHistory = placementhistory.New(server.placementWindow, placementKeyEvery)
@@ -334,6 +337,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.startCostSampler(rootCtx)
 		// The first reading is the slow one: start it before anybody asks.
 		go server.usage.Get(rootCtx)
+		_, _, _ = server.traffic.get(time.Now())
 	}
 	// The provider footprint needs no cluster access: a no-op unless a
 	// provider is configured.
