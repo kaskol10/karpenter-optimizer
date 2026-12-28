@@ -87,6 +87,18 @@ describe('WorkloadsPage', () => {
     expect(items()[0]).toHaveTextContent('web');
   });
 
+  test('right-sized: what the bill would drop, and what each one gives back', async () => {
+    const fits = { loading: false, days: 3, nodes: 3, spareNow: { nodes: 0, costPerMonth: 0 }, spareAfter: { nodes: 1, costPerMonth: 50 }, workloads: [{ namespace: 'shop', name: 'db', roomPerMonth: 12 }, { namespace: 'shop', name: 'web', roomPerMonth: 3 }] };
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/requests') ? fits : data }));
+    window.history.replaceState(null, '', '/cluster/workloads?sort=room');
+    render(<WorkloadsPage />);
+    expect(await screen.findByText('Right-sized, 1 node could go: about $50.00 less a month')).toBeInTheDocument();
+    expect(screen.getByText(/3 whole days of use plus a margin; busier days would need more/)).toBeInTheDocument();
+    expect(items()[0]).toHaveTextContent('$12.00 to free');
+    expect(items()[2]).not.toHaveTextContent('to free');
+    expect(screen.getByRole('combobox', { name: 'Order' })).toHaveTextContent('Most to free');
+  });
+
   test('says when nothing runs, and when it fails', async () => {
     axios.get.mockResolvedValueOnce({ data: { ...data, namespaces: [] } });
     const { unmount } = render(<WorkloadsPage />);

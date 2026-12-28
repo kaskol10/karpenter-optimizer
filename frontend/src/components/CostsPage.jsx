@@ -7,11 +7,14 @@ import { SkeletonRows } from './ui/skeleton';
 import { CostBill, FILL, hatch } from './CostBill';
 import CostChanges from './CostChanges';
 import { MetaLine } from './NodeBits';
+import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
 import { gpuText } from '../lib/workloads';
+import { withRooms } from '../lib/rightsize';
 import { usePolling } from '../hooks/usePolling';
+import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
@@ -110,6 +113,7 @@ function WorkloadRow({ row, max, money, onOpenNamespace }) {
         <p className="text-xs text-muted-foreground">
           {row.unmeasuredPerMonth >= row.costPerMonth / 2 ? 'use not measured' : `${money(notUsed(row))} not used`}
         </p>
+        <Room perMonth={row.roomPerMonth} money={money} />
       </div>
       <div className="col-span-2 flex h-2 gap-px" aria-hidden="true">
         {cut.map(([id, value]) => (
@@ -141,6 +145,8 @@ export default function CostsPage({ onOpenPath }) {
   }, []);
   // The prices of volumes come a few minutes after the first start.
   usePolling(load, data?.pricesLoading ? 15000 : 60000);
+  const fits = useRightsize();
+  const order = sort === 'room' && !fits ? 'cost' : sort;
 
   if (!data) {
     return error
@@ -153,7 +159,7 @@ export default function CostsPage({ onOpenPath }) {
 
   const money = (v) => formatCurrency(v, data.currency);
   const picked = namespace && data.namespaces.find((n) => n.name === namespace);
-  const rows = workloadRows(data, { namespace: picked?.name, text, sort });
+  const rows = workloadRows(withRooms(data, fits), { namespace: picked?.name, text, sort: order });
   const max = Math.max(...rows.map((r) => r.costPerMonth), 0.01);
   const share = outOf100(data);
   const symbol = money(0).replace('0.00', '');
@@ -178,6 +184,7 @@ export default function CostsPage({ onOpenPath }) {
           {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
           {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
           <CostBill data={data} money={money} />
+          <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">How this is worked out</summary>
@@ -234,9 +241,9 @@ export default function CostsPage({ onOpenPath }) {
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <div className="flex flex-wrap gap-1" role="group" aria-label="Order">
-              {SORTS.map((s) => (
-                <button key={s.id} type="button" aria-pressed={sort === s.id} onClick={() => setSort(s.id)}
-                  className={cn('rounded-md border px-3 py-1.5 text-sm', sort === s.id ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+              {SORTS.filter((s) => s.id !== 'room' || fits).map((s) => (
+                <button key={s.id} type="button" aria-pressed={order === s.id} onClick={() => setSort(s.id)}
+                  className={cn('rounded-md border px-3 py-1.5 text-sm', order === s.id ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
                   {s.label}
                 </button>
               ))}
