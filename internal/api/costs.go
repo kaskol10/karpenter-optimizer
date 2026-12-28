@@ -22,15 +22,20 @@ const (
 	costsMaxPods = 100000
 )
 
-// CostSplit is an amount per month and what it pays for. The three parts add
+// CostSplit is an amount per month and what it pays for. The four parts add
 // up to CostPerMonth.
 type CostSplit struct {
 	CostPerMonth float64 `json:"costPerMonth"`
-	// UsedPerMonth pays for CPU, memory and disk that are really used.
+	// UsedPerMonth pays for CPU, memory and disk that are really used, and for
+	// the time that held GPUs worked.
 	UsedPerMonth float64 `json:"usedPerMonth"`
 	// IdlePerMonth pays for what is requested, or the size of a volume, and
 	// not used.
 	IdlePerMonth float64 `json:"idlePerMonth"`
+	// GPUIdlePerMonth pays for GPUs that pods hold, for the time they did
+	// nothing. It is apart from IdlePerMonth because a loaded model needs its
+	// GPU between requests too: requesting less is not the way to save it.
+	GPUIdlePerMonth float64 `json:"gpuIdlePerMonth"`
 	// UnmeasuredPerMonth is held, and nothing says how much of it is used.
 	UnmeasuredPerMonth float64 `json:"unmeasuredPerMonth"`
 }
@@ -39,6 +44,7 @@ func (c *CostSplit) add(o CostSplit) {
 	c.CostPerMonth += o.CostPerMonth
 	c.UsedPerMonth += o.UsedPerMonth
 	c.IdlePerMonth += o.IdlePerMonth
+	c.GPUIdlePerMonth += o.GPUIdlePerMonth
 	c.UnmeasuredPerMonth += o.UnmeasuredPerMonth
 }
 
@@ -173,7 +179,7 @@ type costsCache struct {
 
 // getCosts godoc
 // @Summary      Where the money goes
-// @Description  What the nodes and volumes cost in a month at the current size, split by namespace and workload into used, held but idle, and not measured, with the free room on nodes and the volumes no pod mounts.
+// @Description  What the nodes and volumes cost in a month at the current size, split by namespace and workload into used, requested and not used, GPUs held while they did nothing, and not measured, with the free room on nodes and the volumes no pod mounts.
 // @Tags         cluster
 // @Produce      json
 // @Success      200  {object}  CostReport
@@ -331,11 +337,13 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 			sh := shares[j]
 			free -= sh.held
 			cost := CostSplit{CostPerMonth: month * sh.held}
-			if sh.measured {
-				cost.UsedPerMonth = month * sh.used
-				cost.IdlePerMonth = max(cost.CostPerMonth-cost.UsedPerMonth, 0) // rounding
-			} else {
+			switch left := max(cost.CostPerMonth-month*sh.used, 0); { // rounding
+			case !sh.measured:
 				cost.UnmeasuredPerMonth = cost.CostPerMonth
+			case n.GPUCapacity > 0:
+				cost.UsedPerMonth, cost.GPUIdlePerMonth = month*sh.used, left
+			default:
+				cost.UsedPerMonth, cost.IdlePerMonth = month*sh.used, left
 			}
 			w.add(cost)
 			w.NodesPerMonth += cost.CostPerMonth
@@ -487,7 +495,9 @@ type podShare struct {
 // podShares splits a node among its pods. A pod holds what it requests, or
 // what it uses when that is more, as a share of the CPU and of the memory that
 // pods can have; half the price of the node goes by each. On a GPU node the
-// price is that of the GPUs, so it goes to the pods that hold them. Pods never
+// price is that of the GPUs, so it goes to the pods that hold them, and they
+// use it for the time the GPUs of the node worked: what each pod did with a
+// GPU is not measured, so that is the same for all of them. Pods never
 // hold more than the node together. ok is false for a node of unknown size.
 func podShares(n *TopologyNode) (shares []podShare, ok bool) {
 	shares = make([]podShare, len(n.Pods))
@@ -496,6 +506,10 @@ func podShares(n *TopologyNode) (shares []podShare, ok bool) {
 		for i, p := range n.Pods {
 			shares[i].held = gpuShare(n, p)
 			// A pod without a GPU holds none of the price; nothing to measure.
+			if n.GPUBusyPercent != nil {
+				shares[i].measured = true
+				shares[i].used = shares[i].held * min(max(*n.GPUBusyPercent/100, 0), 1)
+			}
 			total += shares[i].held
 		}
 	} else {

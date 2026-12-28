@@ -36,11 +36,13 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 	}
 	money := func(v float64) string { return moneyText(currency, v) }
 	var b strings.Builder
+	split := r.CostSplit
 	if namespace != "" {
 		ns, err := findNamespace(r, namespace)
 		if err != nil {
 			return "", err
 		}
+		split = ns.CostSplit
 		fmt.Fprintf(&b, "Namespace %s holds about %s of the %s a month the cluster costs (%s).\n", ns.Name, money(ns.CostPerMonth+ns.UnusedVolumesPerMonth), money(r.CostPerMonth), splitText(ns.CostSplit, money))
 		if ns.UnusedVolumes > 0 {
 			fmt.Fprintf(&b, "%s not used by any pod: %s.\n", isAreCount(ns.UnusedVolumes, "volume"), money(ns.UnusedVolumesPerMonth))
@@ -71,6 +73,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		}{
 			{"really used", r.UsedPerMonth},
 			{"requested and not used", r.IdlePerMonth},
+			{"GPUs held by pods while they did nothing", r.GPUIdlePerMonth},
 			{"requested, use not measured", r.UnmeasuredPerMonth},
 			{"free room on nodes", r.FreePerMonth},
 			{"volumes no pod uses", r.UnusedVolumesPerMonth},
@@ -121,6 +124,9 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 	for _, note := range r.Notes {
 		b.WriteString(note + "\n")
 	}
+	if split.GPUIdlePerMonth > 0 {
+		b.WriteString("The GPU part follows how long the GPUs of each node worked in the last 24 hours. What each workload did with them is not measured, and a loaded model needs its GPU between requests too.\n")
+	}
 	b.WriteString("Requesting less only saves money when it leaves a node empty or a smaller one is enough.\n")
 	if namespace != "" {
 		fmt.Fprintf(&b, "See it: %s\n", link(pathTo("/cluster/costs", "namespace", namespace)))
@@ -150,8 +156,14 @@ func findNamespace(r *CostReport, name string) (*NamespaceCost, error) {
 // splitText says what an amount pays for, only the parts there are.
 func splitText(c CostSplit, money func(float64) string) string {
 	var parts []string
-	if c.UsedPerMonth > 0 || c.IdlePerMonth > 0 {
-		parts = append(parts, money(c.UsedPerMonth)+" really used", money(c.IdlePerMonth)+" not used")
+	if c.UsedPerMonth > 0 || c.IdlePerMonth > 0 || c.GPUIdlePerMonth > 0 {
+		parts = append(parts, money(c.UsedPerMonth)+" really used")
+	}
+	if c.IdlePerMonth > 0 || (c.UsedPerMonth > 0 && c.GPUIdlePerMonth == 0) {
+		parts = append(parts, money(c.IdlePerMonth)+" not used")
+	}
+	if c.GPUIdlePerMonth > 0 {
+		parts = append(parts, money(c.GPUIdlePerMonth)+" for GPUs while they did nothing")
 	}
 	if c.UnmeasuredPerMonth > 0 {
 		parts = append(parts, money(c.UnmeasuredPerMonth)+" not measured")

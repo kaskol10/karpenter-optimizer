@@ -84,6 +84,17 @@ describe('CostsPage', () => {
     expect(screen.getAllByText('use not measured')).toHaveLength(3);
   });
 
+  test('shows GPUs that did nothing apart', async () => {
+    const llm = w('llm', 10, 0, { gpuIdlePerMonth: 990, costPerMonth: 1000, nodesPerMonth: 1000, gpuNodesPerMonth: 1000 });
+    axios.get.mockResolvedValue({ data: { ...data, costPerMonth: 1200, usedPerMonth: 60, gpuIdlePerMonth: 990, namespaces: [...data.namespaces, { ...llm, name: 'models', unusedVolumes: 0, unusedVolumesPerMonth: 0, workloads: [llm] }] } });
+    render(<CostsPage />);
+    expect(await screen.findByText('GPUs held, doing nothing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^models, .*1% really used, 99% for GPUs that did nothing$/ })).toBeInTheDocument();
+    expect(screen.getByText('$990.00 not used')).toBeInTheDocument();
+    expect(screen.getByText(/GPU use is that of its node/)).toBeInTheDocument();
+    expect(screen.getByText(/Of every \$100, \$5 pays/)).toBeInTheDocument();
+  });
+
   test('says when there is no price, and when it fails', async () => {
     axios.get.mockResolvedValueOnce({ data: { ...data, costPerMonth: 0, notes: ['3 nodes have no known price and are left out.'] } });
     const { unmount } = render(<CostsPage />);

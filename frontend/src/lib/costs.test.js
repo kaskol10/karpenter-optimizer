@@ -57,6 +57,15 @@ describe('costs', () => {
     expect(outOf100({ ...data, usedPerMonth: 0, idlePerMonth: 0, unmeasuredPerMonth: 0 })).toBeNull();
   });
 
+  test('GPUs that did nothing are held and not used', () => {
+    const gpu = { ...w('llm', 1, 0), gpuIdlePerMonth: 60, costPerMonth: 61 };
+    const all = { ...data, usedPerMonth: 31, gpuIdlePerMonth: 60, costPerMonth: 161, namespaces: [...data.namespaces, { ...gpu, name: 'models', unusedVolumesPerMonth: 0, workloads: [gpu] }] };
+    expect(slices(all).map((s) => s.id)).toEqual(['used', 'idle', 'gpuIdle', 'unmeasured', 'free', 'orphan']);
+    expect(workloadRows(all, { sort: 'idle' })[0].name).toBe('llm');
+    expect(outOf100(all)).toBe(19);
+    expect(tilesOf(all, 'models')[0]).toMatchObject({ label: 'llm', used: 1, gpuIdle: 60 });
+  });
+
   test('percent', () => {
     expect([percent(1, 4), percent(1, 400), percent(0, 4), percent(1, 0)]).toEqual(['25%', '<1%', '0%', '0%']);
   });

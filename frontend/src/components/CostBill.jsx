@@ -7,6 +7,7 @@ const HATCH = { backgroundImage: 'repeating-linear-gradient(45deg, hsl(var(--mut
 export const FILL = {
   used: 'bg-primary',
   idle: 'bg-primary/30',
+  gpuIdle: 'border border-primary/60 bg-primary/10',
   unmeasured: 'bg-muted',
   free: 'border border-dashed border-muted-foreground bg-card',
   orphan: 'border-2 border-dashed border-amber-600 bg-card dark:border-amber-400',

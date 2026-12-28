@@ -8,6 +8,7 @@ export function slices(data) {
   return [
     { id: 'used', label: 'Really used', value: data.usedPerMonth },
     { id: 'idle', label: 'Requested, not used', value: data.idlePerMonth },
+    { id: 'gpuIdle', label: 'GPUs held, doing nothing', value: data.gpuIdlePerMonth },
     { id: 'unmeasured', label: 'Requested, not measured', value: data.unmeasuredPerMonth },
     { id: 'free', label: 'Free room on nodes', value: data.freePerMonth },
     { id: 'orphan', label: 'Volumes no pod uses', value: data.unusedVolumesPerMonth },
@@ -17,7 +18,10 @@ export function slices(data) {
 
 export const totalOf = (ns) => ns.costPerMonth + ns.unusedVolumesPerMonth;
 
-const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, unmeasured: c.unmeasuredPerMonth });
+// notUsed is what is held and not used, GPUs that did nothing included.
+export const notUsed = (c) => c.idlePerMonth + (c.gpuIdlePerMonth || 0);
+
+const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth });
 
 // tilesOf is what the map draws: every namespace and the free room of every
 // NodePool, or the workloads of one namespace.
@@ -74,18 +78,18 @@ export const SORTS = [
 // matches the text.
 export function workloadRows(data, { namespace = '', text = '', sort = 'cost' } = {}) {
   const t = text.trim().toLowerCase();
-  const by = sort === 'idle' ? 'idlePerMonth' : 'costPerMonth';
+  const by = sort === 'idle' ? notUsed : (w) => w.costPerMonth;
   return data.namespaces
     .filter((n) => !namespace || n.name === namespace)
     .flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })))
-    .filter((w) => w[by] > 0 && (!t || `${w.namespace}/${w.name}`.toLowerCase().includes(t)))
-    .sort((a, b) => b[by] - a[by] || `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`));
+    .filter((w) => by(w) > 0 && (!t || `${w.namespace}/${w.name}`.toLowerCase().includes(t)))
+    .sort((a, b) => by(b) - by(a) || `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`));
 }
 
 // outOf100 says what part of the month is really used, null when too little of
 // what is held is measured to say.
 export function outOf100(data) {
-  const held = data.usedPerMonth + data.idlePerMonth + data.unmeasuredPerMonth;
+  const held = data.usedPerMonth + notUsed(data) + data.unmeasuredPerMonth;
   if (!(data.costPerMonth > 0) || held <= 0 || data.unmeasuredPerMonth + data.unsplitPerMonth > data.costPerMonth * 0.1) return null;
   return Math.round((data.usedPerMonth / data.costPerMonth) * 100);
 }

@@ -6,7 +6,7 @@ import { Skeleton } from './ui/skeleton';
 import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { gpuNote, outOf100, paceNotes, workloadRows } from '../lib/costs';
+import { gpuNote, notUsed, outOf100, paceNotes, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 
 const TOP = 3;
@@ -75,7 +75,7 @@ export function CostSummary({ onOpenPath }) {
               {idle.map((w) => (
                 <li key={`${w.namespace}/${w.name}`} className="flex items-baseline justify-between gap-4">
                   {link(`/cluster/costs?namespace=${encodeURIComponent(w.namespace)}&sort=idle`, `${w.namespace}/${w.name}`, 'min-w-0 break-words text-primary hover:underline')}
-                  <span className="shrink-0 tabular-nums">{money(w.idlePerMonth)} of {money(w.costPerMonth)}</span>
+                  <span className="shrink-0 tabular-nums">{money(notUsed(w))} of {money(w.costPerMonth)}</span>
                 </li>
               ))}
             </ul>
