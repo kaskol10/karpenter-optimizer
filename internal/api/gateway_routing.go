@@ -13,12 +13,8 @@ import (
 	"github.com/karpenter-optimizer/internal/litellmconfig"
 )
 
-// The routing config changes on a deploy, so it is read at most once a
-// minute; the fallbacks taken are three Prometheus queries per range.
-const (
-	gatewayConfigTTL    = time.Minute
-	gatewayFallbacksTTL = 30 * time.Second
-)
+// The routing config changes on a deploy, so it is read at most once a minute.
+const gatewayConfigTTL = time.Minute
 
 // GatewayRoutingSource is where the routing config was read from.
 type GatewayRoutingSource struct {
@@ -50,11 +46,9 @@ type GatewayRouting struct {
 }
 
 type gatewayRoutingCache struct {
-	mu        sync.Mutex
-	config    *litellmconfig.Config
-	configAt  time.Time
-	observed  map[string]*GatewayObservedFallbacks // by range
-	fallbacks map[string]time.Time
+	mu       sync.Mutex
+	config   *litellmconfig.Config
+	configAt time.Time
 }
 
 func (c *gatewayRoutingCache) cachedConfig(now time.Time) (*litellmconfig.Config, time.Time, bool) {
@@ -70,24 +64,6 @@ func (c *gatewayRoutingCache) putConfig(cfg *litellmconfig.Config, now time.Time
 	c.mu.Lock()
 	c.config, c.configAt = cfg, now
 	c.mu.Unlock()
-}
-
-func (c *gatewayRoutingCache) cachedObserved(rng string, now time.Time) (*GatewayObservedFallbacks, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if at, ok := c.fallbacks[rng]; !ok || now.Sub(at) > gatewayFallbacksTTL {
-		return nil, false
-	}
-	return c.observed[rng], true
-}
-
-func (c *gatewayRoutingCache) putObserved(rng string, o *GatewayObservedFallbacks, now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.observed == nil {
-		c.observed, c.fallbacks = map[string]*GatewayObservedFallbacks{}, map[string]time.Time{}
-	}
-	c.observed[rng], c.fallbacks[rng] = o, now
 }
 
 // getGatewayRouting godoc
@@ -134,16 +110,13 @@ func (s *Server) getGatewayRouting(c *gin.Context) {
 	}
 
 	out := GatewayRouting{Source: src, FetchedAt: at, Config: cfg}
-	if s.gatewayProm != nil {
-		if o, ok := s.gatewayRouting.cachedObserved(f.Range, now); ok {
-			out.Observed = o
-		} else if stats, w, err := gatewaydash.Fallbacks(ctx, s.gatewayProm, f, now); err != nil {
+	if s.gatewayCounters != nil {
+		if stats, w, err := gatewaydash.Fallbacks(ctx, s.gatewayCounters, f, now); err != nil {
 			out.ObservedError = err.Error()
 		} else {
 			// The shares are a nicety: without them the counts still show.
-			requests, _ := gatewaydash.RequestsByModel(ctx, s.gatewayProm, f, now)
+			requests, _ := gatewaydash.RequestsByModel(ctx, s.gatewayCounters, f, now)
 			out.Observed = &GatewayObservedFallbacks{Range: f.Range, From: w.From, To: w.To, Fallbacks: stats, Requests: requests}
-			s.gatewayRouting.putObserved(f.Range, out.Observed, now)
 		}
 	}
 	c.JSON(http.StatusOK, out)

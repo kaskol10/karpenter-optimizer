@@ -49,6 +49,12 @@ describe('TeamDashboard', () => {
     expect(screen.getByText('1.20 s')).toBeInTheDocument();
   });
 
+  test('says when Prometheus has nothing for the start of the range', async () => {
+    axios.get.mockResolvedValue({ data: { ...dashboard, measuredSince: '2026-11-09T00:00:00Z' } });
+    render(<TeamDashboard />);
+    expect(await screen.findByText(/Counted from 2026-11-09: Prometheus has nothing older/)).toBeInTheDocument();
+  });
+
   test('clicking a key or a model filters by it, and again clears it', async () => {
     axios.get.mockResolvedValue({ data: dashboard });
     render(<TeamDashboard />);

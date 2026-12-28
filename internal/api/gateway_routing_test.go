@@ -38,14 +38,15 @@ router_settings:
 
 // fallbackProm answers the two fallback queries.
 type fallbackProm struct {
-	calls int
-	err   error
+	err error
 }
 
-func (p *fallbackProm) Query(_ context.Context, q string, _ time.Time) ([]gatewaydash.Sample, error) {
-	p.calls++
+func (p *fallbackProm) Query(_ context.Context, q string, at time.Time) ([]gatewaydash.Sample, error) {
 	if p.err != nil {
 		return nil, p.err
+	}
+	if at.Equal(at.Truncate(24 * time.Hour)) {
+		return nil, nil // all of it was today
 	}
 	if strings.Contains(q, "successful_fallbacks") {
 		return []gatewaydash.Sample{{Metric: map[string]string{"requested_model": "acme/small", "fallback_model": "together/small",
@@ -54,10 +55,6 @@ func (p *fallbackProm) Query(_ context.Context, q string, _ time.Time) ([]gatewa
 	if strings.Contains(q, "litellm_proxy_total_requests_metric") {
 		return []gatewaydash.Sample{{Metric: map[string]string{"requested_model": "acme/small"}, Value: 240}}, nil
 	}
-	return nil, nil
-}
-
-func (p *fallbackProm) QueryRange(context.Context, string, time.Time, time.Time, time.Duration) ([]gatewaydash.Series, error) {
 	return nil, nil
 }
 
@@ -92,9 +89,9 @@ func TestGatewayRoutingEndpoint(t *testing.T) {
 	assert.Equal(t, []string{"together/small"}, out.Config.Fallbacks[0].To)
 	assert.Nil(t, out.Observed)
 
-	// With Prometheus: the fallbacks taken, cached per range.
+	// With Prometheus: the fallbacks taken.
 	prom := &fallbackProm{}
-	server.gatewayProm = prom
+	server.gatewayCounters = gatewaydash.NewCounters(prom)
 	w = get(path + "?range=24h")
 	require.Equal(t, http.StatusOK, w.Code)
 	out = GatewayRouting{}
@@ -104,17 +101,12 @@ func TestGatewayRoutingEndpoint(t *testing.T) {
 	require.Len(t, out.Observed.Fallbacks, 1)
 	assert.Equal(t, 12.0, out.Observed.Fallbacks[0].Succeeded)
 	assert.Equal(t, "Hosted_vllm.InternalServerError", out.Observed.Fallbacks[0].Reasons[0].Reason)
-	get(path + "?range=24h")
 	assert.Equal(t, 240.0, out.Observed.Requests["acme/small"])
-	assert.Equal(t, 3, prom.calls, "the second answer comes from the cache")
-	get(path)
-	assert.Equal(t, 6, prom.calls, "another range is queried")
 
 	assert.Equal(t, http.StatusBadRequest, get(path+"?range=1y").Code)
 
 	// Prometheus down: the config still answers.
-	server.gatewayRouting = gatewayRoutingCache{}
-	prom.err = errors.New("prometheus is down")
+	server.gatewayCounters = gatewaydash.NewCounters(&fallbackProm{err: errors.New("prometheus is down")})
 	w = get(path)
 	require.Equal(t, http.StatusOK, w.Code)
 	out = GatewayRouting{}

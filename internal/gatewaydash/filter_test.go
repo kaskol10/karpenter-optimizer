@@ -8,15 +8,11 @@ import (
 
 func TestFilterMatchersEscapeValues(t *testing.T) {
 	f := Filter{Team: `a"b\c` + "\nd", Model: "llama", Key: "k1"}
-	got := f.matchers(nil, `status_code="429"`)
-	want := `{api_key_alias="k1",requested_model="llama",status_code="429",team_alias="a\"b\\c\nd"}`
-	if got != want {
+	want := `{api_key_alias="k1",requested_model="llama",team_alias="a\"b\\c\nd"}`
+	if got := f.matchers(); got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
-	if got := f.matchers(map[string]bool{LabelModel: true, LabelKey: true}); got != `{team_alias="a\"b\\c\nd"}` {
-		t.Fatalf("skip: %s", got)
-	}
-	if got := (Filter{}).matchers(nil); got != "" {
+	if got := (Filter{}).matchers(); got != "" {
 		t.Fatalf("empty: %q", got)
 	}
 }
@@ -46,10 +42,19 @@ func TestFilterValidateAndResolve(t *testing.T) {
 	if !w.From.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("month starts at %v", w.From)
 	}
-	if (Window{From: now, To: now}).Seconds() != 60 {
-		t.Error("windows are at least a minute")
+}
+
+func TestFilterWindowMovesInSteps(t *testing.T) {
+	at := time.Date(2026, 11, 17, 15, 33, 20, 0, time.UTC)
+	to := time.Date(2026, 11, 17, 15, 30, 0, 0, time.UTC)
+	if w := (Filter{Range: "24h"}).window(at); w.To != to || w.From != to.Add(-day) {
+		t.Errorf("24h: %v", w)
 	}
-	if (Filter{Team: "a", Range: "7d"}).CacheKey() == (Filter{Team: "a", Range: "30d"}).CacheKey() {
-		t.Error("cache key ignores range")
+	if w := (Filter{Range: "7d"}).window(at); w.To != to || w.From != time.Date(2026, 11, 10, 15, 0, 0, 0, time.UTC) {
+		t.Errorf("7d: %v", w)
+	}
+	first := time.Date(2026, 11, 1, 0, 2, 0, 0, time.UTC)
+	if w := (Filter{}).window(first); w.To != first || !w.From.Before(w.To) {
+		t.Errorf("the month's first minutes: %v", w)
 	}
 }

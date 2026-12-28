@@ -2,7 +2,6 @@ package gatewaydash
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"time"
 )
@@ -28,25 +27,23 @@ type FallbackStat struct {
 	Reasons   []FallbackReason `json:"reasons"`
 }
 
-const fallbackLabels = "requested_model, fallback_model, exception_class, exception_status"
-
 // RequestsByModel returns the requests per requested model over the
 // filter's window (default 7d): what a fallback count is a share of.
-func RequestsByModel(ctx context.Context, q Querier, f Filter, now time.Time) (map[string]float64, error) {
+func RequestsByModel(ctx context.Context, c *Counters, f Filter, now time.Time) (map[string]float64, error) {
 	if err := f.Validate(); err != nil {
 		return nil, err
 	}
 	if f.Range == "" {
 		f.Range = "7d"
 	}
-	w := f.Resolve(now)
-	samples, err := q.Query(ctx, fmt.Sprintf("sum by (%s) (increase(%s[%ds]))", LabelModel, counter("litellm_proxy_total_requests_metric", f.matchers(nil)), w.Seconds()), w.To)
+	w := f.window(now)
+	days, err := c.days(ctx, mRequests, w.From, w.To)
 	if err != nil {
 		return nil, err
 	}
-	out := byLabel(samples, LabelModel)
+	out := add(mRequests, days).by(LabelModel, f.where())
 	for k, v := range out {
-		if v < 0.5 {
+		if k == "" || v < 0.5 {
 			delete(out, k)
 		}
 	}
@@ -57,22 +54,19 @@ func RequestsByModel(ctx context.Context, q Querier, f Filter, now time.Time) (m
 // first, from litellm_deployment_successful_fallbacks / _failed_fallbacks
 // (which carry both ends and the exception on one series). The default
 // range is 7d.
-func Fallbacks(ctx context.Context, q Querier, f Filter, now time.Time) ([]FallbackStat, Window, error) {
+func Fallbacks(ctx context.Context, c *Counters, f Filter, now time.Time) ([]FallbackStat, Window, error) {
 	if err := f.Validate(); err != nil {
 		return nil, Window{}, err
 	}
 	if f.Range == "" {
 		f.Range = "7d"
 	}
-	w := f.Resolve(now)
-	query := func(metric string) ([]Sample, error) {
-		return q.Query(ctx, fmt.Sprintf("sum by (%s) (increase(%s[%ds]))", fallbackLabels, counter(metric, f.matchers(nil)), w.Seconds()), w.To)
-	}
-	ok, err := query("litellm_deployment_successful_fallbacks")
+	w := f.window(now)
+	ok, err := c.days(ctx, mFallbackOK, w.From, w.To)
 	if err != nil {
 		return nil, w, err
 	}
-	failed, err := query("litellm_deployment_failed_fallbacks")
+	failed, err := c.days(ctx, mFallbackNo, w.From, w.To)
 	if err != nil {
 		return nil, w, err
 	}
@@ -80,39 +74,42 @@ func Fallbacks(ctx context.Context, q Querier, f Filter, now time.Time) ([]Fallb
 	type pair struct{ from, to string }
 	stats := map[pair]*FallbackStat{}
 	reasons := map[pair]map[[2]string]*FallbackReason{}
-	add := func(samples []Sample, failed bool) {
-		for _, s := range samples {
+	count := func(r rows, failed bool) {
+		// The same way out by any team and key.
+		type path struct{ from, to, class, status string }
+		sums := map[path]float64{}
+		r.each(f.where(), func(m map[string]string, v float64) {
+			sums[path{m[LabelModel], m["fallback_model"], m["exception_class"], m["exception_status"]}] += v
+		})
+		for p, v := range sums {
 			// increase() extrapolates: under half a request is none.
-			if s.Value < 0.5 {
+			if v < 0.5 || p.from == "" || p.to == "" {
 				continue
 			}
-			k := pair{s.Metric["requested_model"], s.Metric["fallback_model"]}
-			if k.from == "" || k.to == "" {
-				continue
-			}
+			k := pair{p.from, p.to}
 			st := stats[k]
 			if st == nil {
 				st = &FallbackStat{From: k.from, To: k.to}
 				stats[k] = st
 				reasons[k] = map[[2]string]*FallbackReason{}
 			}
-			rk := [2]string{s.Metric["exception_class"], s.Metric["exception_status"]}
+			rk := [2]string{p.class, p.status}
 			r := reasons[k][rk]
 			if r == nil {
 				r = &FallbackReason{Reason: rk[0], Status: rk[1]}
 				reasons[k][rk] = r
 			}
 			if failed {
-				st.Failed += s.Value
-				r.Failed += s.Value
+				st.Failed += v
+				r.Failed += v
 			} else {
-				st.Succeeded += s.Value
-				r.Succeeded += s.Value
+				st.Succeeded += v
+				r.Succeeded += v
 			}
 		}
 	}
-	add(ok, false)
-	add(failed, true)
+	count(add(mFallbackOK, ok), false)
+	count(add(mFallbackNo, failed), true)
 
 	out := make([]FallbackStat, 0, len(stats))
 	for k, st := range stats {
