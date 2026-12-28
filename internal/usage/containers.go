@@ -11,16 +11,16 @@ import (
 // first in line when the node runs out. A day at a time, because a week in one
 // query is more than a small Prometheus can do.
 const (
-	promContainerCPUQuery = `quantile_over_time(0.95, (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[10m])))[1d:10m]%s)`
-	promContainerMemQuery = `max_over_time((max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"}))[1d:5m]%s)`
+	promContainerCPUQuery = `quantile_over_time(0.95, (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[10m])))[%ds:10m])`
+	promContainerMemQuery = `max_over_time((max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"}))[%ds:5m])`
 
 	// How much of the day Prometheus has: its oldest day is seldom whole.
-	promCoverageQuery = `count_over_time((count(up))[1d:10m]%s) / 144`
+	promCoverageQuery = `count_over_time((count(up))[%ds:10m]) / 144`
 
 	containerDayTimeout = time.Minute
 )
 
-// ContainerDay is what every container used in one day, keyed
+// ContainerDay is what every container used in one day (UTC), keyed
 // "namespace/pod/container": CPU as the p95, memory as the highest.
 type ContainerDay struct {
 	Containers map[string]PodUsage
@@ -28,27 +28,25 @@ type ContainerDay struct {
 	Coverage float64
 }
 
-// ContainerDay reads one day; daysAgo 0 is the last 24 hours. It has no
+// ContainerDay reads the part of a day before end, a day at most. It has no
 // containers when Prometheus does not go back that far.
-func (p *Prometheus) ContainerDay(ctx context.Context, daysAgo int) (*ContainerDay, error) {
+func (p *Prometheus) ContainerDay(ctx context.Context, end time.Time, part time.Duration) (*ContainerDay, error) {
 	slow := *p
 	client := *p.Client
 	client.Timeout = containerDayTimeout
-	slow.Client = &client
-	offset := ""
-	if daysAgo > 0 {
-		offset = fmt.Sprintf(" offset %dd", daysAgo)
-	}
+	slow.Client, slow.at = &client, end
+	// Shorter than a step there may be no reading at all.
+	seconds := int(max(part, 10*time.Minute).Seconds())
 	// One after the other, to go easy on Prometheus.
-	cpu, err := slow.query(ctx, fmt.Sprintf(promContainerCPUQuery, offset))
+	cpu, err := slow.query(ctx, fmt.Sprintf(promContainerCPUQuery, seconds))
 	if err != nil {
 		return nil, err
 	}
-	mem, err := slow.query(ctx, fmt.Sprintf(promContainerMemQuery, offset))
+	mem, err := slow.query(ctx, fmt.Sprintf(promContainerMemQuery, seconds))
 	if err != nil {
 		return nil, err
 	}
-	coverage, err := slow.query(ctx, fmt.Sprintf(promCoverageQuery, offset))
+	coverage, err := slow.query(ctx, fmt.Sprintf(promCoverageQuery, seconds))
 	if err != nil {
 		return nil, err
 	}

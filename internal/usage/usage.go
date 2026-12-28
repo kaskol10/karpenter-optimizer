@@ -79,6 +79,8 @@ type Prometheus struct {
 	Client *http.Client
 	// Tenant, when set, is sent as X-Scope-OrgID (Grafana Mimir, Cortex).
 	Tenant string
+	// at is the moment that queries are about; zero is now.
+	at time.Time
 }
 
 // NewPrometheus returns a provider for the Prometheus at baseURL.
@@ -178,7 +180,11 @@ func promValue(pair [2]any) (float64, bool) {
 
 // ask runs an instant query and decodes its result, which must be of type kind.
 func (p *Prometheus) ask(ctx context.Context, q, kind string, result any) error {
-	u := p.URL + "/api/v1/query?" + url.Values{"query": {q}}.Encode()
+	params := url.Values{"query": {q}}
+	if !p.at.IsZero() {
+		params.Set("time", strconv.FormatInt(p.at.Unix(), 10))
+	}
+	u := p.URL + "/api/v1/query?" + params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
