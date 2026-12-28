@@ -11,6 +11,7 @@ import { API_URL } from '../lib/api';
 import { perMonth, whatIfOptions } from '../lib/capacityWhatIf';
 import { formatCurrency } from '../lib/currency';
 import { SORTS, ageText, costOf, matchingPods, monthly, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from '../lib/nodes';
+import { WHY_NOTE, spareNodes, whyNodes } from '../lib/nodeWhy';
 import { amount } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
@@ -71,7 +72,7 @@ function Pods({ node, id }) {
   );
 }
 
-function NodeRow({ node, money, text, link }) {
+function NodeRow({ node, why, money, text, link }) {
   const [open, setOpen] = useState(false);
   const cost = monthly(node);
   const spare = verdict(node);
@@ -97,6 +98,7 @@ function NodeRow({ node, money, text, link }) {
               {spare && <span className="rounded-full border border-amber-500 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{spare}</span>}
             </div>
           )}
+          {why && <p className="mt-0.5 break-words text-xs">{why}</p>}
           {found.length > 0 && <p className="mt-0.5 break-all text-xs text-muted-foreground">Runs {found[0]}{found.length > 1 && ` and ${found.length - 1} more`}</p>}
         </div>
         <p className="shrink-0 text-right tabular-nums lg:hidden">{price}</p>
@@ -120,7 +122,7 @@ function otherText(whatIf, money) {
     .join('. ');
 }
 
-function Pool({ pool, info, whole, money, text, link }) {
+function Pool({ pool, why, info, whole, money, text, link }) {
   const pods = pool.nodes.reduce((sum, n) => sum + n.podCount, 0);
   const taints = (info?.taints || []).map((t) => `${t.key}${t.value ? `=${t.value}` : ''}:${t.effect}`);
   const other = whole ? otherText(info?.capacityWhatIf, money) : ''; // it is about all its nodes
@@ -145,10 +147,27 @@ function Pool({ pool, info, whole, money, text, link }) {
           <span>Node</span><span>CPU</span><span>Memory</span><span>Pods</span><span className="text-right">Cost a month</span>
         </div>
         <ul className="divide-y" aria-label={`Nodes of ${pool.name || 'no NodePool'}`}>
-          {pool.nodes.map((n) => <NodeRow key={n.name} node={n} money={money} text={text} link={link} />)}
+          {pool.nodes.map((n) => <NodeRow key={n.name} node={n} why={why.get(n.name)} money={money} text={text} link={link} />)}
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+function usageText({ usage, usageLoading }) {
+  if (usage) return `Really used: ${usage.window} for each pod, added up.`;
+  return usageLoading ? 'What pods really use is still being read.' : 'What pods really use is not known: it needs Prometheus or metrics-server.';
+}
+
+// Named is a sentence about some nodes: what they cost, and the first few.
+function Named({ nodes, money, link, children }) {
+  const { cost } = costOf(nodes);
+  return (
+    <p className="text-sm">
+      {children}{cost > 0 && `, for ${money(cost)} a month`}:{' '}
+      {nodes.slice(0, NAMED).map((n, i) => <React.Fragment key={n.name}>{i > 0 && ', '}{link(`/cluster/topology?node=${encodeURIComponent(n.name)}`, shortName(n.name))}</React.Fragment>)}
+      {nodes.length > NAMED && ` and ${nodes.length - NAMED} more`}.
+    </p>
   );
 }
 
@@ -157,14 +176,18 @@ function Pool({ pool, info, whole, money, text, link }) {
 export default function NodesPage({ onOpenPath }) {
   const [data, setData] = useState(null);
   const [pools, setPools] = useState([]);
+  const [costs, setCosts] = useState(null);
+  const [holds, setHolds] = useState(null);
   const [error, setError] = useState(null);
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.value));
   const [text, setText] = useUrlParam('find');
 
   const load = useCallback(async () => {
-    // Taints and the other price are extra: the page works without them, as
-    // in a cluster without Karpenter.
+    // Taints, the other price and why a node is there are extra: the page works
+    // without them, as in a cluster without Karpenter.
     axios.get(`${API_URL}/api/v1/nodepools`).then((res) => setPools(res.data.nodepools || [])).catch(() => {});
+    axios.get(`${API_URL}/api/v1/costs`).then((res) => setCosts(res.data)).catch(() => {});
+    axios.get(`${API_URL}/api/v1/disruptions/holds`).then((res) => setHolds(res.data)).catch(() => {});
     try {
       const res = await axios.get(`${API_URL}/api/v1/topology`, { params: { maxPodsPerNode: 1000 } });
       setData(res.data);
@@ -177,6 +200,7 @@ export default function NodesPage({ onOpenPath }) {
 
   const nodes = useMemo(() => (data?.nodes || []).map((n) => ({ ...n, pods: n.pods || [], podCount: n.podCount || 0 })), [data]);
   const groups = useMemo(() => poolsOf(nodes, { text, sort }), [nodes, text, sort]);
+  const why = useMemo(() => whyNodes(costs, holds), [costs, holds]);
 
   if (!data) {
     return error
@@ -190,6 +214,7 @@ export default function NodesPage({ onOpenPath }) {
   const money = (v) => formatCurrency(v, data.currency);
   const { cost, unpriced } = costOf(nodes);
   const spare = nodes.filter((n) => verdict(n));
+  const fits = nodes.filter((n) => !verdict(n) && spareNodes(costs).includes(n.name));
   const shown = groups.reduce((sum, g) => sum + g.nodes.length, 0);
   const link = (path, label) => (
     <a href={path} className="text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
@@ -202,15 +227,10 @@ export default function NodesPage({ onOpenPath }) {
           <CardTitle>{plural(nodes.length, 'node')}{cost > 0 && `, ${money(cost)} a month`}</CardTitle>
           <p className="text-sm text-muted-foreground">
             {unpriced > 0 && cost > 0 && `${plural(unpriced, 'node')} without a price ${unpriced === 1 ? 'is' : 'are'} not in the total. `}
-            {data.usage ? `Really used: ${data.usage.window} for each pod, added up.` : 'What pods really use is not known: it needs Prometheus or metrics-server.'}
+            {usageText(data)}
           </p>
-          {spare.length > 0 && (
-            <p className="text-sm">
-              {spare.length === 1 ? '1 node is' : `${spare.length} nodes are`} mostly free{costOf(spare).cost > 0 && `, for ${money(costOf(spare).cost)} a month`}:{' '}
-              {spare.slice(0, NAMED).map((n, i) => <React.Fragment key={n.name}>{i > 0 && ', '}{link(`/cluster/topology?node=${encodeURIComponent(n.name)}`, shortName(n.name))}</React.Fragment>)}
-              {spare.length > NAMED && ` and ${spare.length - NAMED} more`}.
-            </p>
-          )}
+          {spare.length > 0 && <Named nodes={spare} money={money} link={link}>{spare.length === 1 ? '1 node is' : `${spare.length} nodes are`} mostly free</Named>}
+          {fits.length > 0 && <Named nodes={fits} money={money} link={link}>The pods of {plural(fits.length, 'node')} fit on the others</Named>}
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
           <Legend />
           <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -223,8 +243,9 @@ export default function NodesPage({ onOpenPath }) {
       </Card>
       {groups.length === 0 && <p className="text-sm text-muted-foreground">No node matches.</p>}
       {groups.map((g) => (
-        <Pool key={g.name} pool={g} info={pools.find((p) => p.name === g.name)} whole={shown === nodes.length} money={money} text={text} link={link} />
+        <Pool key={g.name} pool={g} why={why} info={pools.find((p) => p.name === g.name)} whole={shown === nodes.length} money={money} text={text} link={link} />
       ))}
+      {why.size > 0 && <p className="text-xs text-muted-foreground">{WHY_NOTE}</p>}
     </div>
   );
 }

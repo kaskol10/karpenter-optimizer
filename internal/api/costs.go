@@ -112,7 +112,7 @@ type WorkloadCost struct {
 	// Quiet is set when its pods hardly got any traffic for days.
 	Quiet *QuietTime `json:"quiet,omitempty"`
 	// Keeps is the nodes that could go without this workload, on top of those
-	// that could go already. nil when there are none, or it was not looked at.
+	// that could go already (CostReport.Spare). nil when there are none, or it was not looked at.
 	Keeps *NodesToSpare `json:"keeps,omitempty"`
 }
 
@@ -158,6 +158,9 @@ type CostReport struct {
 	Recorded   *CostPeriod     `json:"recorded,omitempty"`
 	Namespaces []NamespaceCost `json:"namespaces"`
 	FreeRoom   []FreeRoom      `json:"freeRoom"`
+	// Spare is the nodes that could go already: their pods fit on the others.
+	// Jobs are left out. nil when there are none, or it was not looked at.
+	Spare *NodesToSpare `json:"spare,omitempty"`
 	// GPU is nil without GPU nodes that have a price. It is part of
 	// NodesPerMonth, not another amount.
 	GPU           *GPUCost `json:"gpu,omitempty"`
@@ -172,10 +175,9 @@ type CostReport struct {
 	carbon    *CarbonReport
 	carbonErr error
 	// quietKeeps is the same for all the quiet workloads together.
-	quietKeeps   *NodesToSpare
-	spareAlready int  // nodes that could go already, not counted in it
-	keepsKnown   bool // there are Karpenter nodes to work it out for
-	complete     bool // nodes and volumes could be read and priced
+	quietKeeps *NodesToSpare
+	keepsKnown bool // there are Karpenter nodes to work it out for
+	complete   bool // nodes and volumes could be read and priced
 }
 
 // GPUCost is what the GPU nodes cost, and how much their GPUs work.

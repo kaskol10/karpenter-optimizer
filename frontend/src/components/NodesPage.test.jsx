@@ -64,6 +64,19 @@ describe('NodesPage', () => {
     expect(screen.getByText('No node matches.')).toBeInTheDocument();
   });
 
+  test('says why a node is there, and that use is still being read', async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.endsWith('/costs')) return Promise.resolve({ data: { spare: { nodes: 1, names: ['a.example.internal'] }, namespaces: [{ name: 'shop', workloads: [{ name: 'big', keeps: { nodes: 1, names: ['down.example.internal'] } }] }] } });
+      if (url.endsWith('/holds')) return Promise.resolve({ data: { nodes: [{ name: 'a.example.internal', why: 'budget', holds: [{ kind: 'budget', object: 'shop/db', covers: 1 }] }] } });
+      return Promise.resolve({ data: url.endsWith('/nodepools') ? { nodepools } : { ...topology, usage: null, usageLoading: true } });
+    });
+    render(<NodesPage />);
+    expect(await screen.findByText(/It stays because of the disruption budget shop\/db \(for 1 pod\)/)).toBeInTheDocument();
+    expect(screen.getByText(/The pods of 1 node fit on the others, for \$73.00 a month/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Nodes of other' })).toHaveTextContent('Could go without shop/big.');
+    expect(screen.getByText(/is still being read/)).toBeInTheDocument();
+  });
+
   test('works without NodePools and without use, and says when it fails', async () => {
     axios.get.mockImplementation((url) => (url.endsWith('/nodepools') ? Promise.reject(new Error('no Karpenter')) : Promise.resolve({ data: { ...topology, usage: null } })));
     const { unmount } = render(<NodesPage />);
