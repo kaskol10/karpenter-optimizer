@@ -99,6 +99,7 @@ type attentionInput struct {
 	deadPods    map[string][]kubernetes.PodInfo // by node, only nodes that are down
 	pending     []kubernetes.PendingPod
 	restarts    []kubernetes.ContainerRestart
+	notReady    []kubernetes.NotReadyPod
 	disruptions []kubernetes.NodeDisruptionInfo
 	serving     []llmhealth.PodHealth
 	gateway     *litellm.GatewayHealth
@@ -178,7 +179,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 		}
 	})
 	wg.Go(func() { in.pending, pendingErr = s.k8sClient.ListPendingPods(ctx) })
-	wg.Go(func() { in.restarts, restartsErr = s.k8sClient.ListRestarts(ctx) })
+	wg.Go(func() { in.restarts, in.notReady, restartsErr = s.k8sClient.ListRestarts(ctx) })
 	wg.Go(func() { in.disruptions, disruptionsErr = s.k8sClient.GetNodeDisruptions(ctx, 24) })
 	wg.Go(func() { in.storage, storageErr = s.storageReport(ctx) })
 	wg.Go(func() { in.serving, servingErr = s.servingHealth(ctx) })
