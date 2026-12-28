@@ -343,9 +343,17 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 
 	var b strings.Builder
 	var total, current float64
-	var rest []string
+	var rest, empty []string
 	for _, r := range recs {
 		current += r.CurrentCost
+		if !r.HasRecommendation && r.NearlyEmpty {
+			cost := ""
+			if !r.CurrentCostUnknown {
+				cost = fmt.Sprintf(", %s%.0f a month", currency, r.CurrentCost*hoursPerMonth)
+			}
+			empty = append(empty, fmt.Sprintf("%s (%s%s)", r.NodePoolName, count(r.CurrentNodes, "node"), cost))
+			continue
+		}
 		if !r.HasRecommendation {
 			rest = append(rest, r.NodePoolName)
 			continue
@@ -358,8 +366,11 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 	if total > 0 {
 		head = fmt.Sprintf("Estimated saving: %s%.0f a month, of %s%.0f the NodePools cost now.\n", currency, total*hoursPerMonth, currency, current*hoursPerMonth)
 	}
+	if len(empty) > 0 {
+		fmt.Fprintf(&b, "Nearly empty, and no cheaper type would help: %s. What could be saved is the nodes themselves, if their pods can run somewhere else.\n", strings.Join(empty, ", "))
+	}
 	if len(rest) > 0 {
-		fmt.Fprintf(&b, "Leave as they are: %s.\n", strings.Join(rest, ", "))
+		fmt.Fprintf(&b, "No change proposed: %s.\n", strings.Join(rest, ", "))
 	}
 	fmt.Fprintf(&b, "Worked out at %s. Ask for one NodePool to get the reasons and the YAML change. See them: %s\n", res.asOf.UTC().Format(time.RFC3339), link("/optimize/recommendations"))
 	return head + b.String(), nil

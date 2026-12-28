@@ -570,7 +570,7 @@ function App() {
 
           {/* Recommendations Tab */}
           {activeTab === 'recommendations' && (
-            <RecommendationsPage canExplain={Boolean(config?.llm?.configured || config?.ollama?.configured)} />
+            <RecommendationsPage onOpenPath={openPath} canExplain={Boolean(config?.llm?.configured || config?.ollama?.configured)} />
           )}
           </Suspense>
         </div>

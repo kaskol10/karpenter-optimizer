@@ -51,6 +51,20 @@ describe('RecommendationsPage', () => {
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 
+  test('a nearly empty NodePool is not one to leave as it is', async () => {
+    const idle = { nodePoolName: 'batch', hasRecommendation: false, nearlyEmpty: true, currentCost: 0.1, reasoning: 'It is nearly empty.' };
+    axios.get.mockResolvedValue({ data: { ...data, nodePools: [idle, { ...idle, nodePoolName: 'odd', currentCostUnknown: true }, ...data.nodePools] } });
+    const onOpenPath = vi.fn();
+    render(<RecommendationsPage onOpenPath={onOpenPath} />);
+    expect(await screen.findByText('Nearly empty')).toBeInTheDocument();
+    const [batch, odd] = screen.getAllByRole('link', { name: 'See what runs there' }).map((l) => l.closest('li'));
+    expect(batch).toHaveTextContent('batch: $73.00 a month');
+    expect(odd).not.toHaveTextContent('a month');
+    await userEvent.click(within(batch).getByRole('link'));
+    expect(onOpenPath).toHaveBeenCalledWith('/cluster/topology?pool=batch');
+    expect(screen.getByText('No change proposed')).toBeInTheDocument();
+  });
+
   test('works out again and explains only when asked', async () => {
     axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/recommendations') ? { recommendations: [{ nodePoolName: 'general', aiReasoning: 'because' }] } : data }));
     render(<RecommendationsPage canExplain />);

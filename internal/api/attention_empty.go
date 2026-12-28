@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/recommender"
 )
 
 const (
 	// A node is nearly empty when its pods request, and use, less than this
 	// part of its CPU and of its memory.
-	nearlyEmptyShare = 0.2
+	nearlyEmptyShare = recommender.NearlyEmptyShare
 	// nearlyEmptyAge leaves out nodes Karpenter may still fill or remove.
 	nearlyEmptyAge = 24 * time.Hour
 )

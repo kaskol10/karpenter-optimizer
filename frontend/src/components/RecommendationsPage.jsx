@@ -44,8 +44,8 @@ function BeforeAfter({ rec, currency }) {
         <tbody>
           {rows.map(([label, now, next]) => (
             <tr key={label} className="border-t align-top">
-              <th scope="row" className="whitespace-nowrap py-1.5 pr-4 text-left font-normal text-muted-foreground">{label}</th>
-              <td className="py-1.5 pr-4">{now}</td>
+              <th scope="row" className="py-1.5 pr-2 text-left sm:whitespace-nowrap sm:pr-4 font-normal text-muted-foreground">{label}</th>
+              <td className="py-1.5 pr-2 sm:pr-4">{now}</td>
               <td className="py-1.5 font-medium">{next}</td>
             </tr>
           ))}
@@ -143,10 +143,20 @@ function RecommendationCard({ rec, explanation, focused }) {
   );
 }
 
+function PoolLink({ pool, onOpenPath }) {
+  const path = `/cluster/topology?pool=${encodeURIComponent(pool)}`;
+  const open = (e) => {
+    if (!onOpenPath || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    onOpenPath(path);
+  };
+  return <a href={path} onClick={open} className="text-primary hover:underline">See what runs there</a>;
+}
+
 // RecommendationsPage lists what each NodePool could run on for less: before
 // and after, what could go wrong, and the NodePool change to make. Read-only.
 // canExplain is true when a language model is configured.
-export default function RecommendationsPage({ canExplain = false }) {
+export default function RecommendationsPage({ canExplain = false, onOpenPath }) {
   const currency = useCurrencyFormatter();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -190,7 +200,8 @@ export default function RecommendationsPage({ canExplain = false }) {
 
   const pools = data?.nodePools || [];
   const found = pools.filter((r) => r.hasRecommendation).sort((a, b) => b.costSavings - a.costSavings);
-  const rest = pools.filter((r) => !r.hasRecommendation);
+  const empty = pools.filter((r) => !r.hasRecommendation && r.nearlyEmpty);
+  const rest = pools.filter((r) => !r.hasRecommendation && !r.nearlyEmpty);
   const cost = data?.cost;
 
   return (
@@ -251,9 +262,32 @@ export default function RecommendationsPage({ canExplain = false }) {
         </div>
       )}
 
+      {empty.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg">Nearly empty</CardTitle>
+            <p className="text-sm text-muted-foreground">No cheaper type is proposed, but these nodes cost money and hold little.</p>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {empty.map((r) => (
+                <li key={r.nodePoolName} className="space-y-1 py-2 text-sm">
+                  <p>
+                    <span className="font-medium">{r.nodePoolName}</span>
+                    {!r.currentCostUnknown && `: ${currency(r.currentCost * HOURS_PER_MONTH)} a month`}
+                  </p>
+                  <p className="text-muted-foreground">{r.reasoning}</p>
+                  <PoolLink pool={r.nodePoolName} onOpenPath={onOpenPath} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       {rest.length > 0 && (
         <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-lg">Leave as they are</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-lg">No change proposed</CardTitle></CardHeader>
           <CardContent>
             <ul className="divide-y">
               {rest.map((r) => (

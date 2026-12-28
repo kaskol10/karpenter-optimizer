@@ -17,6 +17,10 @@ import (
 	"github.com/karpenter-optimizer/internal/usage"
 )
 
+// NearlyEmptyShare is the part of its CPU, and of its memory, below which a
+// pool, or a node, counts as nearly empty.
+const NearlyEmptyShare = 0.2
+
 // NodePoolCapacityRecommendation represents a recommendation based on actual node capacity
 type NodePoolCapacityRecommendation struct {
 	NodePoolName             string             `json:"nodePoolName"`
@@ -43,6 +47,7 @@ type NodePoolCapacityRecommendation struct {
 	CapacityType             string             `json:"capacityType"`
 	Taints                   []kubernetes.Taint `json:"taints,omitempty"`        // Node taints
 	HasRecommendation        bool               `json:"hasRecommendation"`       // true if a cost-saving recommendation exists
+	NearlyEmpty              bool               `json:"nearlyEmpty,omitempty"`   // pods request, and use, under 20% of the CPU and of the memory
 	PricingSource            PricingSource      `json:"pricingSource,omitempty"` // least certain price in either cost
 	Interruption             string             `json:"interruption,omitempty"`  // how often AWS took back the recommended type last month ("5-10%"), Spot only
 	UsedCPU                  float64            `json:"usedCPU,omitempty"`       // cores the pods really use, when a usage source exists
@@ -225,6 +230,10 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 		}
 
 		demand := demandOf(withPods, snap)
+		// Nodes with GPUs, or whose pods could not be read, are not called empty.
+		nearlyEmpty := demand.skip == "" &&
+			smallPart(max(currentCPUUsed, demand.usedCPU), currentCPUCapacity) &&
+			smallPart(max(currentMemoryUsed, demand.usedMemory), currentMemoryCapacity)
 		if rules, unchecked := instanceRulesOf(np.RawRequirements); unchecked == "" {
 			demand.rules = rules
 		} else if demand.skip == "" {
@@ -270,8 +279,8 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			}
 
 			currencySymbol := CurrencySymbol(r.config)
-			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
-				np.CurrentNodes, currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
+			reasoning = fmt.Sprintf("Current setup: %s providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
+				nodesText(np.CurrentNodes), currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
 			reasoning += fmt.Sprintf("Recommended: %d x %s (%s) providing %.1f CPU cores and %.1f GiB memory at %s%.2f/hr.%s ",
 				bestNodes, best.instanceType, bestCapacityType, recommendedTotalCPU, recommendedTotalMemory, currencySymbol, bestCost, capacityTypeNote)
 			reasoning += fmt.Sprintf("Potential savings: %s%.2f/hr (%.1f%%). ",
@@ -294,8 +303,8 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			recommendedTotalMemory = currentMemoryCapacity
 
 			currencySymbol := CurrencySymbol(r.config)
-			reasoning = fmt.Sprintf("Current setup: %d nodes providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
-				np.CurrentNodes, currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
+			reasoning = fmt.Sprintf("Current setup: %s providing %.1f CPU cores (%.1f%% requested) and %.1f GiB memory (%.1f%% requested) at %s%.2f/hr. ",
+				nodesText(np.CurrentNodes), currentCPUCapacity, cpuUtilization, currentMemoryCapacity, memoryUtilization, currencySymbol, currentCost)
 			switch {
 			case demand.skip != "":
 				reasoning += demand.skip
@@ -303,6 +312,13 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 				reasoning += "Some nodes have no known price, so no saving can be worked out."
 			default:
 				reasoning += fmt.Sprintf("No instance type the NodePool allows is at least %.0f%% cheaper.", minSavingsPercent)
+			}
+			if nearlyEmpty {
+				what := "the nodes themselves, if their pods"
+				if np.CurrentNodes == 1 {
+					what = "the node itself, if its pods"
+				}
+				reasoning += fmt.Sprintf(" It is nearly empty: what could be saved is %s can run somewhere else.", what)
 			}
 
 			if progressCallback != nil {
@@ -339,6 +355,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			CapacityType:             bestCapacityType,
 			Taints:                   np.Taints,
 			HasRecommendation:        hasRecommendation,
+			NearlyEmpty:              nearlyEmpty,
 			AlternativeInstanceTypes: best.alternatives,
 			PricingSource:            CombinePricingSources(pricingSource, best.source),
 			UsedCPU:                  demand.usedCPU,
@@ -367,6 +384,18 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 	}
 
 	return recommendations, nil
+}
+
+// smallPart is whether part is under NearlyEmptyShare of a known whole.
+func smallPart(part, whole float64) bool {
+	return whole > 0 && part < whole*NearlyEmptyShare
+}
+
+func nodesText(n int) string {
+	if n == 1 {
+		return "1 node"
+	}
+	return fmt.Sprintf("%d nodes", n)
 }
 
 // generateAIReasoning generates an AI-enhanced explanation from the base reasoning
