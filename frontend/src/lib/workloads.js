@@ -16,6 +16,7 @@ const typeId = (type) => (NAMES[type] ? type : 'other');
 
 export const SORTS = [
   { value: 'cost', label: 'Costs the most', by: (w) => w.costPerMonth },
+  { value: 'footprint', label: 'Largest footprint', by: (w) => w.kgPerMonth || 0 },
   { value: 'cpu', label: 'Uses the most CPU', by: (w) => w.cpuUsed },
   { value: 'memory', label: 'Uses the most memory', by: (w) => w.memoryUsed },
   { value: 'volumes', label: 'Largest volumes', by: (w) => w.volumeGiB || 0 },
@@ -25,6 +26,14 @@ export const SORTS = [
 export const allWorkloads = (data) => data.namespaces.flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })));
 
 const key = (w) => `${w.namespace}/${w.name}`;
+
+// withFootprint adds the estimated kilograms of CO₂e a month to each workload
+// (/footprint/workloads). Those on nodes without an estimate get none.
+export function withFootprint(workloads, footprint) {
+  if (!footprint) return workloads;
+  const kg = new Map(footprint.workloads.map((w) => [key(w), w.kgPerMonth]));
+  return workloads.map((w) => ({ ...w, kgPerMonth: kg.get(key(w)) || 0 }));
+}
 
 export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost' } = {}) {
   const t = text.trim().toLowerCase();
@@ -40,7 +49,7 @@ export function typesOf(workloads) {
   return TYPES.filter((t) => t.id === 'all' || there.has(t.id));
 }
 
-const SUMS = ['costPerMonth', 'pods', 'cpuRequested', 'memoryRequested', 'measuredPods', 'cpuUsed', 'memoryUsed', 'measuredCpuRequested', 'measuredMemoryRequested', 'volumeGiB', 'measuredVolumeGiB', 'volumeUsedGiB', 'unpriced'];
+const SUMS = ['costPerMonth', 'kgPerMonth', 'pods', 'cpuRequested', 'memoryRequested', 'measuredPods', 'cpuUsed', 'memoryUsed', 'measuredCpuRequested', 'measuredMemoryRequested', 'volumeGiB', 'measuredVolumeGiB', 'volumeUsedGiB', 'unpriced'];
 
 // totals adds up the rows given, all of them and not only those on screen.
 export function totals(rows) {
