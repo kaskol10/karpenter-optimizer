@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/karpenter-optimizer/internal/kubernetes"
@@ -20,6 +21,12 @@ const (
 	// today shows up when Kubernetes holds it back.
 	restartRecent = 24 * time.Hour
 	manyRestarts  = 5
+	// A series has ended when the container has now run this many times longer
+	// than it did between two restarts, and for at least an hour.
+	quietTimes = 3
+	quietLeast = time.Hour
+	// notReadyLeast is how long a pod may take to become ready.
+	notReadyLeast = 15 * time.Minute
 	// This many pods that stop within togetherSpan, in more than one namespace,
 	// have one cause between them.
 	togetherPods = 4
@@ -35,7 +42,7 @@ func restartItems(in attentionInput) []AttentionItem {
 		switch {
 		case r.Reason == "OOMKilled" && (r.Waiting || ago <= oomRecent):
 			oom = append(oom, r)
-		case r.Waiting, r.Restarts >= manyRestarts && ago <= restartRecent && float64(r.Restarts) >= in.now.Sub(r.PodSince).Hours()/24:
+		case r.Waiting, r.Restarts >= manyRestarts && ago <= restartRecent && float64(r.Restarts) >= in.now.Sub(r.PodSince).Hours()/24 && !quiet(r, ago):
 			again = append(again, r)
 		}
 	}
@@ -83,6 +90,12 @@ func restartItems(in attentionInput) []AttentionItem {
 		if r.Waiting {
 			text += ". It is down now, waiting for the next try"
 		}
+		if r.Probe != nil {
+			text += ". " + probeText(r.Probe) + ", and Kubernetes restarts it for that"
+			if r.Probe.Slow {
+				text += ". If the app is only slow, give the probe more time (timeoutSeconds) or the app more CPU"
+			}
+		}
 		return text + "."
 	})
 	add("oom-killed", fmt.Sprintf("%s ran out of memory", count(len(oom), "container")), oom, func(r kubernetes.ContainerRestart) string {
@@ -100,10 +113,86 @@ func restartItems(in attentionInput) []AttentionItem {
 		}
 		return text + "."
 	})
+	if item := notReadyItem(in, again); item != nil {
+		items = append(items, *item)
+	}
 	if item := togetherItem(in); item != nil {
 		items = append(items, *item)
 	}
 	return items
+}
+
+// quiet is true when a series of restarts has ended: a container that failed a
+// few times while its database started, and has run well since.
+func quiet(r kubernetes.ContainerRestart, ago time.Duration) bool {
+	between := r.StoppedAt.Sub(r.PodSince) / time.Duration(r.Restarts)
+	return ago > max(quietTimes*between, quietLeast)
+}
+
+// probeText says how often a probe failed and why.
+func probeText(p *kubernetes.ProbeFailure) string {
+	text := fmt.Sprintf("Its %s probe failed %s", strings.ToLower(p.Kind), count(p.Times, "time"))
+	if p.Times > 1 {
+		text += " in " + spanText(p.Last.Sub(p.First))
+	}
+	switch {
+	case p.Slow && p.TimeoutSeconds > 0:
+		text += ": no answer within " + count(p.TimeoutSeconds, "second")
+	case p.Slow:
+		text += ": no answer in time"
+	case p.Cause != "":
+		text += ": " + p.Cause
+	}
+	return text
+}
+
+// notReadyItem names the pods that run and cost, but get no traffic. A pod that
+// keeps restarting is already listed for that.
+func notReadyItem(in attentionInput, again []kubernetes.ContainerRestart) *AttentionItem {
+	listed := map[string]bool{}
+	for _, r := range again {
+		listed[r.Namespace+"/"+r.Pod] = true
+	}
+	var pods []kubernetes.NotReadyPod
+	for _, p := range in.notReady {
+		if in.now.Sub(p.Since) >= notReadyLeast && !listed[p.Namespace+"/"+p.Pod] {
+			pods = append(pods, p)
+		}
+	}
+	if len(pods) == 0 {
+		return nil
+	}
+	sort.Slice(pods, func(i, j int) bool {
+		a, b := pods[i], pods[j]
+		if !a.Since.Equal(b.Since) {
+			return a.Since.Before(b.Since)
+		}
+		return a.Namespace+"/"+a.Pod < b.Namespace+"/"+b.Pod
+	})
+	title := "1 pod runs but is not ready"
+	if len(pods) > 1 {
+		title = fmt.Sprintf("%d pods run but are not ready", len(pods))
+	}
+	item := &AttentionItem{
+		ID: "not-ready", Kind: "not-ready", Severity: severityWarning, Basis: basisMeasured, Title: title, Action: "See the pod",
+		Since: pods[0].Since.UTC().Format(time.RFC3339),
+		Path:  "/cluster/topology?" + url.Values{"node": {pods[0].Node}, "pod": {pods[0].Namespace + "/" + pods[0].Pod}}.Encode(),
+	}
+	for _, p := range pods[:min(len(pods), maxNames)] {
+		name := p.Namespace + "/" + p.Pod
+		if !p.Alone {
+			name += " (" + p.Container + ")"
+		}
+		text := name + ": not ready for " + spanText(in.now.Sub(p.Since)) + ", so its Services send it nothing."
+		if p.Probe != nil {
+			text += " " + probeText(p.Probe) + "."
+		}
+		item.Evidence = append(item.Evidence, text)
+	}
+	if more := len(pods) - maxNames; more > 0 {
+		item.Evidence = append(item.Evidence, fmt.Sprintf("And %d more.", more))
+	}
+	return item
 }
 
 // togetherItem is about the containers that stopped within minutes of each
