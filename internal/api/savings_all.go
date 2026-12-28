@@ -25,7 +25,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, cheaper-nodes, right-size, unused-volumes
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, cheaper-nodes, right-size, unused-volumes, large-volumes
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -60,6 +60,7 @@ type allSavingsCache struct {
 type savingsInput struct {
 	symbol    string
 	costs     *CostReport
+	storage   *StorageReport
 	requests  *RequestReport
 	attention *AttentionReport
 	pools     []recommender.NodePoolCapacityRecommendation
@@ -68,7 +69,7 @@ type savingsInput struct {
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, nearly empty nodes, cheaper nodes per NodePool, requests that fit what is used, and volumes no pod uses, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, nearly empty nodes, cheaper nodes per NodePool, requests that fit what is used, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -98,6 +99,8 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	var costErr, requestErr error
 	var wg sync.WaitGroup
 	wg.Go(func() { in.costs, costErr = s.costReport(ctx) })
+	// Costs reads it too, and says so when it cannot.
+	wg.Go(func() { in.storage, _ = s.storageReport(ctx) })
 	wg.Go(func() { in.requests, requestErr = s.requestReport(ctx) })
 	wg.Go(func() { in.attention = s.attentionReport(ctx) })
 	if s.hasKarpenter() {
@@ -204,6 +207,22 @@ func listSavings(in savingsInput) []Saving {
 			How:    "Delete the ones nobody needs.",
 			Mind:   []string{"A job, or a workload scaled to zero, may still need its volume. A deleted volume does not come back."},
 			Action: "See the volumes", Path: pathTo("/cluster/storage", "show", "unused"),
+		})
+	}
+	if in.storage != nil {
+		sum := in.storage.Summary
+		title := "1 volume is far larger than its data"
+		if sum.Oversized != 1 {
+			title = count(sum.Oversized, "volume") + " are far larger than their data"
+		}
+		add(Saving{
+			Kind: "large-volumes", Title: title, PerMonth: sum.OversizedSavePerMonth,
+			How: "Copy the data to a smaller volume. A volume can grow but not shrink.",
+			Mind: []string{
+				fmt.Sprintf("Each would keep room for twice its data now and %d days of growth, at least %.0f GiB. The growth is read from %s only.", growthRoomDays, volumeMinGiB, count(sum.GrowthDays, "day")),
+				"What uses a volume stops while its data is copied, unless it can replace its replicas one by one.",
+			},
+			Action: "See the volumes", Path: pathTo("/cluster/storage", "show", "large"),
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PerMonth > out[j].PerMonth })

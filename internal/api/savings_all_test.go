@@ -15,6 +15,7 @@ import (
 func savingsExample() savingsInput {
 	return savingsInput{
 		costs:    &CostReport{UnusedVolumesPerMonth: 4, Namespaces: []NamespaceCost{{Name: "shop", UnusedVolumes: 2}, {Name: "ops", UnusedVolumes: 1}}},
+		storage:  &StorageReport{Summary: StorageSummary{Oversized: 2, OversizedSavePerMonth: 3, GrowthDays: 5}},
 		requests: &RequestReport{Days: 5, SpareNow: NodesToSpare{Nodes: 1, CostPerMonth: 40}, SpareAfter: NodesToSpare{Nodes: 2, CostPerMonth: 90}},
 		attention: &AttentionReport{Items: []AttentionItem{
 			{Kind: "gpu-quiet", Title: "The GPUs of node gpu-1 worked 2% of the last 24 hours", CostPerHour: 1, Path: "/gpu"},
@@ -37,7 +38,7 @@ func TestListSavings(t *testing.T) {
 		kind  string
 		month float64
 		upTo  bool
-	}{{"quiet-gpu", 730, true}, {"idle-gpu", 365, true}, {"empty-node", 73, true}, {"right-size", 50, false}, {"cheaper-nodes", 36.5, false}, {"unused-volumes", 4, false}}
+	}{{"quiet-gpu", 730, true}, {"idle-gpu", 365, true}, {"empty-node", 73, true}, {"right-size", 50, false}, {"cheaper-nodes", 36.5, false}, {"unused-volumes", 4, false}, {"large-volumes", 3, false}}
 	if len(got) != len(want) {
 		t.Fatalf("%d savings: %+v", len(got), got)
 	}
@@ -54,6 +55,9 @@ func TestListSavings(t *testing.T) {
 	}
 	if got[5].Title != "3 volumes no pod uses" {
 		t.Errorf("volumes: %q", got[5].Title)
+	}
+	if got[6].Title != "2 volumes are far larger than their data" {
+		t.Errorf("large volumes: %q", got[6].Title)
 	}
 
 	// Days that are still being read, or no node that could go, are no saving.

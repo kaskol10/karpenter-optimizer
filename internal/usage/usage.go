@@ -69,6 +69,8 @@ const (
 	// What the kubelet of the node that mounts a volume reports, now.
 	promVolumeUsedQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)`
 	promVolumeSizeQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)`
+	// One reading at each midnight (UTC) of the last week: cheap, also for a small Prometheus.
+	promVolumeDaysQuery = `(max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes))[7d:1d]`
 )
 
 // Prometheus reads usage from a Prometheus HTTP API.
@@ -148,55 +150,71 @@ type promSample struct {
 
 // query runs an instant query and returns its vector result.
 func (p *Prometheus) query(ctx context.Context, q string) ([]promSample, error) {
+	var result []struct {
+		Metric map[string]string `json:"metric"`
+		Value  [2]any            `json:"value"`
+	}
+	if err := p.ask(ctx, q, "vector", &result); err != nil {
+		return nil, err
+	}
+	out := make([]promSample, 0, len(result))
+	for _, r := range result {
+		if v, ok := promValue(r.Value); ok {
+			out = append(out, promSample{Metric: r.Metric, Value: v})
+		}
+	}
+	return out, nil
+}
+
+// promValue reads the value of a [time, "value"] pair.
+func promValue(pair [2]any) (float64, bool) {
+	s, ok := pair[1].(string)
+	if !ok {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil && !math.IsNaN(v)
+}
+
+// ask runs an instant query and decodes its result, which must be of type kind.
+func (p *Prometheus) ask(ctx context.Context, q, kind string, result any) error {
 	u := p.URL + "/api/v1/query?" + url.Values{"query": {q}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if p.Tenant != "" {
 		req.Header.Set("X-Scope-OrgID", p.Tenant)
 	}
 	resp, err := p.Client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("prometheus query: %w", err)
+		return fmt.Errorf("prometheus query: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("prometheus query: HTTP %d", resp.StatusCode)
+		return fmt.Errorf("prometheus query: HTTP %d", resp.StatusCode)
 	}
 	var body struct {
 		Status string `json:"status"`
 		Error  string `json:"error"`
 		Data   struct {
-			ResultType string `json:"resultType"`
-			Result     []struct {
-				Metric map[string]string `json:"metric"`
-				Value  [2]any            `json:"value"`
-			} `json:"result"`
+			ResultType string          `json:"resultType"`
+			Result     json.RawMessage `json:"result"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&body); err != nil {
-		return nil, fmt.Errorf("prometheus query: decode: %w", err)
+		return fmt.Errorf("prometheus query: decode: %w", err)
 	}
 	if body.Status != "success" {
-		return nil, fmt.Errorf("prometheus query: %s", body.Error)
+		return fmt.Errorf("prometheus query: %s", body.Error)
 	}
-	if body.Data.ResultType != "vector" {
-		return nil, fmt.Errorf("prometheus query: unexpected result type %q", body.Data.ResultType)
+	if body.Data.ResultType != kind {
+		return fmt.Errorf("prometheus query: unexpected result type %q", body.Data.ResultType)
 	}
-	out := make([]promSample, 0, len(body.Data.Result))
-	for _, r := range body.Data.Result {
-		s, ok := r.Value[1].(string)
-		if !ok {
-			continue
-		}
-		v, err := strconv.ParseFloat(s, 64)
-		if err != nil || math.IsNaN(v) {
-			continue
-		}
-		out = append(out, promSample{Metric: r.Metric, Value: v})
+	if err := json.Unmarshal(body.Data.Result, result); err != nil {
+		return fmt.Errorf("prometheus query: decode: %w", err)
 	}
-	return out, nil
+	return nil
 }
 
 // VolumeUsage is how full the file system of a volume is.
@@ -225,6 +243,28 @@ func (p *Prometheus) Volumes(ctx context.Context) (map[string]VolumeUsage, error
 	for _, s := range used {
 		if size := bySize[key(s)]; size > 0 {
 			out[key(s)] = VolumeUsage{UsedGiB: s.Value / (1 << 30), SizeGiB: size}
+		}
+	}
+	return out, nil
+}
+
+// VolumeDays reads how much each mounted volume held at the midnights (UTC) of
+// the last week, in GiB and the oldest first, keyed "namespace/claim".
+func (p *Prometheus) VolumeDays(ctx context.Context) (map[string][]float64, error) {
+	var result []struct {
+		Metric map[string]string `json:"metric"`
+		Values [][2]any          `json:"values"`
+	}
+	if err := p.ask(ctx, promVolumeDaysQuery, "matrix", &result); err != nil {
+		return nil, err
+	}
+	out := map[string][]float64{}
+	for _, r := range result {
+		key := r.Metric["namespace"] + "/" + r.Metric["persistentvolumeclaim"]
+		for _, pair := range r.Values {
+			if v, ok := promValue(pair); ok {
+				out[key] = append(out[key], v/(1<<30))
+			}
 		}
 	}
 	return out, nil
