@@ -149,12 +149,15 @@ func quietSaving(r *CostReport, symbol string) Saving {
 	}
 	worth, less := held, fmt.Sprintf("%s %s%.2f of the cluster. Nodes cost less only when what stops leaves one empty, or a smaller one is enough.", they, symbol, held)
 	if r.keepsKnown {
-		worth, less = volumes, "no more nodes could go"
+		worth, less = volumes, "stopping them only makes room for other pods: no node could go today"
+		if r.spareAlready > 0 {
+			less += ", other than " + count(r.spareAlready, "node") + " that could go already when no job runs"
+		}
 		if k := r.quietKeeps; k != nil {
 			worth += k.CostPerMonth
-			less = fmt.Sprintf("%s could go, for %s%.2f", count(k.Nodes, "node"), symbol, k.CostPerMonth)
+			less = fmt.Sprintf("without them %s could go today, for %s%.2f", count(k.Nodes, "node"), symbol, k.CostPerMonth)
 		}
-		less = fmt.Sprintf("%s %s%.2f of the cluster, but most of that can be room that other pods then take. Without them, %s today.", they, symbol, held, less)
+		less = fmt.Sprintf("%s %s%.2f of the cluster, but %s.", they, symbol, held, less)
 		if volumes >= minSaving {
 			less += fmt.Sprintf(" Deleting their volumes saves %s%.2f.", symbol, volumes)
 		}

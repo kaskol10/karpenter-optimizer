@@ -172,9 +172,10 @@ type CostReport struct {
 	carbon    *CarbonReport
 	carbonErr error
 	// quietKeeps is the same for all the quiet workloads together.
-	quietKeeps *NodesToSpare
-	keepsKnown bool // there are Karpenter nodes to work it out for
-	complete   bool // nodes and volumes could be read and priced
+	quietKeeps   *NodesToSpare
+	spareAlready int  // nodes that could go already, not counted in it
+	keepsKnown   bool // there are Karpenter nodes to work it out for
+	complete     bool // nodes and volumes could be read and priced
 }
 
 // GPUCost is what the GPU nodes cost, and how much their GPUs work.

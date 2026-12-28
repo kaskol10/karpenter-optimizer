@@ -39,6 +39,24 @@ func TestAttachKeeps(t *testing.T) {
 		t.Errorf("the quiet ones keep %+v", r.quietKeeps)
 	}
 
+	// A job of the moment is not what keeps the node: it could go already.
+	job := pod("cron", 6, "job")
+	c := costNode("general", 100, job, pod("small", 1, "deployment"))
+	c.Name = "c"
+	r = report()
+	if attachKeeps(r, []TopologyNode{c, b}); r.spareAlready != 1 || r.quietKeeps != nil {
+		t.Errorf("with a job: %d could go already, the quiet ones keep %+v", r.spareAlready, r.quietKeeps)
+	}
+
+	// Nor does a job hide what a workload keeps.
+	job.Requests.CPUCores = 2
+	d := costNode("general", 100, pod("web", 3, "deployment"), pod("idle-a", 2, "deployment"), pod("idle-b", 2, "deployment"), job)
+	d.Name = "d"
+	r = report()
+	if attachKeeps(r, []TopologyNode{a, d}); r.Namespaces[0].Workloads[0].Keeps == nil || r.quietKeeps == nil {
+		t.Errorf("a job hides what is kept: %+v, %+v", r.Namespaces[0].Workloads[0].Keeps, r.quietKeeps)
+	}
+
 	a.NodePool, b.NodePool = "", ""
 	r = report()
 	if attachKeeps(r, []TopologyNode{a, b}); r.keepsKnown || r.Namespaces[0].Workloads[0].Keeps != nil {

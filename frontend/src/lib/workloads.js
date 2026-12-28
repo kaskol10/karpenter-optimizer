@@ -57,7 +57,7 @@ export function keepsText(w, money) {
   const { nodes, costPerMonth } = w.keeps;
   return `Keeps ${nodes === 1 ? 'a node' : `${nodes} nodes`}: without it, ${money(costPerMonth)} less a month`;
 }
-export const KEEPS_NOTE = 'What a workload keeps is worked out from requests, by zone and architecture, for the ones that cost the most.';
+export const KEEPS_NOTE = 'What a workload keeps is worked out from requests, by zone and architecture and without jobs, for the ones that cost the most.';
 
 // typesOf is the filters that have something to show.
 export function typesOf(workloads) {

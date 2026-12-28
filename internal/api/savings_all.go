@@ -20,8 +20,9 @@ const (
 	allSavingsTimeout = 90 * time.Second
 	minSaving         = 1.0 // a month; less is noise
 
-	// onlyRunsOn marks the evidence that says what ties a workload to a node.
+	// onlyRunsOn and onlyRunOn mark the evidence that says what ties a workload to a node.
 	onlyRunsOn = " only runs on nodes with "
+	onlyRunOn  = " only run on nodes with "
 )
 
 // Saving is one way to pay less.
@@ -172,7 +173,7 @@ func listSavings(in savingsInput) []Saving {
 				x.Kind = "empty-node"
 				x.How = "Let its pods run on other nodes; Karpenter then removes it."
 				for _, e := range item.Evidence {
-					if strings.Contains(e, onlyRunsOn) {
+					if strings.Contains(e, onlyRunsOn) || strings.Contains(e, onlyRunOn) {
 						x.Mind = append(x.Mind, e)
 					}
 				}
