@@ -128,7 +128,7 @@ func TestRestartsSayWhichProbe(t *testing.T) {
 	if len(items) != 2 || items[0].Title != "1 container keeps restarting" || len(items[0].Evidence) != 1 {
 		t.Fatalf("items = %+v", items)
 	}
-	if got, want := items[0].Evidence[0], "shop/web-1: 58 restarts in 4 days, the last 2 hours ago, without an error. Its liveness probe failed 1900 times in 4 days: no answer within 1 second, and Kubernetes restarts it for that. If the app is only slow, give the probe more time (timeoutSeconds) or the app more CPU."; got != want {
+	if got, want := items[0].Evidence[0], "shop/web-1: 58 restarts in 4 days, the last 2 hours ago. Its liveness probe failed at least 1900 times in 4 days: no answer within 1 second, and Kubernetes restarts it for that. If the app is only slow, give the probe more time (timeoutSeconds) or the app more CPU."; got != want {
 		t.Errorf("got %q", got)
 	}
 	i := items[1]
@@ -147,6 +147,9 @@ func TestRestartsSayWhichProbe(t *testing.T) {
 }
 
 func TestProbeText(t *testing.T) {
+	if got := probeText(&kubernetes.ProbeFailure{Kind: "Liveness"}); got != "Its liveness probe failed" {
+		t.Errorf("without a count: %q", got)
+	}
 	if got := probeText(&kubernetes.ProbeFailure{Kind: "Startup", Times: 1, Slow: true}); got != "Its startup probe failed 1 time: no answer in time" {
 		t.Errorf("got %q", got)
 	}

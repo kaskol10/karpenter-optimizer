@@ -49,11 +49,12 @@ type NotReadyPod struct {
 // ProbeFailure is what the events of a pod say about a probe that fails.
 type ProbeFailure struct {
 	Kind           string // Liveness, Readiness or Startup
-	Times          int
+	Times          int    // 0 when only the stop it caused was written down
 	First, Last    time.Time
 	Cause          string // in words, empty when not known
 	Slow           bool   // it did not answer in time
 	TimeoutSeconds int
+	Killed         time.Time // when Kubernetes last stopped the container for it
 }
 
 // probeSettle is how far the last failure can be from the stop it caused: the
@@ -90,53 +91,94 @@ func (c *Client) ListRestarts(ctx context.Context) ([]ContainerRestart, []NotRea
 // probeKey is a probe of one container.
 type probeKey struct{ namespace, pod, container, kind string }
 
-// probeFailures reads the events about probes that fail. Kubernetes keeps an
-// event for about an hour after it was last seen, with its count.
+// probeFailures reads the events about probes that fail, and about containers
+// stopped for that. Kubernetes keeps an event for about an hour after it was last
+// seen, with its count. A kubelet writes only a few events per pod, so the last
+// failures before a stop are often missing: the stop itself says it for certain.
 func (c *Client) probeFailures(ctx context.Context) (map[probeKey]*ProbeFailure, error) {
 	out := map[probeKey]*ProbeFailure{}
 	most := map[probeKey]int{}
-	err := eachPage(func(o metav1.ListOptions) (string, error) {
-		o.FieldSelector = "reason=Unhealthy"
-		l, err := c.clientset.CoreV1().Events("").List(ctx, o)
-		if err != nil {
-			return "", err
+	read := func(reason string, each func(e *corev1.Event, last time.Time, key probeKey)) error {
+		return eachPage(func(o metav1.ListOptions) (string, error) {
+			o.FieldSelector = "reason=" + reason
+			l, err := c.clientset.CoreV1().Events("").List(ctx, o)
+			if err != nil {
+				return "", err
+			}
+			for i := range l.Items {
+				e := &l.Items[i]
+				if e.Reason != reason {
+					continue
+				}
+				last := e.LastTimestamp.Time
+				if last.IsZero() {
+					last = e.EventTime.Time
+				}
+				// spec.containers{app}
+				_, container, _ := strings.Cut(strings.TrimSuffix(e.InvolvedObject.FieldPath, "}"), "{")
+				each(e, last, probeKey{namespace: e.InvolvedObject.Namespace, pod: e.InvolvedObject.Name, container: container})
+			}
+			return l.Continue, nil
+		})
+	}
+	err := read("Unhealthy", func(e *corev1.Event, last time.Time, key probeKey) {
+		kind, message, ok := strings.Cut(e.Message, " probe ")
+		if !ok || (kind != "Liveness" && kind != "Readiness" && kind != "Startup") {
+			return
 		}
-		for i := range l.Items {
-			e := &l.Items[i]
-			kind, message, ok := strings.Cut(e.Message, " probe ")
-			if e.Reason != "Unhealthy" || !ok || (kind != "Liveness" && kind != "Readiness" && kind != "Startup") {
-				continue
-			}
-			first, last, times := e.FirstTimestamp.Time, e.LastTimestamp.Time, max(int(e.Count), 1)
-			if last.IsZero() {
-				last = e.EventTime.Time
-			}
-			if first.IsZero() {
-				first = last
-			}
-			// spec.containers{app}
-			_, container, _ := strings.Cut(strings.TrimSuffix(e.InvolvedObject.FieldPath, "}"), "{")
-			key := probeKey{e.InvolvedObject.Namespace, e.InvolvedObject.Name, container, kind}
-			f := out[key]
-			if f == nil {
-				f = &ProbeFailure{Kind: kind, First: first, Last: last}
-				out[key] = f
-			}
-			f.Times += times
-			if first.Before(f.First) {
-				f.First = first
-			}
-			if last.After(f.Last) {
-				f.Last = last
-			}
-			if times > most[key] { // the usual cause
-				most[key] = times
-				f.Cause, f.Slow = probeCause(message)
-			}
+		key.kind = kind
+		first, times := e.FirstTimestamp.Time, max(int(e.Count), 1)
+		if first.IsZero() {
+			first = last
 		}
-		return l.Continue, nil
+		f := out[key]
+		if f == nil {
+			f = &ProbeFailure{Kind: kind, First: first, Last: last}
+			out[key] = f
+		}
+		f.Times += times
+		if first.Before(f.First) {
+			f.First = first
+		}
+		if last.After(f.Last) {
+			f.Last = last
+		}
+		if times > most[key] { // the usual cause
+			most[key] = times
+			f.Cause, f.Slow = probeCause(message)
+		}
+	})
+	if err != nil {
+		return out, err
+	}
+	err = read("Killing", func(e *corev1.Event, last time.Time, key probeKey) {
+		switch { // "Container app failed liveness probe, will be restarted"
+		case strings.Contains(e.Message, " failed liveness probe"):
+			key.kind = "Liveness"
+		case strings.Contains(e.Message, " failed startup probe"):
+			key.kind = "Startup"
+		default:
+			return
+		}
+		f := out[key]
+		if f == nil {
+			f = &ProbeFailure{Kind: key.kind}
+			out[key] = f
+		}
+		if last.After(f.Killed) {
+			f.Killed = last
+		}
 	})
 	return out, err
+}
+
+// caused is true when the probe is why the container stopped: Kubernetes said
+// so, or the probe failed around the stop.
+func (f *ProbeFailure) caused(stopped time.Time) bool {
+	if !f.Killed.IsZero() && stopped.Sub(f.Killed).Abs() <= probeSettle {
+		return true
+	}
+	return f.Times > 0 && !f.First.After(stopped) && f.Last.After(stopped.Add(-probeSettle))
 }
 
 var statusCode = regexp.MustCompile(`statuscode: (\d{3})`)
@@ -216,7 +258,7 @@ func podRestarts(pod *corev1.Pod, failures map[probeKey]*ProbeFailure) []Contain
 				r.StoppedAt, r.Reason, r.ExitCode = t.FinishedAt.Time, t.Reason, int(t.ExitCode)
 				for kind, probe := range map[string]*corev1.Probe{"Liveness": specs[s.Name].LivenessProbe, "Startup": specs[s.Name].StartupProbe} {
 					f := failedProbe(failures, pod, s.Name, kind, probe)
-					if f != nil && !f.First.After(r.StoppedAt) && f.Last.After(r.StoppedAt.Add(-probeSettle)) && (r.Probe == nil || f.Times > r.Probe.Times) {
+					if f != nil && f.caused(r.StoppedAt) && (r.Probe == nil || f.Killed.After(r.Probe.Killed) || f.Killed.Equal(r.Probe.Killed) && f.Times > r.Probe.Times) {
 						r.Probe = f
 					}
 				}

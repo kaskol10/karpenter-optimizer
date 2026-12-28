@@ -81,10 +81,11 @@ func restartItems(in attentionInput) []AttentionItem {
 		text := count(r.Restarts, "restart") + " in " + spanText(in.now.Sub(r.PodSince))
 		if !r.StoppedAt.IsZero() {
 			text += ", the last " + spanText(in.now.Sub(r.StoppedAt)) + " ago"
-			if r.ExitCode == 0 {
-				text += ", without an error"
-			} else {
+			switch {
+			case r.ExitCode != 0:
 				text += fmt.Sprintf(", with exit code %d", r.ExitCode)
+			case r.Probe == nil:
+				text += ", without an error"
 			}
 		}
 		if r.Waiting {
@@ -131,7 +132,13 @@ func quiet(r kubernetes.ContainerRestart, ago time.Duration) bool {
 
 // probeText says how often a probe failed and why.
 func probeText(p *kubernetes.ProbeFailure) string {
-	text := fmt.Sprintf("Its %s probe failed %s", strings.ToLower(p.Kind), count(p.Times, "time"))
+	text := "Its " + strings.ToLower(p.Kind) + " probe failed"
+	switch { // a kubelet writes only a few events per pod: there can be more
+	case p.Times > 1:
+		text += fmt.Sprintf(" at least %d times", p.Times)
+	case p.Times == 1:
+		text += " 1 time"
+	}
 	if p.Times > 1 {
 		text += " in " + spanText(p.Last.Sub(p.First))
 	}

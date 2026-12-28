@@ -67,21 +67,34 @@ func TestListRestartsProbes(t *testing.T) {
 			InvolvedObject: corev1.ObjectReference{Namespace: "shop", Name: pod, FieldPath: "spec.containers{app}"},
 		}
 	}
+	stop := func(name, pod, message string, last metav1.Time) *corev1.Event {
+		e := event(name, pod, message, 1, last, last)
+		e.Reason = "Killing"
+		return e
+	}
 	slow := `Liveness probe failed: Get "http://192.0.2.1:3000/": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`
 	restarts, notReady, err := NewClientWithClientset(fake.NewClientset(
 		pod("slow", true, at(30)), pod("late", true, at(10)), pod("waits", false, at(1)),
+		pod("quota", true, at(50)), pod("bare", true, at(50)), pod("moved", true, at(50)),
+		event("f", "quota", slow, 30, at(0), at(36)), // the last failures were not written down
+		stop("g", "quota", "Container app failed liveness probe, will be restarted", at(50)),
+		stop("h", "bare", "Container app failed liveness probe, will be restarted", at(49)),
+		stop("i", "moved", "Stopping container app", at(50)),
 		event("a", "slow", slow, 40, at(0), at(29)),
 		event("b", "slow", "Liveness probe failed: HTTP probe failed with statuscode: 503", 2, at(3), at(31)),
 		event("c", "late", slow, 9, at(20), at(40)), // began after the last stop
 		event("d", "waits", "Readiness probe failed: dial tcp 192.0.2.2:80: connect: connection refused", 7, at(5), at(40)),
 		event("e", "waits", "Something else", 7, at(5), at(40)),
 	)).ListRestarts(context.Background())
-	if err != nil || len(restarts) != 3 || len(notReady) != 1 {
+	if err != nil || len(restarts) != 6 || len(notReady) != 1 {
 		t.Fatalf("got %+v, %+v, %v", restarts, notReady, err)
 	}
 	for _, r := range restarts {
-		if (r.Pod == "slow") != (r.Probe != nil) {
+		if (r.Pod == "slow" || r.Pod == "quota" || r.Pod == "bare") != (r.Probe != nil) {
 			t.Errorf("%s: probe = %+v", r.Pod, r.Probe)
+		}
+		if r.Pod == "quota" && (r.Probe.Times != 30 || !r.Probe.Slow) || r.Pod == "bare" && (r.Probe.Times != 0 || r.Probe.Kind != "Liveness") {
+			t.Errorf("%s = %+v", r.Pod, r.Probe)
 		}
 		if r.Pod == "slow" && (r.Probe.Kind != "Liveness" || r.Probe.Times != 42 || !r.Probe.Slow || r.Probe.Cause != "" || r.Probe.TimeoutSeconds != 1 || !r.Probe.First.Equal(at(0).Time) || !r.Probe.Last.Equal(at(31).Time)) {
 			t.Errorf("slow = %+v", r.Probe)

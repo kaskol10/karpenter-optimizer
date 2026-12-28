@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Why a container keeps restarting was often left out**: a kubelet writes only a few events per pod, so the last failures of a probe before a restart can be missing, and the item then only said "without an error". The event of the restart itself ("failed liveness probe, will be restarted") is now read too. How often a probe failed is shown as "at least", for the same reason.
 - **A saving or a kept node came and went from one minute to the next**: a job that runs for a minute can take the last room there is, and what a workload keeps was then worked out differently. Jobs are now left out of it. The saving for workloads that hardly get any traffic says when another node could go already, and no longer says that its room goes to other pods when a node would go.
 - **CI runners filled the evidence of a nearly empty node**: each runner is a workload of its own, and each got a line saying the same. They are now one line per namespace: "3 workloads of ci only run on nodes with team=ci."
 - **"Keeps restarting" did not say why**: a container that Kubernetes restarts because its liveness or startup probe fails ended "without an error", which helps nobody. "What needs attention" now says which probe failed, how often and why (no answer within its timeout, an HTTP status, nothing on its port). A container that failed a few times while it started and has run well since is no longer listed.
