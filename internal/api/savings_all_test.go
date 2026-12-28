@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,48 @@ func TestSpareSaving(t *testing.T) {
 	many := NodesToSpare{Nodes: 7, CostPerMonth: 9, Names: []string{"1", "2", "3", "4", "5", "6", "7"}}
 	if m := spareSaving(many, nil).Mind; len(m) != maxNames+2 || m[maxNames] != "And 2 more." {
 		t.Errorf("many nodes: %q", m)
+	}
+}
+
+// Nobody removes a node of a node group by itself, so it is a saving of its own.
+func TestGroupSaving(t *testing.T) {
+	now := NodesToSpare{Nodes: 4, CostPerMonth: 190, Names: []string{"p", "w-1.region.compute.internal", "w-2", "x"}, Groups: []GroupToSpare{
+		{Name: "extra", Nodes: 1, CostPerMonth: 30, Names: []string{"x"}},
+		{Name: "workers", Nodes: 2, CostPerMonth: 100, Names: []string{"w-1.region.compute.internal", "w-2"}},
+	}}
+	got := listSavings(savingsInput{requests: &RequestReport{SpareNow: now}})
+	if len(got) != 3 {
+		t.Fatalf("savings = %+v", got)
+	}
+	if got[0].Title != "Node group workers could be 2 nodes smaller" || got[0].PerMonth != 100 || !strings.HasPrefix(got[0].Mind[0], "Counted without w-1, w-2.") {
+		t.Errorf("workers = %+v", got[0])
+	}
+	if got[1].Title != "The pods of 1 node fit on the other nodes of its NodePool" || got[1].PerMonth != 60 || got[1].Mind[0] != "Node p." {
+		t.Errorf("pool = %+v", got[1])
+	}
+	if got[2].Title != "Node group extra could be 1 node smaller" || strings.Contains(got[2].How, "Karpenter") {
+		t.Errorf("extra = %+v", got[2])
+	}
+	if got := listSavings(savingsInput{costs: &CostReport{Spare: &now}}); len(got) != 3 {
+		t.Errorf("without readings of use: %+v", got)
+	}
+	// A group is no saving when what pods use would not fit, and Karpenter's says so.
+	less := NodesToSpare{Nodes: 1, CostPerMonth: 50, Names: []string{"w-2"}, Groups: []GroupToSpare{{Name: "workers", Nodes: 1, CostPerMonth: 50, Names: []string{"w-2"}}}}
+	got = listSavings(savingsInput{requests: &RequestReport{Days: 5, SpareNow: now, SpareAfter: less}})
+	if len(got) != 2 || !strings.HasSuffix(got[0].Mind[len(got[0].Mind)-1], "no node could go. See Requests.") || got[1].Title != "Node group workers could be 1 node smaller" || got[1].PerMonth != 50 {
+		t.Errorf("with the use = %+v", got)
+	}
+	if got := listSavings(savingsInput{requests: &RequestReport{Loading: true, SpareNow: now}}); len(got) != 1 {
+		t.Errorf("while the use is read = %+v", got)
+	}
+	// With smaller requests, only the group that gets smaller by them is named.
+	after := now
+	after.Nodes, after.CostPerMonth, after.Names = 5, 240, append([]string{"w-3"}, now.Names...)
+	after.Groups = []GroupToSpare{now.Groups[0], {Name: "workers", Nodes: 3, CostPerMonth: 150, Names: []string{"w-1.region.compute.internal", "w-2", "w-3"}}}
+	got = listSavings(savingsInput{requests: &RequestReport{Days: 5, SpareNow: now, SpareAfter: after}})
+	i := slices.IndexFunc(got, func(x Saving) bool { return x.Kind == "right-size" })
+	if i < 0 || got[i].PerMonth != 50 || len(got[i].Mind) != 2 || !strings.HasPrefix(got[i].Mind[1], "Node group workers is not Karpenter's") {
+		t.Errorf("right-size = %+v", got)
 	}
 }
 

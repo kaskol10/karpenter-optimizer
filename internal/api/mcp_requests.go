@@ -70,6 +70,8 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 
 	if more := r.SpareAfter.Nodes - r.SpareNow.Nodes; more > 0 {
 		fmt.Fprintf(&b, "With all the suggestions of the cluster, %s could go, for about %s a month. That is an estimate from requests.\n", count(more, "more node"), money(r.SpareAfter.CostPerMonth-r.SpareNow.CostPerMonth))
+	} else if more < 0 {
+		fmt.Fprintf(&b, "By the requests of today the pods of %s fit on the others, but with requests that fit the measured use %s: do not make the cluster smaller before the requests that are too low are raised.\n", count(r.SpareNow.Nodes, "node"), goText(r.SpareAfter.Nodes))
 	} else {
 		b.WriteString("With all the suggestions of the cluster no more nodes could go: they only make room for other pods.\n")
 	}

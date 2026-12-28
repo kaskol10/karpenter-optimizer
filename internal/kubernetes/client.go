@@ -814,6 +814,7 @@ func hamiDeviceMemoryMiB(pod *corev1.Pod) float64 {
 type NodeInfo struct {
 	Name         string     `json:"name"`
 	NodePool     string     `json:"nodePool"`
+	NodeGroup    string     `json:"nodeGroup,omitempty"` // the provider's node group, for nodes without a NodePool
 	InstanceType string     `json:"instanceType"`
 	CapacityType string     `json:"capacityType"`           // spot, on-demand
 	Architecture string     `json:"architecture"`           // amd64, arm64
@@ -1139,6 +1140,7 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 		nodeInfo := NodeInfo{
 			Name:         node.Name,
 			NodePool:     node.Labels["karpenter.sh/nodepool"],
+			NodeGroup:    nodeGroup(node.Labels),
 			InstanceType: node.Labels["node.kubernetes.io/instance-type"],
 			CapacityType: placementCapacityType(node.Labels),
 			Architecture: node.Labels["kubernetes.io/arch"],

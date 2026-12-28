@@ -36,5 +36,9 @@ export function whyNodes(costs, holds) {
   const out = new Map();
   keptBy(costs).forEach((workloads, node) => out.set(node, `Could go without ${list(workloads, 'or')}.`));
   spareNodes(costs).forEach((node) => out.set(node, `Its pods fit on the other nodes.${stays(held.get(node))}`));
+  // Karpenter does not manage these: nothing happens until somebody acts.
+  (costs?.spare?.groups || []).forEach((g) => g.names.forEach((node) => {
+    out.set(node, `By what they request, its pods fit on the other nodes of node group ${g.name}. Look at Requests before you make it smaller.`);
+  }));
   return out;
 }

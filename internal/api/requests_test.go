@@ -161,6 +161,26 @@ func TestNodesToSpare(t *testing.T) {
 	}
 }
 
+// Node groups of the provider are looked at too, and told apart from the pools.
+func TestNodesToSpareNodeGroups(t *testing.T) {
+	node := func(name, pool, group string) TopologyNode {
+		n := costNode(pool, 100, costPod("shop", name, 1, 1, nil))
+		n.Name, n.NodeGroup = name, group
+		return n
+	}
+	// A NodePool and a node group with the same name do not mix.
+	if looked, spare := nodesToSpare([]TopologyNode{node("a", "web", ""), node("b", "", "web")}, nil); looked != 2 || spare.Nodes != 0 {
+		t.Errorf("same name: %d, %+v", looked, spare)
+	}
+	_, spare := nodesToSpare([]TopologyNode{node("a", "web", ""), node("b", "web", ""), node("c", "", "workers"), node("d", "", "workers"), node("e", "", "workers"), node("f", "", "")}, nil)
+	if spare.Nodes != 3 || !near(spare.CostPerMonth, 300) || len(spare.Groups) != 1 {
+		t.Fatalf("spare = %+v", spare)
+	}
+	if g := spare.Groups[0]; g.Name != "workers" || g.Nodes != 2 || !near(g.CostPerMonth, 200) || len(g.Names) != 2 {
+		t.Errorf("group = %+v", g)
+	}
+}
+
 // fakeDays answers with days by date, and counts what it is asked.
 type fakeDays struct {
 	days  map[string]*usage.ContainerDay

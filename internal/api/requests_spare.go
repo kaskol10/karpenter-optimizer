@@ -10,18 +10,20 @@ type roomNode struct {
 	gone        bool
 }
 
-// nodesToSpare counts the nodes of the Karpenter pools whose pods fit on the
-// other nodes, with each pod's requests changed by changes ("namespace/pod" to
+// nodesToSpare counts the nodes of the NodePools, and of the node groups of the
+// provider, whose pods fit on the other nodes, with each pod's requests changed by changes ("namespace/pod" to
 // CPU and memory). Careful on purpose: pods only move within their pool, zone
 // and architecture, no pool goes under one node per zone, and nodes with a GPU,
 // taking no pods or not healthy are left out. Affinity, spread, disruption
 // budgets and the limit of pods per node are not looked at. looked is how many
 // nodes were.
 func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked int, spare NodesToSpare) {
-	groups := map[string][]*roomNode{}
+	type groupKey struct{ pool, group, zone, arch string }
+	groups := map[groupKey][]*roomNode{}
+	byGroup := map[string]*GroupToSpare{}
 	for i := range nodes {
 		n := &nodes[i]
-		if n.NodePool == "" || n.GPUCapacity > 0 || n.PodsUnknown || n.Unschedulable || n.NotReady != nil || n.LeavingSince != "" || !sized(n) {
+		if n.NodePool == "" && n.NodeGroup == "" || n.GPUCapacity > 0 || n.PodsUnknown || n.Unschedulable || n.NotReady != nil || n.LeavingSince != "" || !sized(n) {
 			continue
 		}
 		looked++
@@ -38,10 +40,10 @@ func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked i
 				room.pods = append(room.pods, ask)
 			}
 		}
-		key := n.NodePool + "/" + n.Zone + "/" + n.Architecture
+		key := groupKey{n.NodePool, n.NodeGroup, n.Zone, n.Architecture}
 		groups[key] = append(groups[key], room)
 	}
-	for _, group := range groups {
+	for key, group := range groups {
 		// The most expensive first, then the one with the least to move.
 		sort.SliceStable(group, func(i, j int) bool {
 			if group[i].cost != group[j].cost {
@@ -50,14 +52,31 @@ func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked i
 			return len(group[i].pods) < len(group[j].pods)
 		})
 		for _, n := range group {
-			if moveAway(n, group) {
-				spare.Nodes++
-				spare.CostPerMonth += n.cost
-				spare.Names = append(spare.Names, n.name)
+			if !moveAway(n, group) {
+				continue
 			}
+			spare.Nodes++
+			spare.CostPerMonth += n.cost
+			spare.Names = append(spare.Names, n.name)
+			if key.pool != "" {
+				continue
+			}
+			g := byGroup[key.group]
+			if g == nil {
+				g = &GroupToSpare{Name: key.group}
+				byGroup[key.group] = g
+			}
+			g.Nodes++
+			g.CostPerMonth += n.cost
+			g.Names = append(g.Names, n.name)
 		}
 	}
 	sort.Strings(spare.Names)
+	for _, g := range byGroup {
+		sort.Strings(g.Names)
+		spare.Groups = append(spare.Groups, *g)
+	}
+	sort.Slice(spare.Groups, func(i, j int) bool { return spare.Groups[i].Name < spare.Groups[j].Name })
 	return looked, spare
 }
 
