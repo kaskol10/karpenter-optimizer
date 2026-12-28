@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -38,7 +39,7 @@ func TestListSavings(t *testing.T) {
 		kind  string
 		month float64
 		upTo  bool
-	}{{"quiet-gpu", 730, true}, {"idle-gpu", 365, true}, {"empty-node", 73, true}, {"right-size", 50, false}, {"cheaper-nodes", 36.5, false}, {"unused-volumes", 4, false}, {"large-volumes", 3, false}}
+	}{{"quiet-gpu", 730, true}, {"idle-gpu", 365, true}, {"empty-node", 73, true}, {"right-size", 50, false}, {"spare-node", 40, false}, {"cheaper-nodes", 36.5, false}, {"unused-volumes", 4, false}, {"large-volumes", 3, false}}
 	if len(got) != len(want) {
 		t.Fatalf("%d savings: %+v", len(got), got)
 	}
@@ -47,17 +48,17 @@ func TestListSavings(t *testing.T) {
 			t.Errorf("%d: %+v, want %+v", i, got[i], w)
 		}
 	}
-	if m := got[4].Mind; len(m) != 2 || m[1] != "Karpenter cannot move 1 of its 3 nodes now: see Disruptions." {
+	if m := got[5].Mind; len(m) != 2 || m[1] != "Karpenter cannot move 1 of its 3 nodes now: see Disruptions." {
 		t.Errorf("what stands in the way: %q", m)
 	}
 	if m := got[2].Mind; len(m) != 2 || m[0] != "ci/controller only runs on nodes with team=ci." {
 		t.Errorf("what ties the pods to the node: %q", m)
 	}
-	if got[5].Title != "3 volumes no pod uses" {
-		t.Errorf("volumes: %q", got[5].Title)
+	if got[6].Title != "3 volumes no pod uses" {
+		t.Errorf("volumes: %q", got[6].Title)
 	}
-	if got[6].Title != "2 volumes are far larger than their data" {
-		t.Errorf("large volumes: %q", got[6].Title)
+	if got[7].Title != "2 volumes are far larger than their data" {
+		t.Errorf("large volumes: %q", got[7].Title)
 	}
 
 	// Days that are still being read, or no node that could go, are no saving.
@@ -66,8 +67,42 @@ func TestListSavings(t *testing.T) {
 		t.Errorf("while loading: %+v", got)
 	}
 	in.requests = &RequestReport{Days: 5, SpareNow: NodesToSpare{Nodes: 1, CostPerMonth: 50}, SpareAfter: NodesToSpare{Nodes: 1, CostPerMonth: 50}}
-	if got := listSavings(in); len(got) != 0 {
+	if got := listSavings(in); len(got) != 1 || got[0].Kind != "spare-node" {
 		t.Errorf("without a node more: %+v", got)
+	}
+}
+
+// A node can be spare before any request changes, and what keeps it is said.
+func TestSpareSaving(t *testing.T) {
+	one := 1
+	held := []HeldNode{
+		{Name: "web-1.region.compute.internal", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldBudget, Object: "shop/db", Covers: &one}, {Kind: kubernetes.HoldBudget, Object: "shop/cache"}, {Kind: kubernetes.HoldAnnotation, Object: "ci/job-1"}, {Kind: kubernetes.HoldPolicy}}},
+		{Name: "web-2", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldSpotOff}}},
+		{Name: "web-3", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldBlocked, Message: "why"}}},
+	}
+	in := savingsInput{held: held, requests: &RequestReport{Loading: true, SpareNow: NodesToSpare{Nodes: 4, CostPerMonth: 200, Names: []string{"web-1.region.compute.internal", "web-2", "web-3", "web-4"}}}}
+	got := listSavings(in)
+	if len(got) != 1 || got[0].Kind != "spare-node" || got[0].PerMonth != 200 || got[0].Title != "The pods of 4 nodes fit on the other nodes of their NodePools" {
+		t.Fatalf("savings = %+v", got)
+	}
+	for i, want := range []string{
+		"Node web-1 of NodePool web stays because of the disruption budgets shop/db (for 1 pod), shop/cache, and karpenter.sh/do-not-disrupt on ci/job-1, and its NodePool, which has consolidation off.",
+		"Node web-2 of NodePool web: Karpenter named nothing lately that keeps it, so it may go by itself.",
+		"Node web-3 of NodePool web stays because of something that blocks its disruption.",
+		"Node web-4.",
+	} {
+		if got[0].Mind[i] != want {
+			t.Errorf("%d: %q, want %q", i, got[0].Mind[i], want)
+		}
+	}
+	// Right-sizing alone does not free a node that is held.
+	in.requests = &RequestReport{Days: 5, SpareNow: NodesToSpare{Nodes: 1, Names: []string{"web-3"}}, SpareAfter: NodesToSpare{Nodes: 3, CostPerMonth: 150, Names: []string{"web-1.region.compute.internal", "web-2", "web-3"}}}
+	if got := listSavings(in); len(got) != 1 || got[0].Kind != "right-size" || len(got[0].Mind) != 2 || !strings.HasPrefix(got[0].Mind[1], "Node web-1 of NodePool web stays because of ") {
+		t.Errorf("right-size = %+v", got)
+	}
+	many := NodesToSpare{Nodes: 7, CostPerMonth: 9, Names: []string{"1", "2", "3", "4", "5", "6", "7"}}
+	if m := spareSaving(many, nil).Mind; len(m) != maxNames+2 || m[maxNames] != "And 2 more." {
+		t.Errorf("many nodes: %q", m)
 	}
 }
 

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, cheaper-nodes, right-size, unused-volumes, large-volumes
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -69,7 +70,7 @@ type savingsInput struct {
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, nearly empty nodes, cheaper nodes per NodePool, requests that fit what is used, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -188,9 +189,21 @@ func listSavings(in savingsInput) []Saving {
 			Mind: mind, Action: "See the change", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
 		})
 	}
+	// Does not need the days of use: it is about the requests of today.
+	if r := in.requests; r != nil && r.SpareNow.Nodes > 0 {
+		add(spareSaving(r.SpareNow, in.held))
+	}
 	if r := in.requests; r != nil && !r.Loading && r.Days > 0 && r.SpareAfter.Nodes > r.SpareNow.Nodes {
 		nodes := r.SpareAfter.Nodes - r.SpareNow.Nodes
 		mind := []string{fmt.Sprintf("Read from %s of use. A peak that did not happen in that time is not seen.", count(r.Days, "whole day"))}
+		// Smaller requests alone do not remove a node that something holds.
+		var more []string
+		for _, name := range r.SpareAfter.Names {
+			if !slices.Contains(r.SpareNow.Names, name) {
+				more = append(more, name)
+			}
+		}
+		mind = append(mind, whatKeeps(more, in.held, true)...)
 		add(Saving{
 			Kind: "right-size", Title: "Requests that fit what is used", PerMonth: r.SpareAfter.CostPerMonth - r.SpareNow.CostPerMonth,
 			How:  fmt.Sprintf("Lower what workloads request and do not use, raise what is too low: %s could go.", count(nodes, "node")),
@@ -227,6 +240,94 @@ func listSavings(in savingsInput) []Saving {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PerMonth > out[j].PerMonth })
 	return out
+}
+
+// spareSaving is the nodes that could go without any change of requests, with
+// what keeps Karpenter from removing them.
+func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
+	x := Saving{
+		Kind: "spare-node", PerMonth: spare.CostPerMonth,
+		Title:  "The pods of 1 node fit on the other nodes of its NodePool",
+		How:    "Let its pods move: Karpenter then removes the node.",
+		Action: "See what holds each node", Path: "/cluster/disruptions",
+	}
+	if spare.Nodes > 1 {
+		x.Title = fmt.Sprintf("The pods of %d nodes fit on the other nodes of their NodePools", spare.Nodes)
+		x.How = "Let their pods move: Karpenter then removes the nodes."
+	}
+	x.Mind = append(whatKeeps(spare.Names, held, false), "Worked out from requests, by zone and architecture. Affinity, spread and the limit of pods per node are not looked at.")
+	return x
+}
+
+// whatKeeps is a sentence for each node with what keeps Karpenter from removing
+// it. With onlyHeld the nodes that nothing holds are left out.
+func whatKeeps(nodes []string, held []HeldNode, onlyHeld bool) []string {
+	byName := map[string]HeldNode{}
+	for _, h := range held {
+		byName[h.Name] = h
+	}
+	var out []string
+	for _, name := range nodes {
+		h, known := byName[name]
+		node := "Node " + shortNode(name)
+		if h.NodePool != "" {
+			node += " of NodePool " + h.NodePool
+		}
+		switch why := whatHolds(h); {
+		case why != "":
+			out = append(out, node+" stays because of "+why+".")
+		case onlyHeld:
+		case known:
+			out = append(out, node+": Karpenter named nothing lately that keeps it, so it may go by itself.")
+		default:
+			out = append(out, node+".")
+		}
+	}
+	if more := len(out) - maxNames; more > 0 {
+		out = append(out[:maxNames], fmt.Sprintf("And %d more.", more))
+	}
+	return out
+}
+
+// whatHolds says what keeps Karpenter from touching a node at all; empty when
+// nothing does.
+func whatHolds(n HeldNode) string {
+	var budgets, pods []string
+	policy, blocked := false, false
+	for _, h := range n.Holds {
+		switch {
+		case h.Kind == kubernetes.HoldBudget && h.Object != "":
+			budget := h.Object
+			if h.Covers != nil {
+				budget += " (for " + count(*h.Covers, "pod") + ")"
+			}
+			budgets = append(budgets, budget)
+		case h.Kind == kubernetes.HoldAnnotation && h.Object != "":
+			pods = append(pods, h.Object)
+		case h.Kind == kubernetes.HoldPolicy:
+			policy = true
+		case h.Kind == kubernetes.HoldBudget || h.Kind == kubernetes.HoldAnnotation || h.Kind == kubernetes.HoldBlocked:
+			blocked = true
+		}
+	}
+	var why []string
+	if len(budgets) > 0 {
+		word := "the disruption budget "
+		if len(budgets) > 1 {
+			word = "the disruption budgets "
+		}
+		why = append(why, word+names(budgets))
+	}
+	if len(pods) > 0 {
+		why = append(why, "karpenter.sh/do-not-disrupt on "+names(pods))
+	}
+	if policy {
+		why = append(why, "its NodePool, which has consolidation off")
+	}
+	if len(why) == 0 && blocked {
+		why = append(why, "something that blocks its disruption")
+	}
+	return strings.Join(why, ", and ")
 }
 
 // heldIn counts the nodes of a pool, and those Karpenter cannot touch.

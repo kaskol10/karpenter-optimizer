@@ -126,7 +126,7 @@ func TestNodesToSpare(t *testing.T) {
 		t.Errorf("two nodes that are too full: %d, %+v", looked, spare)
 	}
 	smaller := map[string][2]float64{"shop/a": {-4, 0}}
-	if _, spare := nodesToSpare([]TopologyNode{a, b}, smaller); spare.Nodes != 1 || !near(spare.CostPerMonth, 100) {
+	if _, spare := nodesToSpare([]TopologyNode{a, b}, smaller); spare.Nodes != 1 || len(spare.Names) != 1 || !near(spare.CostPerMonth, 100) {
 		t.Errorf("with a smaller pod = %+v, want one node", spare)
 	}
 	for name, change := range map[string]func(*TopologyNode){
