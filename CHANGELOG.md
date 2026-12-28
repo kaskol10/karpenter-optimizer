@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Days of use are kept**: right-sizing on the Requests page, in the savings and over MCP was empty for minutes after each start, and never knew more days than Prometheus keeps. With a database (`COST_HISTORY_DSN`, by default the gateway history database) each day that is over is now read once and kept, so a restart shows them at once and up to 7 days build up behind a Prometheus that keeps fewer. Prometheus is asked for one day every 6 hours instead of seven. Days are now UTC days, plus today so far.
 - **`right_size` over MCP**: an assistant can say which workloads ask for more or less than they really used, and the CPU and memory request that would fit each container, for the cluster, a namespace or one workload.
 - **Footprint per namespace and workload in `explain_costs` over MCP**: each line has its part of the estimated CO₂e next to its cost, and a workload that alone keeps a node says so.
 - **Why a node is there, on the Nodes page**: a node that is there for one workload names it ("Could go without shop/big."), and a node whose pods fit on the others says so, with the disruption budget, pod or NodePool setting that keeps Karpenter from removing it. Worked out from requests, by zone and architecture. `GET /costs` has the names: `spare` (nodes that could go already) and `names` in `keeps`.

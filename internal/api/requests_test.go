@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,7 @@ func TestBuildRequests(t *testing.T) {
 			"shop/unseen-0/app":            {CPUCores: 0.05, MemoryGiB: 1},
 			"shop/report-1-aaaaa/app":      {CPUCores: 0.05, MemoryGiB: 1},
 		}},
+		{}, // a day that could not be read
 		{Coverage: 1, Containers: map[string]usage.PodUsage{
 			"shop/web-5c8d9f7b6-ccccc/app":    {CPUCores: 0.2, MemoryGiB: 2},
 			"shop/web-admin-5c8d9f7b6-cc/app": {CPUCores: 9, MemoryGiB: 90}, // another workload
@@ -159,20 +161,49 @@ func TestNodesToSpare(t *testing.T) {
 	}
 }
 
+// fakeDays answers with days by date, and counts what it is asked.
 type fakeDays struct {
-	days []*usage.ContainerDay
-	fail int // the day that fails; -1 for none
+	days  map[string]*usage.ContainerDay
+	fail  string // the date that fails
+	asked map[string]int
 }
 
-func (f fakeDays) ContainerDay(_ context.Context, ago int) (*usage.ContainerDay, error) {
-	if ago == f.fail {
+func (f fakeDays) ContainerDay(_ context.Context, end time.Time, _ time.Duration) (*usage.ContainerDay, error) {
+	date := end.Add(-time.Second).UTC().Format(usage.DayLayout)
+	if f.asked != nil {
+		f.asked[date]++
+	}
+	if f.fail == "always" || date == f.fail {
 		return nil, errors.New("too slow")
 	}
-	if ago < len(f.days) {
-		return f.days[ago], nil
+	if day := f.days[date]; day != nil {
+		copied := *day
+		return &copied, nil
 	}
 	return &usage.ContainerDay{}, nil
 }
+
+type fakeDayStore struct {
+	days map[string]*usage.ContainerDay
+	fail bool
+}
+
+func (f *fakeDayStore) Load(context.Context, string) (map[string]*usage.ContainerDay, error) {
+	if f.fail {
+		return nil, errors.New("down")
+	}
+	return maps.Clone(f.days), nil
+}
+
+func (f *fakeDayStore) Save(_ context.Context, date string, day *usage.ContainerDay, _ string) error {
+	if f.fail {
+		return errors.New("down")
+	}
+	f.days[date] = day
+	return nil
+}
+
+func (f *fakeDayStore) Close() {}
 
 func readAll(t *testing.T, h *usageHistory, now time.Time) ([]*usage.ContainerDay, error) {
 	t.Helper()
@@ -191,16 +222,76 @@ func readAll(t *testing.T, h *usageHistory, now time.Time) ([]*usage.ContainerDa
 }
 
 func TestUsageHistory(t *testing.T) {
+	now := time.Date(2030, 1, 10, 12, 0, 0, 0, time.UTC)
 	day := &usage.ContainerDay{Containers: map[string]usage.PodUsage{"shop/web-1/app": {CPUCores: 1}}}
-	h := &usageHistory{reader: fakeDays{days: []*usage.ContainerDay{day, day, day}, fail: -1}}
-	if days, err := readAll(t, h, time.Now()); err != nil || len(days) != 3 {
-		t.Errorf("%d days, %v; it stops at the first empty one", len(days), err)
+	prom := fakeDays{asked: map[string]int{}, days: map[string]*usage.ContainerDay{"2030-01-10": day, "2030-01-09": day, "2030-01-08": day}}
+	h := &usageHistory{reader: prom}
+	if _, loading, _ := h.get(now); !loading {
+		t.Error("nothing is known yet")
 	}
+	days, err := readAll(t, h, now)
+	if err != nil || knownDays(days) != 3 || days[0].Coverage != 0.5 {
+		t.Errorf("%d days, today %+v, %v; it stops at the first empty one", knownDays(days), days[0], err)
+	}
+	if prom.asked["2030-01-07"] != 1 || prom.asked["2030-01-06"] != 0 {
+		t.Errorf("asked for %v", prom.asked)
+	}
+
+	// After midnight the part read of yesterday counts until all of it is read.
+	now = now.Add(13 * time.Hour)
+	h.mu.Lock()
+	h.running, h.readAt = true, now
+	h.mu.Unlock()
+	if days, _, _ := h.get(now); knownDays(days) != 3 || days[0].Containers != nil || days[1].Coverage != 0.5 {
+		t.Errorf("after midnight: %+v", days)
+	}
+	h.mu.Lock()
+	h.running = false
+	h.mu.Unlock()
+	if days, err := readAll(t, h, now); err != nil || days[1].Coverage != 0 || prom.asked["2030-01-10"] != 2 || prom.asked["2030-01-09"] != 1 {
+		t.Errorf("yesterday %+v, asked for %v, %v; a day that is over is read once", days[1], prom.asked, err)
+	}
+
 	// A later failure keeps what is known, and says so.
-	h.reader = fakeDays{days: []*usage.ContainerDay{day}, fail: 1}
-	_, _, _ = h.get(time.Now().Add(usageDaysTTL + time.Minute))
-	if days, err := readAll(t, h, time.Now()); err == nil || len(days) != 3 {
-		t.Errorf("%d days, %v", len(days), err)
+	h.reader = fakeDays{fail: "always"}
+	h.mu.Lock()
+	h.readAt = now.Add(-usageDaysTTL - time.Minute)
+	h.mu.Unlock()
+	if days, err := readAll(t, h, now); err == nil || knownDays(days) != 3 {
+		t.Errorf("%d days, %v", knownDays(days), err)
+	}
+}
+
+func TestUsageHistoryKeepsDays(t *testing.T) {
+	now := time.Date(2030, 1, 10, 12, 0, 0, 0, time.UTC)
+	day := &usage.ContainerDay{Coverage: 1, Containers: map[string]usage.PodUsage{"shop/web-1/app": {CPUCores: 1}}}
+	store := &fakeDayStore{days: map[string]*usage.ContainerDay{}}
+	// Prometheus has two days, the store the ones before.
+	for ago := 3; ago <= usageDays; ago++ {
+		store.days[dateBefore(now, ago)] = day
+	}
+	prom := fakeDays{asked: map[string]int{}, days: map[string]*usage.ContainerDay{"2030-01-10": day, "2030-01-09": day, "2030-01-08": day}}
+	days, err := readAll(t, &usageHistory{reader: prom, store: store}, now)
+	if err != nil || knownDays(days) != usageDays+1 || len(prom.asked) != 3 || store.days["2030-01-09"] == nil {
+		t.Errorf("%d days, asked for %v, %v", knownDays(days), prom.asked, err)
+	}
+
+	// After a restart only today is read, and there is no waiting for it.
+	prom.fail = "2030-01-10"
+	h := &usageHistory{reader: prom, store: store}
+	_, _ = readAll(t, h, now)
+	h.mu.Lock()
+	h.readAt = time.Time{}
+	h.running = true // as while it reads for the first time
+	h.mu.Unlock()
+	if days, loading, _ := h.get(now); loading || knownDays(days) != usageDays || prom.asked["2030-01-09"] != 1 {
+		t.Errorf("loading %v, %d days, asked for %v", loading, knownDays(days), prom.asked)
+	}
+
+	// Without its database it still works.
+	prom.fail = ""
+	if days, err := readAll(t, &usageHistory{reader: prom, store: &fakeDayStore{fail: true}}, now); err != nil || knownDays(days) != 3 {
+		t.Errorf("without the store: %d days, %v", knownDays(days), err)
 	}
 }
 
@@ -212,7 +303,7 @@ func TestRequestReport(t *testing.T) {
 	if err != nil || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "PROMETHEUS_URL") {
 		t.Fatalf("without Prometheus = %+v, %v", r, err)
 	}
-	s.usageHistory = &usageHistory{reader: fakeDays{fail: 0}}
+	s.usageHistory = &usageHistory{reader: fakeDays{fail: "always"}}
 	if _, err := readAll(t, s.usageHistory, time.Now()); err == nil {
 		t.Fatal("no error")
 	}

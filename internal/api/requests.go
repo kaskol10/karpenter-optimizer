@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log"
 	"maps"
 	"math"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/recommender"
 	"github.com/karpenter-optimizer/internal/usage"
@@ -18,11 +20,12 @@ import (
 
 const (
 	requestsCacheTTL = time.Minute
-	// The days are read again after this: they change little, and reading them
-	// is work for Prometheus.
+	// Today is read again after this: it changes little, and reading it is work
+	// for Prometheus.
 	usageDaysTTL     = 6 * time.Hour
 	usageDaysRetry   = 10 * time.Minute
-	usageDays        = 7
+	usageDays        = 7 // that are over, and today
+	usageDaysEvery   = time.Hour
 	usageDaysTimeout = 20 * time.Minute
 
 	requestMargin    = 1.2 // on top of what was used
@@ -33,8 +36,8 @@ const (
 	minMemoryChange = 64.0 / 1024
 	minChangeShare  = 0.2
 	minHistory      = 24 * time.Hour
-	// The oldest day counts as one from this part of it. Its readings are used
-	// in any case: a peak is a peak.
+	// The parts of days add up, and the last one counts as whole from here. All
+	// readings are used in any case: a peak is a peak.
 	wholeDay = 0.9
 )
 
@@ -111,24 +114,42 @@ type RequestReport struct {
 }
 
 type containerDayReader interface {
-	ContainerDay(ctx context.Context, daysAgo int) (*usage.ContainerDay, error)
+	ContainerDay(ctx context.Context, end time.Time, part time.Duration) (*usage.ContainerDay, error)
 }
 
-// usageHistory reads the last days of container usage in the background and
-// keeps them.
+// usageDayStore keeps the days that are over (usage.PostgresDays).
+type usageDayStore interface {
+	Load(ctx context.Context, from string) (map[string]*usage.ContainerDay, error)
+	Save(ctx context.Context, date string, day *usage.ContainerDay, keepFrom string) error
+	Close()
+}
+
+// usageHistory reads what containers used today and on the days before, in the
+// background. A day that is over does not change, so it is read once.
 type usageHistory struct {
 	reader containerDayReader
+	store  usageDayStore // nil without a database
 
 	mu      sync.Mutex
-	days    []*usage.ContainerDay // 0 is the last 24 hours
+	over    map[string]*usage.ContainerDay // by date, only days that are over
+	today   *usage.ContainerDay            // so far, when it was read
+	readFor string                         // the date of today
+	loaded  bool                           // from the store
 	readAt  time.Time
 	running bool
 	err     error
 }
 
-// get returns the days known now, and starts reading when they are old. loading
-// is true until all have been read once: a quiet day alone would suggest too
-// little for a workload that is busy on others.
+func dayStart(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
+
+func dateBefore(now time.Time, days int) string {
+	return dayStart(now).AddDate(0, 0, -days).Format(usage.DayLayout)
+}
+
+// get returns the days known now, today first, and starts reading when they are
+// old. An empty day is not known. loading is true until all have been looked
+// for once: a quiet day alone would suggest too little for a workload that is
+// busy on others.
 func (h *usageHistory) get(now time.Time) (days []*usage.ContainerDay, loading bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -136,36 +157,128 @@ func (h *usageHistory) get(now time.Time) (days []*usage.ContainerDay, loading b
 	if h.err != nil {
 		ttl = usageDaysRetry
 	}
-	if !h.running && (h.readAt.IsZero() || now.Sub(h.readAt) > ttl) {
+	if !h.running && (h.readAt.IsZero() || now.Sub(h.readAt) > ttl || (h.err == nil && h.readFor != dateBefore(now, 0))) {
 		h.running = true
-		go h.read()
+		go h.read(now)
 	}
-	return h.days, h.readAt.IsZero(), h.err
-}
-
-func (h *usageHistory) read() {
-	ctx, cancel := context.WithTimeout(context.Background(), usageDaysTimeout)
-	defer cancel()
-	var days []*usage.ContainerDay
-	var err error
-	for ago := 0; ago < usageDays; ago++ {
-		var day *usage.ContainerDay
-		if day, err = h.reader.ContainerDay(ctx, ago); err != nil || len(day.Containers) == 0 {
-			break // an empty day is before Prometheus's oldest
+	missing := false
+	for ago := 0; ago <= usageDays; ago++ {
+		day := h.over[dateBefore(now, ago)]
+		if h.readFor == dateBefore(now, ago) && day == nil {
+			day = h.today // after midnight what was read of it still counts
+		}
+		if day == nil {
+			missing = missing || ago > 0
+			day = &usage.ContainerDay{}
 		}
 		days = append(days, day)
-		h.mu.Lock()
-		if len(days) > len(h.days) {
-			h.days = append([]*usage.ContainerDay{}, days...)
-		}
-		h.mu.Unlock()
 	}
+	// Today alone can only add to what a whole week says.
+	return days, h.readAt.IsZero() && missing, h.err
+}
+
+func (h *usageHistory) read(now time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), usageDaysTimeout)
+	defer cancel()
+	started := time.Now()
+	err := h.readDays(ctx, now)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err == nil {
-		h.days = days
+	h.err, h.readAt, h.running = err, now.Add(time.Since(started)), false
+}
+
+func (h *usageHistory) readDays(ctx context.Context, now time.Time) error {
+	oldest := dateBefore(now, usageDays)
+	if h.store != nil && !h.loaded {
+		// Without them Prometheus is asked again, so it is no reason to stop.
+		if kept, err := h.store.Load(ctx, oldest); err != nil {
+			log.Printf("days of use: the kept ones could not be read: %v", err)
+		} else {
+			h.mu.Lock()
+			h.over, h.loaded = kept, true
+			h.mu.Unlock()
+		}
 	}
-	h.err, h.readAt, h.running = err, time.Now(), false
+	part := now.Sub(dayStart(now))
+	today, err := h.reader.ContainerDay(ctx, now, part)
+	if err != nil {
+		return err
+	}
+	if today.Coverage == 0 { // Prometheus cannot say
+		today.Coverage = part.Hours() / 24
+	}
+	h.mu.Lock()
+	h.today, h.readFor = today, dateBefore(now, 0)
+	if h.over == nil {
+		h.over = map[string]*usage.ContainerDay{}
+	}
+	for date := range h.over {
+		if date < oldest {
+			delete(h.over, date)
+		}
+	}
+	h.mu.Unlock()
+	for ago := 1; ago <= usageDays; ago++ {
+		date := dateBefore(now, ago)
+		h.mu.Lock()
+		known := h.over[date] != nil
+		h.mu.Unlock()
+		if known {
+			continue
+		}
+		day, err := h.reader.ContainerDay(ctx, dayStart(now).AddDate(0, 0, 1-ago), 24*time.Hour)
+		if err != nil {
+			return err
+		}
+		if len(day.Containers) == 0 {
+			break // before Prometheus's oldest
+		}
+		h.mu.Lock()
+		h.over[date] = day
+		h.mu.Unlock()
+		if h.store != nil {
+			if err := h.store.Save(ctx, date, day, oldest); err != nil {
+				log.Printf("days of use: %s is not kept: %v", date, err)
+			}
+		}
+	}
+	return nil
+}
+
+// newUsageDayStore is nil without a database. It shares the one of the costs.
+func newUsageDayStore(cfg *config.Config) usageDayStore {
+	if cfg.CostHistoryDSN == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	store, err := usage.NewPostgresDays(ctx, cfg.CostHistoryDSN)
+	if err != nil {
+		log.Printf("days of use: Postgres unavailable, keeping them in memory: %v", err)
+		return nil
+	}
+	return store
+}
+
+// startUsageDays reads each day before Prometheus drops it, also when nobody
+// opens the page. Without a store it waits until somebody asks.
+func (s *Server) startUsageDays(ctx context.Context) {
+	h := s.usageHistory
+	if h == nil || h.store == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(usageDaysEvery)
+		defer ticker.Stop()
+		for {
+			_, _, _ = h.get(time.Now())
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 }
 
 type requestsCache struct {
@@ -177,7 +290,7 @@ type requestsCache struct {
 
 // getRequests godoc
 // @Summary      Requests against use
-// @Description  What each workload requests next to what it used over the last days (Prometheus, up to 7), a request that would fit, and the nodes that could go with it.
+// @Description  What each workload requests next to what it used over the last days (Prometheus, up to 7 days and today), a request that would fit, and the nodes that could go with it.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  RequestReport
@@ -205,7 +318,7 @@ func (s *Server) requestReport(ctx context.Context) (*RequestReport, error) {
 	c := &s.requests
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.last == nil || time.Since(c.at) >= requestsCacheTTL || c.days != len(days) {
+	if c.last == nil || time.Since(c.at) >= requestsCacheTTL || c.days != knownDays(days) {
 		// The result is shared, so one caller going away must not cut it short.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), costsTimeout)
 		defer cancel()
@@ -220,7 +333,7 @@ func (s *Server) requestReport(ctx context.Context) (*RequestReport, error) {
 		if price := s.instancePricer(ctx); price != nil {
 			attachTopologyCost(nodes, price)
 		}
-		c.last, c.at, c.days = buildRequests(pods, nodes, days, time.Now()), time.Now(), len(days)
+		c.last, c.at, c.days = buildRequests(pods, nodes, days, time.Now()), time.Now(), knownDays(days)
 		c.last.Currency = recommender.Currency(s.config)
 	}
 	r := *c.last
@@ -252,16 +365,19 @@ type workloadPods struct {
 func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days []*usage.ContainerDay, now time.Time) *RequestReport {
 	r := &RequestReport{Workloads: []WorkloadFit{}}
 	covered := 0.0
-	for _, day := range days {
+	for ago, day := range days {
 		c := coverage(day)
-		covered += c
-		if c >= wholeDay {
-			r.Days++
+		if c == 0 {
+			continue
 		}
+		covered += c
+		end := now
+		if ago > 0 {
+			end = dayStart(now).AddDate(0, 0, 1-ago)
+		}
+		r.Since = end.Add(-time.Duration(c * float64(24*time.Hour))).UTC().Format(time.RFC3339)
 	}
-	if covered > 0 {
-		r.Since = now.Add(-time.Duration(covered * float64(24*time.Hour))).UTC().Format(time.RFC3339)
-	}
+	r.Days = wholeDays(covered)
 	workloads := map[string]*workloadPods{}
 	for _, p := range pods {
 		if p.WorkloadType == "job" {
@@ -330,9 +446,27 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 	return r
 }
 
+// wholeDays is what parts of days add up to: today is never a whole one.
+func wholeDays(covered float64) int {
+	return min(int(covered+1-wholeDay), usageDays)
+}
+
+func knownDays(days []*usage.ContainerDay) int {
+	n := 0
+	for _, day := range days {
+		if len(day.Containers) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // coverage is the part of a day with readings; a Prometheus that cannot say is
 // taken at its word.
 func coverage(day *usage.ContainerDay) float64 {
+	if len(day.Containers) == 0 {
+		return 0
+	}
 	if day.Coverage == 0 {
 		return 1
 	}
@@ -342,7 +476,7 @@ func coverage(day *usage.ContainerDay) float64 {
 type podReading struct {
 	pod, container string
 	day            int
-	whole          bool
+	covered        float64 // of the day
 	usage.PodUsage
 }
 
@@ -352,7 +486,7 @@ func podsByNamespace(days []*usage.ContainerDay) map[string][]podReading {
 	for i, day := range days {
 		for key, u := range day.Containers {
 			if m := split.FindStringSubmatch(key); m != nil {
-				out[m[1]] = append(out[m[1]], podReading{pod: m[2], container: m[3], day: i, whole: coverage(day) >= wholeDay, PodUsage: u})
+				out[m[1]] = append(out[m[1]], podReading{pod: m[2], container: m[3], day: i, covered: coverage(day), PodUsage: u})
 			}
 		}
 	}
@@ -386,19 +520,21 @@ func fitWorkload(w *workloadPods, past []podReading, now time.Time) (fit Workloa
 	}
 	like := podNameOf(w.first.WorkloadType, w.first.WorkloadName)
 	used := map[string]usage.PodUsage{}
-	seen := map[int]bool{}
+	seen := map[int]float64{}
 	for _, reading := range past {
 		if _, ok := asks[reading.container]; !ok || (!names[reading.pod] && (like == nil || !like.MatchString(reading.pod))) {
 			continue
 		}
 		u := used[reading.container]
 		used[reading.container] = usage.PodUsage{CPUCores: max(u.CPUCores, reading.CPUCores), MemoryGiB: max(u.MemoryGiB, reading.MemoryGiB)}
-		if reading.whole {
-			seen[reading.day] = true
-		}
-		old = old || reading.day > 0
+		seen[reading.day] = reading.covered
+		old = old || reading.day > 1 // yesterday can be an hour ago
 	}
-	fit.Days = len(seen)
+	covered := 0.0
+	for _, c := range seen {
+		covered += c
+	}
+	fit.Days = wholeDays(covered)
 	if !old || len(used) < len(asks) {
 		return fit, false
 	}

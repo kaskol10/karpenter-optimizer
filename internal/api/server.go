@@ -297,7 +297,7 @@ func NewServer(cfg *config.Config) *Server {
 		prom := usage.NewPrometheus(cfg.PrometheusURL)
 		prom.Tenant = cfg.PrometheusTenant
 		server.volumeUsage = prom
-		server.usageHistory = &usageHistory{reader: prom}
+		server.usageHistory = &usageHistory{reader: prom, store: newUsageDayStore(cfg)}
 		server.traffic = &trafficHistory{reader: prom}
 	}
 	if k8sClient != nil && server.placementWindow > 0 {
@@ -335,6 +335,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.startPlacementSampler(rootCtx)
 		server.costHistory, server.costHistoryDurable = newCostHistory(cfg)
 		server.startCostSampler(rootCtx)
+		server.startUsageDays(rootCtx)
 		// The first reading is the slow one: start it before anybody asks.
 		go server.usage.Get(rootCtx)
 		_, _, _ = server.traffic.get(time.Now())
@@ -374,6 +375,9 @@ func (s *Server) Close() {
 		if err := s.costHistory.Close(); err != nil {
 			log.Printf("warning: close cost history: %v", err)
 		}
+	}
+	if s.usageHistory != nil && s.usageHistory.store != nil {
+		s.usageHistory.store.Close()
 	}
 	if s.footprint != nil && s.footprint.store != nil {
 		if err := s.footprint.store.Close(); err != nil {
