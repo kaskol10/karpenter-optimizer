@@ -195,7 +195,7 @@ func TestListPendingPods(t *testing.T) {
 			p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "0/3 nodes"}}
 		}),
 		pod("no-image", "n1", corev1.PodPending, func(p *corev1.Pod) {
-			p.Status.ContainerStatuses = []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}}}}
+			p.Status.ContainerStatuses = []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "no such tag"}}}}
 		}),
 		pod("creating", "n1", corev1.PodPending, nil),
 	))
@@ -207,7 +207,7 @@ func TestListPendingPods(t *testing.T) {
 	for _, p := range pods {
 		got[p.Name] = p.NodeName + "|" + p.Reason + "|" + p.Message
 	}
-	want := map[string]string{"homeless": "|Unschedulable|0/3 nodes", "no-image": "n1|ImagePullBackOff|", "creating": "n1|ContainerCreating|"}
+	want := map[string]string{"homeless": "|Unschedulable|0/3 nodes", "no-image": "n1|ImagePullBackOff|no such tag", "creating": "n1|ContainerCreating|"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

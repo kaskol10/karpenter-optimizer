@@ -357,14 +357,21 @@ func pendingItems(in attentionInput) []AttentionItem {
 			explained[name] = true
 		}
 	}
+	arch := map[string]string{}
+	for _, n := range in.nodes {
+		arch[n.Name] = n.Architecture
+	}
 	groups := map[string][]kubernetes.PendingPod{}
 	for _, p := range in.pending {
 		if in.now.Sub(p.Since) < pendingGrace || explained[p.Namespace+"/"+p.WorkloadName] {
 			continue
 		}
 		key := p.Reason
-		if p.NodeName == "" {
+		switch {
+		case p.NodeName == "":
 			key = "Unschedulable"
+		case key == "ErrImagePull": // the same pod says one, then the other
+			key = "ImagePullBackOff"
 		}
 		groups[key] = append(groups[key], p)
 	}
@@ -373,21 +380,22 @@ func pendingItems(in attentionInput) []AttentionItem {
 		pods := groups[reason]
 		sort.Slice(pods, func(i, j int) bool { return pods[i].Since.Before(pods[j].Since) })
 		first := pods[0]
-		var list []string
-		for _, p := range pods {
-			list = append(list, p.Namespace+"/"+p.Name)
-		}
 		item := AttentionItem{
 			ID: "pods-pending/" + reason, Kind: "pods-pending", Severity: severityWarning, Basis: basisMeasured,
 			Since:    first.Since.UTC().Format(time.RFC3339),
 			Title:    fmt.Sprintf("%s cannot start: %s", count(len(pods), "pod"), reason),
-			Evidence: []string{names(list) + "."},
+			Evidence: pendingEvidence(pods, arch),
 			Action:   "See the pod",
 			Path:     "/cluster/topology?" + url.Values{"node": {first.NodeName}, "pod": {first.Namespace + "/" + first.Name}}.Encode(),
 		}
 		if first.NodeName == "" {
 			item.Title = fmt.Sprintf("No node takes %s", count(len(pods), "pod"))
 			item.Action, item.Path = "Open the topology", "/cluster/topology"
+			list := make([]string, len(pods))
+			for i, p := range pods {
+				list[i] = p.Namespace + "/" + p.Name
+			}
+			item.Evidence = []string{names(list) + "."}
 			if first.Message != "" {
 				item.Evidence = append(item.Evidence, "Scheduler: "+first.Message)
 			}
