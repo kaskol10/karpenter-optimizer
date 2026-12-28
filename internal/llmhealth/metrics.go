@@ -6,6 +6,8 @@ import "strings"
 // exported so other probers (e.g. the LiteLLM gateway prober) can reuse the
 // same parsing without depending on the vLLM-specific PodHealth logic. Callers
 // only use the methods; the underlying samples are package-internal.
+// The samples are slices of the text, which can be many MB: label values are
+// returned as copies, so that keeping one does not keep all of the text.
 type Metrics struct {
 	samples    []promSample
 	gauges     map[string][]namedValue
@@ -141,6 +143,7 @@ func (m *Metrics) LabelValues(name string, labelKey string) []string {
 			return
 		}
 		if lv, ok := labels[labelKey]; ok && lv != "" && !seen[lv] {
+			lv = strings.Clone(lv)
 			seen[lv] = true
 			out = append(out, lv)
 		}
@@ -203,7 +206,7 @@ func (m *Metrics) LabelPairMap(keyA, keyB string) map[string]string {
 			continue
 		}
 		if _, exists := out[a]; !exists {
-			out[a] = b
+			out[strings.Clone(a)] = strings.Clone(b)
 		}
 	}
 	return out
@@ -245,7 +248,7 @@ func (m *Metrics) LabelPairValues(name, keyA, keyB string) []LabelPairStat {
 	}
 	out := make([]LabelPairStat, 0, len(order))
 	for _, p := range order {
-		out = append(out, LabelPairStat{ValueA: p.a, ValueB: p.b, Value: sums[p]})
+		out = append(out, LabelPairStat{ValueA: strings.Clone(p.a), ValueB: strings.Clone(p.b), Value: sums[p]})
 	}
 	return out
 }
@@ -290,6 +293,9 @@ func (m *Metrics) LabelGroupValues(name string, keys ...string) []LabelGroupStat
 		id := strings.Join(vals, "\x00")
 		g, ok := sums[id]
 		if !ok {
+			for i := range vals {
+				vals[i] = strings.Clone(vals[i])
+			}
 			g = &LabelGroupStat{Labels: vals}
 			sums[id] = g
 			order = append(order, id)

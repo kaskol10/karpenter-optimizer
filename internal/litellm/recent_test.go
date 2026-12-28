@@ -4,8 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/karpenter-optimizer/internal/llmhealth"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -94,4 +98,29 @@ litellm_proxy_failed_requests_metric_total{requested_model="team/video"} 7
 			t.Errorf("raw = %+v", r.raw)
 		}
 	}
+}
+
+// The model names are cut out of the metrics text. Kept as they are, each one
+// would hold on to the whole text, many MB a minute.
+func TestRecentTrafficDoesNotKeepTheMetricsText(t *testing.T) {
+	const samples, size = 50, 1 << 20
+	heap := func() int64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	p := NewProber("")
+	before := heap()
+	for m := 0; m < samples; m++ {
+		text := "# " + strings.Repeat("x", size) + `
+# TYPE litellm_proxy_total_requests_metric counter
+litellm_proxy_total_requests_metric_total{requested_model="chat"} 7
+`
+		p.observeTraffic("a", at(m), requestCounts(llmhealth.ParsePrometheus(text)))
+	}
+	if grew := heap() - before; grew > 5*size {
+		t.Errorf("%d samples of 1 MiB keep %d MiB", samples, grew/size)
+	}
+	runtime.KeepAlive(p)
 }
