@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { allWorkloads, amount, meters, over, rowsOf, totals, typeName, typesOf, unitOf } from './workloads';
+import { allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf } from './workloads';
 
 const w = (namespace, name, type, extra = {}) => ({
   namespace, name, type, pods: 2, measuredPods: 2, costPerMonth: 10, cpuRequested: 2, measuredCpuRequested: 2, cpuUsed: 0.5, memoryRequested: 4, measuredMemoryRequested: 4, memoryUsed: 3, ...extra,
@@ -47,4 +47,11 @@ describe('workloads', () => {
     expect([0, 0.004, 0.126, 2, 38.44, 861.2, 12345].map(amount)).toEqual(['0', '<0.01', '0.13', '2', '38.4', '861', '12,345']);
     expect([unitOf({ unit: 'cores' }, 1), unitOf({ unit: 'cores' }, 2), unitOf({ unit: 'GiB' }, 1)]).toEqual(['core', 'cores', 'GiB']);
   });
+});
+
+test('gpuText says how much of a shared card a workload claims', () => {
+  expect(gpuText({ gpus: 1, gpuMemoryGiB: 24 })).toBe('24 GiB of GPU memory on 1 GPU');
+  expect(gpuText({ gpus: 2, gpuMemoryGiB: 96 })).toBe('96 GiB of GPU memory on 2 GPUs');
+  expect(gpuText({ gpus: 4 })).toBe('4 GPUs');
+  expect(gpuText({})).toBe('');
 });
