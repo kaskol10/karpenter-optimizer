@@ -16,6 +16,7 @@ const typeId = (type) => (NAMES[type] ? type : 'other');
 
 export const SORTS = [
   { value: 'cost', label: 'Costs the most', by: (w) => w.costPerMonth },
+  { value: 'room', label: 'Most to free', by: (w) => w.roomPerMonth || 0 },
   { value: 'footprint', label: 'Largest footprint', by: (w) => w.kgPerMonth || 0 },
   { value: 'cpu', label: 'Uses the most CPU', by: (w) => w.cpuUsed },
   { value: 'memory', label: 'Uses the most memory', by: (w) => w.memoryUsed },

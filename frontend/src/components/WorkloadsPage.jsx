@@ -6,11 +6,14 @@ import { EmptyState } from './ui/empty-state';
 import { SimpleSelect } from './ui/simple-select';
 import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
+import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
+import { withRooms } from '../lib/rightsize';
 import { SORTS, allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
 import { usePolling } from '../hooks/usePolling';
+import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
@@ -76,6 +79,7 @@ function Cost({ w, money, className }) {
       <p className="font-medium">{w.costPerMonth > 0 ? money(w.costPerMonth) : 'No price'}</p>
       {w.unpriced > 0 && w.costPerMonth > 0 && <p className="text-xs text-muted-foreground">part has no price</p>}
       <Carbon kg={w.kgPerMonth} />
+      <Room perMonth={w.roomPerMonth} money={money} />
     </div>
   );
 }
@@ -115,8 +119,10 @@ export default function WorkloadsPage({ onOpenPath }) {
   }, []);
   usePolling(loadFootprint, 5 * 60000);
 
-  const order = sort === 'footprint' && !footprint ? 'cost' : sort;
-  const workloads = useMemo(() => (data ? withFootprint(allWorkloads(data), footprint) : []), [data, footprint]);
+  const fits = useRightsize();
+  const missing = [!footprint && 'footprint', !fits && 'room'];
+  const order = missing.includes(sort) ? 'cost' : sort;
+  const workloads = useMemo(() => (data ? withFootprint(allWorkloads(withRooms(data, fits)), footprint) : []), [data, footprint, fits]);
   const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order }), [workloads, type, text, order]);
 
   if (!data) {
@@ -130,7 +136,7 @@ export default function WorkloadsPage({ onOpenPath }) {
 
   const money = (v) => formatCurrency(v, data.currency);
   const sum = totals(rows);
-  const sorts = footprint ? SORTS : SORTS.filter((s) => s.value !== 'footprint');
+  const sorts = SORTS.filter((s) => !missing.includes(s.value));
   const narrowed = rows.length < workloads.length;
   const link = (path, label) => (
     <a href={path} className="text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
@@ -142,6 +148,7 @@ export default function WorkloadsPage({ onOpenPath }) {
         <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
+        <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         <div className="flex flex-wrap items-center gap-2 pt-2">
           <div className="flex flex-wrap gap-1" role="group" aria-label="Type">
