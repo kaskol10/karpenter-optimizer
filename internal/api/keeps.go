@@ -3,6 +3,7 @@ package api
 import (
 	"maps"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -31,7 +32,10 @@ func attachKeeps(r *CostReport, nodes []TopologyNode) {
 	if looked == 0 {
 		return
 	}
-	r.keepsKnown, r.spareAlready = true, now.Nodes
+	r.keepsKnown = true
+	if now.Nodes > 0 {
+		r.Spare = &now
+	}
 	pods := map[string][]string{} // workload -> its pods, "namespace/name"
 	for i := range nodes {
 		for _, p := range nodes[i].Pods {
@@ -56,7 +60,12 @@ func attachKeeps(r *CostReport, nodes []TopologyNode) {
 		if then.Nodes <= now.Nodes || then.CostPerMonth-now.CostPerMonth < minSaving {
 			return nil
 		}
-		return &NodesToSpare{Nodes: then.Nodes - now.Nodes, CostPerMonth: then.CostPerMonth - now.CostPerMonth}
+		more := &NodesToSpare{Nodes: then.Nodes - now.Nodes, CostPerMonth: then.CostPerMonth - now.CostPerMonth}
+		names := slices.DeleteFunc(slices.Clone(then.Names), func(n string) bool { return slices.Contains(now.Names, n) })
+		if len(names) == more.Nodes { // else other nodes would go than now: no telling which
+			more.Names = names
+		}
+		return more
 	}
 
 	type one struct {

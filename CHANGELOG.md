@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Why a node is there, on the Nodes page**: a node that is there for one workload names it ("Could go without shop/big."), and a node whose pods fit on the others says so, with the disruption budget, pod or NodePool setting that keeps Karpenter from removing it. Worked out from requests, by zone and architecture. `GET /costs` has the names: `spare` (nodes that could go already) and `names` in `keeps`.
+
 ### Fixed
+- **The Nodes page said that Prometheus was missing for a minute after each start**: it now says that the use of the pods is still being read.
 - **Why a container keeps restarting was often left out**: a kubelet writes only a few events per pod, so the last failures of a probe before a restart can be missing, and the item then only said "without an error". The event of the restart itself ("failed liveness probe, will be restarted") is now read too. How often a probe failed is shown as "at least", for the same reason.
 - **A saving or a kept node came and went from one minute to the next**: a job that runs for a minute can take the last room there is, and what a workload keeps was then worked out differently. Jobs are now left out of it. The saving for workloads that hardly get any traffic says when another node could go already, and no longer says that its room goes to other pods when a node would go.
 - **CI runners filled the evidence of a nearly empty node**: each runner is a workload of its own, and each got a line saying the same. They are now one line per namespace: "3 workloads of ci only run on nodes with team=ci."
