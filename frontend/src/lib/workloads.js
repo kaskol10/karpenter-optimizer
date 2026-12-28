@@ -57,6 +57,14 @@ export function amount(value) {
 
 export const unitOf = (m, value) => (m.unit === 'cores' && amount(value) === '1' ? 'core' : m.unit);
 
+// gpuText is the GPUs a workload holds. Where pods share a card, how much of its
+// memory they claim is what sets their cost, not the number of GPUs.
+export function gpuText(w) {
+  if (!(w.gpus > 0)) return '';
+  const cards = `${amount(w.gpus)} ${w.gpus > 1 ? 'GPUs' : 'GPU'}`;
+  return w.gpuMemoryGiB > 0 ? `${amount(w.gpuMemoryGiB)} GiB of GPU memory on ${cards}` : cards;
+}
+
 // meters is what a row shows for CPU, memory and volumes: `used` of `of`. used
 // is null when nothing was measured. note says when only a part was.
 export function meters(w) {

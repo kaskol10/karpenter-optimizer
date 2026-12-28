@@ -113,6 +113,15 @@ func TestBuildCostsGPUNode(t *testing.T) {
 	if !near(models.CostPerMonth, 275) || !near(models.UnmeasuredPerMonth, 275) || !near(models.Workloads[0].GPUNodesPerMonth, 250) {
 		t.Errorf("models = %+v", models)
 	}
+	if w := models.Workloads[0]; w.GPUs != 1 || !near(w.GPUMemoryGiB, 30.0/1024) {
+		t.Errorf("GPU of the model = %+v", w.WorkloadUse)
+	}
+	if got := useText(WorkloadUse{GPUs: 1, GPUMemoryGiB: 24}); got != ", holds 24.0 GiB of GPU memory" {
+		t.Errorf("useText of a shared card = %q", got)
+	}
+	if got := useText(WorkloadUse{GPUs: 2}); got != ", holds 2 GPUs" {
+		t.Errorf("useText of whole cards = %q", got)
+	}
 	if system := namespaceCost(t, r, "system"); system.CostPerMonth != 0 {
 		t.Errorf("system = %+v", system)
 	}

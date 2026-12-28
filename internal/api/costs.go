@@ -54,6 +54,9 @@ type WorkloadUse struct {
 	CPURequested    float64 `json:"cpuRequested"`    // cores
 	MemoryRequested float64 `json:"memoryRequested"` // GiB
 	GPUs            float64 `json:"gpus,omitempty"`
+	// GPUMemoryGiB is what its pods claim of cards they share (HAMi): the
+	// price of the node is split by it. 0 when they take whole GPUs.
+	GPUMemoryGiB float64 `json:"gpuMemoryGiB,omitempty"`
 	// MeasuredPods have a reading. The figures below are about them: the use,
 	// and what they request.
 	MeasuredPods            int     `json:"measuredPods"`
@@ -73,6 +76,7 @@ func (u *WorkloadUse) addPod(p TopologyPod) {
 	u.CPURequested += p.Requests.CPUCores
 	u.MemoryRequested += p.Requests.MemoryGiB
 	u.GPUs += p.Requests.GPU
+	u.GPUMemoryGiB += p.Requests.GPUMemMiB / 1024
 	if p.Usage == nil {
 		return
 	}

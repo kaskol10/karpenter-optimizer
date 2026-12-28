@@ -8,7 +8,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, allWorkloads, amount, meters, over, rowsOf, totals, typeName, typesOf, unitOf } from '../lib/workloads';
+import { SORTS, allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf } from '../lib/workloads';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -48,7 +48,7 @@ function Row({ w, money, link }) {
       <div className="col-span-2 flex min-w-0 items-start justify-between gap-4 sm:col-span-3 lg:col-span-1 lg:block">
         <div className="min-w-0">
           <p className="break-words font-medium">{w.name}</p>
-          <MetaLine className="break-words" items={[w.namespace, typeName(w.type), `${w.pods} ${w.pods === 1 ? 'pod' : 'pods'}`, w.gpus > 0 && `${amount(w.gpus)} GPU`]} />
+          <MetaLine className="break-words" items={[w.namespace, typeName(w.type), `${w.pods} ${w.pods === 1 ? 'pod' : 'pods'}`, gpuText(w), w.gpuNodesPerMonth > 0 && `${money(w.gpuNodesPerMonth)} of GPU nodes`]} />
           <MetaLine
             className="mt-0.5"
             items={[

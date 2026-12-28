@@ -177,8 +177,13 @@ func splitText(c CostSplit, money func(float64) string) string {
 // useText is what the measured pods and volumes use, next to what they have.
 func useText(u WorkloadUse) string {
 	text := ""
+	if u.GPUMemoryGiB > 0 {
+		text = fmt.Sprintf(", holds %.1f GiB of GPU memory", u.GPUMemoryGiB)
+	} else if u.GPUs > 0 {
+		text = ", holds " + count(int(math.Ceil(u.GPUs)), "GPU")
+	}
 	if u.MeasuredPods > 0 {
-		text = fmt.Sprintf(", uses %.2f of %.2f cores and %.1f of %.1f GiB of memory requested", u.CPUUsed, u.MeasuredCPURequested, u.MemoryUsed, u.MeasuredMemoryRequested)
+		text += fmt.Sprintf(", uses %.2f of %.2f cores and %.1f of %.1f GiB of memory requested", u.CPUUsed, u.MeasuredCPURequested, u.MemoryUsed, u.MeasuredMemoryRequested)
 	}
 	if u.MeasuredVolumeGiB > 0 {
 		text += fmt.Sprintf(", %.0f of %.0f GiB of volumes full", u.VolumeUsedGiB, u.MeasuredVolumeGiB)

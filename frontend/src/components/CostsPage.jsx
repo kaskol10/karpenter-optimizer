@@ -10,6 +10,7 @@ import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
+import { gpuText } from '../lib/workloads';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -97,6 +98,7 @@ function WorkloadRow({ row, max, money, onOpenNamespace }) {
           items={[
             onOpenNamespace && <button type="button" className="text-primary hover:underline" title={`Only ${row.namespace}`} onClick={() => onOpenNamespace(row.namespace)}>{row.namespace}</button>,
             row.pods > 0 && `${row.pods} ${row.pods === 1 ? 'pod' : 'pods'}`,
+            gpuText(row),
             row.nodesPerMonth > 0 && `${money(row.nodesPerMonth)} of ${row.gpuNodesPerMonth > 0 ? 'GPU nodes' : 'nodes'}`,
             row.storagePerMonth > 0 && `${money(row.storagePerMonth)} of storage`,
             row.gpuIdlePerMonth > 0 && 'GPU use is that of its node',
@@ -188,7 +190,7 @@ export default function CostsPage({ onOpenPath }) {
               </p>
               <p>
                 Half the price of a node goes by CPU and half by memory. A pod holds what it requests, or what it uses if that is more; the rest of the node is free room.
-                A GPU node goes to the pods that hold its GPUs. How much of them each pod uses is not measured, because pods can share a GPU:
+                A GPU node goes to the pods that hold its GPUs: by the GPU memory they claim when they share a card, by the number of GPUs otherwise. How much of them each pod uses is not measured, because pods can share a GPU:
                 each counts as using its part for as long as the GPUs of its node worked in the last 24 hours. A GPU counts as working while it runs anything, however little.
                 A loaded model needs its GPU between requests too, so the time it did nothing is shown apart. Volumes go to the workloads that mount them.
               </p>
