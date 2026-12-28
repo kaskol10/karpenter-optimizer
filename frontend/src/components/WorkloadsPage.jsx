@@ -8,7 +8,8 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf } from '../lib/workloads';
+import { formatCarbon } from '../lib/footprint';
+import { SORTS, allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -67,11 +68,14 @@ function Row({ w, money, link }) {
   );
 }
 
+const Carbon = ({ kg }) => (kg > 0 ? <p className="text-xs font-normal text-muted-foreground">≈ {formatCarbon(kg)} CO₂e</p> : null);
+
 function Cost({ w, money, className }) {
   return (
     <div className={cn('shrink-0 text-right tabular-nums', className)}>
       <p className="font-medium">{w.costPerMonth > 0 ? money(w.costPerMonth) : 'No price'}</p>
       {w.unpriced > 0 && w.costPerMonth > 0 && <p className="text-xs text-muted-foreground">part has no price</p>}
+      <Carbon kg={w.kgPerMonth} />
     </div>
   );
 }
@@ -81,6 +85,7 @@ function Cost({ w, money, className }) {
 export default function WorkloadsPage({ onOpenPath }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [footprint, setFootprint] = useState(null);
   const [type, setType] = useUrlParam('type', 'all');
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.value));
   const [text, setText] = useUrlParam('find');
@@ -98,8 +103,21 @@ export default function WorkloadsPage({ onOpenPath }) {
   // The prices of volumes come a few minutes after the first start.
   usePolling(load, data?.pricesLoading ? 15000 : 60000);
 
-  const workloads = useMemo(() => (data ? allWorkloads(data) : []), [data]);
-  const rows = useMemo(() => rowsOf(workloads, { type, text, sort }), [workloads, type, text, sort]);
+  // The estimate is an extra: without it (switched off, not ready, an older
+  // backend) the page is the same, less the footprint.
+  const loadFootprint = useCallback(async () => {
+    try {
+      const { data: f } = await axios.get(`${API_URL}/api/v1/footprint/workloads`);
+      setFootprint(f?.enabled && f.kgPerMonth > 0 ? f : null);
+    } catch {
+      setFootprint(null);
+    }
+  }, []);
+  usePolling(loadFootprint, 5 * 60000);
+
+  const order = sort === 'footprint' && !footprint ? 'cost' : sort;
+  const workloads = useMemo(() => (data ? withFootprint(allWorkloads(data), footprint) : []), [data, footprint]);
+  const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order }), [workloads, type, text, order]);
 
   if (!data) {
     return error
@@ -112,6 +130,7 @@ export default function WorkloadsPage({ onOpenPath }) {
 
   const money = (v) => formatCurrency(v, data.currency);
   const sum = totals(rows);
+  const sorts = footprint ? SORTS : SORTS.filter((s) => s.value !== 'footprint');
   const narrowed = rows.length < workloads.length;
   const link = (path, label) => (
     <a href={path} className="text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
@@ -120,7 +139,7 @@ export default function WorkloadsPage({ onOpenPath }) {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}</CardTitle>
+        <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
@@ -133,7 +152,7 @@ export default function WorkloadsPage({ onOpenPath }) {
               </button>
             ))}
           </div>
-          <SimpleSelect value={sort} onValueChange={setSort} options={SORTS} ariaLabel="Order" className="h-9 w-[200px]" />
+          <SimpleSelect value={order} onValueChange={setSort} options={sorts} ariaLabel="Order" className="h-9 w-[200px]" />
           <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace"
             placeholder="Workload or namespace" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
         </div>
@@ -148,7 +167,12 @@ export default function WorkloadsPage({ onOpenPath }) {
             <div className={cn('grid grid-cols-2 gap-x-4 gap-y-2 border-b py-3 text-sm sm:grid-cols-3', COLUMNS)} role="group" aria-label="Together">
               <p className="col-span-2 font-medium sm:col-span-3 lg:col-span-1">Together</p>
               {meters(sum).map((m) => <Meter key={m.id} m={m} />)}
-              {sum.costPerMonth > 0 && <p className="hidden text-right font-medium tabular-nums lg:col-start-5 lg:block">{money(sum.costPerMonth)}</p>}
+              {(sum.costPerMonth > 0 || sum.kgPerMonth > 0) && (
+                <div className="hidden text-right font-medium tabular-nums lg:col-start-5 lg:block">
+                  {sum.costPerMonth > 0 && <p>{money(sum.costPerMonth)}</p>}
+                  <Carbon kg={sum.kgPerMonth} />
+                </div>
+              )}
             </div>
             <ul className="divide-y" aria-label="Workloads">
               {(showAll ? rows : rows.slice(0, LIST)).map((w) => <Row key={`${w.namespace}/${w.name}`} w={w} money={money} link={link} />)}
@@ -161,6 +185,7 @@ export default function WorkloadsPage({ onOpenPath }) {
         <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
           {data.usageWindow && `Really used: ${data.usageWindow} for each pod, from ${data.usageSource === 'prometheus' ? 'Prometheus' : 'metrics-server'}, added up. For volumes, the data in them now. `}
           Costs are estimated from today&apos;s prices.
+          {footprint && ` The footprint is an estimate for the nodes at today's size, not for volumes, split like their cost${footprint.notEstimated > 0 ? `; ${footprint.notEstimated} of ${footprint.nodes} nodes have none yet` : ''}.`}
           {data.costPerMonth > 0 && <> The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}.</>} Workloads without a pod on a node are not listed.
         </p>
       </CardContent>

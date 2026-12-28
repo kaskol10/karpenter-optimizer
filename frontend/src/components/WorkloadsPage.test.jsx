@@ -64,6 +64,29 @@ describe('WorkloadsPage', () => {
     expect(items()).toHaveLength(30);
   });
 
+  test('footprint: on each row, in the total and as an order', async () => {
+    const footprint = { enabled: true, kgPerMonth: 3, nodes: 4, notEstimated: 1, workloads: [{ namespace: 'shop', name: 'web', kgPerMonth: 0.5 }, { namespace: 'shop', name: 'db', kgPerMonth: 1.5 }] };
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/footprint/workloads') ? footprint : data }));
+    window.history.replaceState(null, '', '/cluster/workloads?sort=footprint');
+    render(<WorkloadsPage />);
+    expect(await screen.findByText('3 workloads, 6 pods, $50.00 a month, ≈ 2.00 kg CO₂e')).toBeInTheDocument();
+    const [first, second, third] = items();
+    expect(first).toHaveTextContent('≈ 1.50 kg CO₂e');
+    expect(second).toHaveTextContent('≈ 500 g CO₂e');
+    expect(third).not.toHaveTextContent('CO₂e');
+    expect(screen.getByText(/1 of 4 nodes have none yet/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Order' })).toHaveTextContent('Largest footprint');
+  });
+
+  test('without an estimate a footprint link falls back to cost', async () => {
+    axios.get.mockImplementation((url) => (url.endsWith('/footprint/workloads') ? Promise.reject(new Error('404')) : Promise.resolve({ data })));
+    window.history.replaceState(null, '', '/cluster/workloads?sort=footprint');
+    render(<WorkloadsPage />);
+    expect(await screen.findByText('3 workloads, 6 pods, $50.00 a month')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Order' })).toHaveTextContent('Costs the most');
+    expect(items()[0]).toHaveTextContent('web');
+  });
+
   test('says when nothing runs, and when it fails', async () => {
     axios.get.mockResolvedValueOnce({ data: { ...data, namespaces: [] } });
     const { unmount } = render(<WorkloadsPage />);
