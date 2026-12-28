@@ -332,6 +332,8 @@ func NewServer(cfg *config.Config) *Server {
 		server.startPlacementSampler(rootCtx)
 		server.costHistory, server.costHistoryDurable = newCostHistory(cfg)
 		server.startCostSampler(rootCtx)
+		// The first reading is the slow one: start it before anybody asks.
+		go server.usage.Get(rootCtx)
 	}
 	// The provider footprint needs no cluster access: a no-op unless a
 	// provider is configured.
@@ -1900,7 +1902,7 @@ func (s *Server) getTopology(c *gin.Context) {
 		attachOtherCapacity(out, other, s.spotMarket)
 	}
 	spot := s.attachTopologyInterruption(out)
-	usageCtx, cancelUsage := context.WithTimeout(ctx, 15*time.Second)
+	usageCtx, cancelUsage := context.WithTimeout(ctx, usageWait)
 	snap := s.usage.Get(usageCtx)
 	cancelUsage()
 	attachTopologyUsage(out, snap)
@@ -1913,6 +1915,8 @@ func (s *Server) getTopology(c *gin.Context) {
 		"usage":      snap,
 		"gpuUsage":   gpuUsageOf(snap),
 		"spotMarket": spot,
+		// Without a reading: whether one is on its way.
+		"usageLoading": snap == nil && s.usage.Running(),
 	})
 }
 

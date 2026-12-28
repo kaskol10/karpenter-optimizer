@@ -12,6 +12,7 @@ import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
 import { SORTS, allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
+import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
@@ -104,8 +105,7 @@ export default function WorkloadsPage({ onOpenPath }) {
       setError(err.response?.data?.error || err.message);
     }
   }, []);
-  // The prices of volumes come a few minutes after the first start.
-  usePolling(load, data?.pricesLoading ? 15000 : 60000);
+  usePolling(load, refreshEvery(data));
 
   // The estimate is an extra: without it (switched off, not ready, an older
   // backend) the page is the same, less the footprint.

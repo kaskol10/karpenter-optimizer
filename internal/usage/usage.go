@@ -430,6 +430,17 @@ func (c *Collector) Get(ctx context.Context) *Snapshot {
 	return c.last
 }
 
+// Running is true while a reading is under way, so what is missing now is on
+// its way.
+func (c *Collector) Running() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.running != nil
+}
+
 func (c *Collector) fetch(ctx context.Context, now time.Time, done chan struct{}) {
 	var got *Snapshot
 	for _, p := range c.providers {

@@ -18,6 +18,7 @@ import (
 const minPaceShare = 0.05
 
 func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (string, error) {
+	s.awaitUsage(ctx)
 	report, err := s.costReport(ctx)
 	if err != nil {
 		return "", err

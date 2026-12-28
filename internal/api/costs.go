@@ -158,6 +158,7 @@ type CostReport struct {
 	GPU           *GPUCost `json:"gpu,omitempty"`
 	UsageSource   string   `json:"usageSource,omitempty"`
 	UsageWindow   string   `json:"usageWindow,omitempty"`
+	UsageLoading  bool     `json:"usageLoading"` // still being read, ask again soon
 	Notes         []string `json:"notes"`
 	PricesLoading bool     `json:"pricesLoading"`
 	CheckedAt     string   `json:"checkedAt"`
@@ -177,6 +178,18 @@ type GPUCost struct {
 	// anything, on average over the GPUs of MeasuredNodes. nil without any.
 	BusyPercent   *float64 `json:"busyPercent,omitempty"`
 	MeasuredNodes int      `json:"measuredNodes"`
+}
+
+// usageWait is how long a page waits for what pods use. The first reading after
+// a start takes a small Prometheus a while: what is known already is worth
+// showing meanwhile, with usageLoading.
+const usageWait = 2 * time.Second
+
+// awaitUsage waits longer, for answers that are asked for once and not again.
+func (s *Server) awaitUsage(ctx context.Context) {
+	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	s.usage.Get(ctx)
 }
 
 type costsCache struct {
@@ -231,7 +244,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		usageCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+		usageCtx, stop := context.WithTimeout(ctx, usageWait)
 		defer stop()
 		snap = s.usage.Get(usageCtx)
 	}()
@@ -259,6 +272,8 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	}
 	if snap != nil {
 		r.UsageSource, r.UsageWindow = snap.Source, snap.Window
+	} else if r.UsageLoading = s.usage.Running(); r.UsageLoading {
+		r.Notes = append(r.Notes, "What pods really use is still being read. Until then it counts as not measured.")
 	} else {
 		r.Notes = append(r.Notes, noUsageNote(s.config))
 	}
@@ -269,7 +284,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 		r.PricesLoading = storage.PricesLoading
 		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0
 	}
-	if storageErr == nil && !r.PricesLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
+	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()
 	}
 	return r, nil

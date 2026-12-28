@@ -7,6 +7,7 @@ import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { gpuNote, notUsed, outOf100, paceNotes, workloadRows } from '../lib/costs';
+import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 
 const TOP = 3;
@@ -28,8 +29,7 @@ export function CostSummary({ onOpenPath }) {
       setError(err.response?.data?.error || err.message);
     }
   }, []);
-  // The prices of volumes come a few minutes after the first start.
-  usePolling(load, data?.pricesLoading ? 15000 : 60000);
+  usePolling(load, refreshEvery(data));
 
   if (!data) {
     return (

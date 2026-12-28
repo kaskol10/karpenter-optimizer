@@ -72,6 +72,7 @@ func (s *Server) getFootprintWorkloads(c *gin.Context) {
 		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
 		return
 	}
+	s.awaitUsage(c.Request.Context())
 	report, err := s.costReport(c.Request.Context())
 	if err == nil {
 		err = report.carbonErr
