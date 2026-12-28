@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { API_URL } from '../lib/api';
+import { refreshEvery } from '../lib/loading';
 
 // A 404 means a backend older than this frontend. The chart ships both
 // images from one release, so that pairing is not supported; say so.
@@ -19,6 +20,7 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
     currency: 'USD',
     usageMeta: null, // {source, window} or null
     spotMarket: null, // {source, asOf, interruptionAsOf?} or null
+    usageLoading: false, // it is on its way
     gpuUsage: null, // UUID -> MiB in use (DCGM)
     loading: false,
     error: null,
@@ -35,6 +37,7 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
         nodes: data.nodes || [],
         currency: data.currency || 'USD',
         usageMeta: data.usage || null,
+        usageLoading: Boolean(data.usageLoading),
         gpuUsage: data.gpuUsage || null,
         spotMarket: data.spotMarket || null,
         loading: false,
@@ -47,6 +50,14 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // The map does not refresh by itself, but it should not stay without use.
+  const { usageLoading, loading } = state;
+  useEffect(() => {
+    if (!usageLoading || loading) return undefined;
+    const again = setTimeout(refresh, refreshEvery({ usageLoading }));
+    return () => clearTimeout(again);
+  }, [usageLoading, loading, refresh]);
 
   useEffect(() => {
     if (!needServing || servingPods) return;

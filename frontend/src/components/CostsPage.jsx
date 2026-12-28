@@ -13,6 +13,7 @@ import { formatCurrency } from '../lib/currency';
 import { SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
 import { gpuText } from '../lib/workloads';
 import { withRooms } from '../lib/rightsize';
+import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
@@ -143,8 +144,7 @@ export default function CostsPage({ onOpenPath }) {
       setError(err.response?.data?.error || err.message);
     }
   }, []);
-  // The prices of volumes come a few minutes after the first start.
-  usePolling(load, data?.pricesLoading ? 15000 : 60000);
+  usePolling(load, refreshEvery(data));
   const fits = useRightsize();
   const order = sort === 'room' && !fits ? 'cost' : sort;
 

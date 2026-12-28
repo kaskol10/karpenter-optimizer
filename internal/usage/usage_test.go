@@ -275,8 +275,14 @@ func TestCollectorSlowPrometheus(t *testing.T) {
 	if s := c.Get(hurry); s != nil {
 		t.Fatalf("Get() = %+v before an answer", s)
 	}
+	if !c.Running() {
+		t.Error("the question is under way, and Running says no")
+	}
 	prom.answer <- nil
 	idle()
+	if c.Running() || (*Collector)(nil).Running() {
+		t.Error("Running without a question")
+	}
 	if s := c.Get(context.Background()); s == nil || s.Source != "prometheus" || prom.calls.Load() != 1 {
 		t.Fatalf("Get() = %+v after %d calls", s, prom.calls.Load())
 	}

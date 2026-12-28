@@ -12,6 +12,7 @@ import { perMonth, whatIfOptions } from '../lib/capacityWhatIf';
 import { formatCurrency } from '../lib/currency';
 import { SORTS, ageText, costOf, matchingPods, monthly, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from '../lib/nodes';
 import { amount } from '../lib/workloads';
+import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -172,7 +173,7 @@ export default function NodesPage({ onOpenPath }) {
       setError(err.response?.data?.error || err.message);
     }
   }, []);
-  usePolling(load, 60000);
+  usePolling(load, refreshEvery(data));
 
   const nodes = useMemo(() => (data?.nodes || []).map((n) => ({ ...n, pods: n.pods || [], podCount: n.podCount || 0 })), [data]);
   const groups = useMemo(() => poolsOf(nodes, { text, sort }), [nodes, text, sort]);

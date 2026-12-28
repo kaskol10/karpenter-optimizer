@@ -25,6 +25,20 @@ describe('useTopologyData', () => {
     expect(result.current.servingPods).toBeNull();
   });
 
+  test('asks again while the use is still being read, and stops then', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    route({ '/api/v1/topology': { nodes: [{ name: 'a' }], usageLoading: true } });
+    const { result, unmount } = renderHook(() => useTopologyData());
+    await waitFor(() => expect(result.current.nodes).toHaveLength(1));
+    route({ '/api/v1/topology': { nodes: [{ name: 'a' }], usage: { source: 'prometheus' }, usageLoading: false } });
+    await vi.advanceTimersByTimeAsync(5000);
+    await waitFor(() => expect(result.current.usageMeta).toEqual({ source: 'prometheus' }));
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    unmount();
+    vi.useRealTimers();
+  });
+
   test('defaults when the response leaves fields out', async () => {
     route({ '/api/v1/topology': {} });
     const { result } = renderHook(() => useTopologyData());

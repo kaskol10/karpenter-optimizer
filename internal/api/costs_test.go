@@ -1,10 +1,14 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
 	"testing"
+	"time"
+
+	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
@@ -201,6 +205,34 @@ func TestBuildCostsUnknown(t *testing.T) {
 	}
 	if r.Notes[0] != "1 node has no known price and is left out." {
 		t.Errorf("note = %q", r.Notes[0])
+	}
+}
+
+// blockedUsage answers when its channel is closed.
+type blockedUsage chan struct{}
+
+func (blockedUsage) Name() string { return "prometheus" }
+func (b blockedUsage) Fetch(context.Context) (*usage.Snapshot, error) {
+	<-b
+	return &usage.Snapshot{Source: "prometheus", Window: "a day"}, nil
+}
+
+// The costs do not wait for what pods use: they say that it is on its way.
+func TestCostsBeforeUsage(t *testing.T) {
+	s := mcpTestServer(t)
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+	s.recommender = nil
+	answer := make(blockedUsage)
+	s.usage = usage.NewCollector(time.Minute, answer)
+	r, err := s.costReport(context.Background())
+	if err != nil || !r.UsageLoading || !strings.Contains(strings.Join(r.Notes, " "), "still being read") {
+		t.Fatalf("while it is read: %+v, %v", r, err)
+	}
+	close(answer)
+	s.awaitUsage(context.Background())
+	r, err = s.costReport(context.Background())
+	if err != nil || r.UsageLoading || r.UsageSource != "prometheus" {
+		t.Errorf("once read: %+v, %v", r, err)
 	}
 }
 
