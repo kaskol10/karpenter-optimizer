@@ -174,6 +174,19 @@ export const carbonBill = (data) => ({
   ...carbonParts(data), freePerMonth: data.freeKgPerMonth, unusedVolumesPerMonth: 0, unsplitPerMonth: data.unsplitKgPerMonth,
 });
 
+// carbonCosts is all of /footprint/workloads in the shape of /costs, for the map
+// of who holds it. Its free room is not known by NodePool.
+export function carbonCosts(data) {
+  const byName = new Map();
+  data.workloads.forEach((w) => byName.set(w.namespace, [...(byName.get(w.namespace) || []), { name: w.name, ...carbonParts(w) }]));
+  const add = (workloads) => workloads.reduce((sum, w) => Object.fromEntries(Object.keys(sum).map((k) => [k, sum[k] + (w[k] || 0)])), carbonParts({ kgPerMonth: 0, usedKgPerMonth: 0, idleKgPerMonth: 0, gpuIdleKgPerMonth: 0, unmeasuredKgPerMonth: 0 }));
+  return {
+    ...carbonBill(data),
+    namespaces: [...byName].map(([name, workloads]) => ({ name, workloads, ...add(workloads), unusedVolumesPerMonth: 0 })),
+    freeRoom: [{ nodePool: '', label: 'Free room on nodes', costPerMonth: data.freeKgPerMonth }],
+  };
+}
+
 // carbonHeadline says how much of the footprint is for work that was done.
 export function carbonHeadline(data) {
   const share = outOf100(carbonBill(data));

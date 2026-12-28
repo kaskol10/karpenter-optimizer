@@ -66,6 +66,39 @@ describe('CostsPage', () => {
     expect(screen.queryByRole('button', { name: 'Most to free' })).not.toBeInTheDocument();
   });
 
+  test('the footprint of who holds it, when there is an estimate', async () => {
+    const c = (namespace, name, used, idle) => ({ namespace, name, kgPerMonth: used + idle, usedKgPerMonth: used, idleKgPerMonth: idle, gpuIdleKgPerMonth: 0, unmeasuredKgPerMonth: 0 });
+    const footprint = { enabled: true, nodes: 3, notEstimated: 1, kgPerMonth: 10, usedKgPerMonth: 3, idleKgPerMonth: 5, gpuIdleKgPerMonth: 0, unmeasuredKgPerMonth: 0, freeKgPerMonth: 2, unsplitKgPerMonth: 0, workloads: [c('shop', 'web', 1, 4), c('shop', 'orders-db', 2, 1)] };
+    axios.get.mockImplementation((url) => (url.endsWith('/footprint/workloads') ? Promise.resolve({ data: footprint }) : Promise.resolve({ data })));
+    const user = userEvent.setup();
+    render(<CostsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Footprint' }));
+    expect(screen.getByRole('img', { name: /^Free room on nodes, ≈ 2/ })).toBeInTheDocument();
+    expect(screen.getByText(/1 of the 3 nodes left out/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^shop, ≈ 8.* a month, 38% really used/ }));
+    expect(screen.getByText(/^shop: ≈ 8.*CO₂e a month/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^web, ≈ 5/ })).toBeInTheDocument();
+    // A namespace without a footprint shows its cost.
+    await user.click(screen.getByRole('button', { name: 'All namespaces' }));
+    await user.click(screen.getByRole('button', { name: 'Cost' }));
+    await user.click(screen.getByRole('button', { name: /^ops, / }));
+    expect(screen.queryByRole('button', { name: 'Footprint' })).not.toBeInTheDocument();
+  });
+
+  test('small boxes are one, which opens', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...w(`team-${i}`, 1, 100 - i), unusedVolumes: 0, unusedVolumesPerMonth: 0, workloads: [] }));
+    axios.get.mockImplementation((url) => (url.endsWith('/costs') ? Promise.resolve({ data: { ...data, namespaces: many } }) : Promise.reject(new Error('404'))));
+    const user = userEvent.setup();
+    render(<CostsPage />);
+    const rest = await screen.findByRole('button', { name: /smaller ones, / });
+    expect(screen.queryByRole('button', { name: /^team-59, / })).not.toBeInTheDocument();
+    await user.click(rest);
+    expect(screen.getByRole('button', { name: /^team-59, / })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^team-0, / })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Larger ones' }));
+    expect(screen.getByRole('button', { name: /^team-0, / })).toBeInTheDocument();
+  });
+
   test('opens a namespace, and goes back', async () => {
     axios.get.mockResolvedValue({ data });
     const user = userEvent.setup();

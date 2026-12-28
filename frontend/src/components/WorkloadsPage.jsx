@@ -14,6 +14,7 @@ import { withRooms } from '../lib/rightsize';
 import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
+import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
 import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -92,7 +93,6 @@ function Cost({ w, money, className }) {
 export default function WorkloadsPage({ onOpenPath }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [footprint, setFootprint] = useState(null);
   const [type, setType] = useUrlParam('type', 'all');
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.value));
   const [text, setText] = useUrlParam('find');
@@ -110,18 +110,7 @@ export default function WorkloadsPage({ onOpenPath }) {
   }, []);
   usePolling(load, refreshEvery(data));
 
-  // The estimate is an extra: without it (switched off, not ready, an older
-  // backend) the page is the same, less the footprint.
-  const loadFootprint = useCallback(async () => {
-    try {
-      const { data: f } = await axios.get(`${API_URL}/api/v1/footprint/workloads`);
-      setFootprint(f?.enabled && f.kgPerMonth > 0 ? f : null);
-    } catch {
-      setFootprint(null);
-    }
-  }, []);
-  usePolling(loadFootprint, 5 * 60000);
-
+  const footprint = useWorkloadFootprint();
   const fits = useRightsize();
   const missing = [!footprint && 'footprint', !fits && 'room'];
   const order = missing.includes(sort) ? 'cost' : sort;
