@@ -18,6 +18,7 @@ import (
 	"github.com/karpenter-optimizer/internal/llmhealth"
 	"github.com/karpenter-optimizer/internal/recommender"
 	"github.com/karpenter-optimizer/internal/spotmarket"
+	"github.com/karpenter-optimizer/internal/usage"
 )
 
 // Severities of an AttentionItem, the most urgent first.
@@ -106,7 +107,9 @@ type attentionInput struct {
 	price       nodePrice
 	spot        *spotmarket.Market
 	storage     *StorageReport
-	gpuBusy     map[string]float64 // by node, percentage of the last 24 hours
+	gpuBusy     map[string]float64              // by node, percentage of the last 24 hours
+	quietPods   map[string][]kubernetes.PodInfo // by node, only nodes that are nearly empty
+	podUse      map[string]usage.PodUsage       // by namespace/name
 }
 
 type attentionCache struct {
@@ -171,7 +174,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if in.nodes, nodesErr = s.k8sClient.GetAllNodesWithUsage(ctx); nodesErr == nil {
-			in.deadPods, nodesErr = s.podsOnDeadNodes(ctx, in.nodes, in.now)
+			in.deadPods, in.quietPods, nodesErr = s.podsToExplain(ctx, in.nodes, in.now)
 		}
 	})
 	wg.Go(func() { in.pending, pendingErr = s.k8sClient.ListPendingPods(ctx) })
@@ -186,7 +189,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 		usageCtx, stop := context.WithTimeout(ctx, 2*time.Second)
 		defer stop()
 		if snap := s.usage.Get(usageCtx); snap != nil {
-			in.gpuBusy = snap.GPUBusy
+			in.gpuBusy, in.podUse = snap.GPUBusy, snap.Pods
 		}
 	})
 	wg.Wait()
@@ -236,20 +239,30 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	return in, checks
 }
 
-func (s *Server) podsOnDeadNodes(ctx context.Context, nodes []kubernetes.NodeInfo, now time.Time) (map[string][]kubernetes.PodInfo, error) {
-	dead := map[string]bool{}
+// podsToExplain are the pods on nodes that are down, and on nodes that are
+// nearly empty, by node.
+func (s *Server) podsToExplain(ctx context.Context, nodes []kubernetes.NodeInfo, now time.Time) (dead, quiet map[string][]kubernetes.PodInfo, err error) {
+	isQuiet := nearlyEmptyNodes(nodes, now)
+	wanted := map[string]bool{}
+	for name := range isQuiet {
+		wanted[name] = true
+	}
 	for _, n := range notReadyNodes(nodes, now) {
-		dead[n.Name] = true
+		wanted[n.Name] = true
 	}
-	pods, err := s.k8sClient.GetPodsOnNodes(ctx, dead)
+	pods, err := s.k8sClient.GetPodsOnNodes(ctx, wanted)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string][]kubernetes.PodInfo{}
+	dead, quiet = map[string][]kubernetes.PodInfo{}, map[string][]kubernetes.PodInfo{}
 	for _, p := range pods {
-		out[p.NodeName] = append(out[p.NodeName], p)
+		if isQuiet[p.NodeName] {
+			quiet[p.NodeName] = append(quiet[p.NodeName], p)
+		} else {
+			dead[p.NodeName] = append(dead[p.NodeName], p)
+		}
 	}
-	return out, nil
+	return dead, quiet, nil
 }
 
 // buildAttention turns what was gathered into the ranked list.
@@ -269,6 +282,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, spotRiskItems(in)...)
 	items = append(items, idleGPUItems(in, dead)...)
 	items = append(items, quietGPUItems(in, dead)...)
+	items = append(items, nearlyEmptyItems(in)...)
 	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
 

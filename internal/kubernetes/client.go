@@ -1440,6 +1440,8 @@ type PodInfo struct {
 	GPURequested     float64      `json:"gpuRequested,omitempty"`       // nvidia.com/gpu requested across containers
 	GPUMemRequestMiB float64      `json:"gpuMemRequestedMiB,omitempty"` // nvidia.com/gpumem requested across containers (MiB, HAMi vGPU)
 	GPUDevices       []GPUDevice  `json:"gpuDevices,omitempty"`         // Devices actually allocated per hami.io/vgpu-devices-allocated
+	// NodeSelector is the labels the pod asks of its node.
+	NodeSelector map[string]string `json:"-"`
 }
 
 // GPUDeviceMemoryMiB returns the total GPU memory (MiB) actually allocated to the
@@ -2532,6 +2534,7 @@ func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 		GPURequested:     gpuRequested,
 		GPUMemRequestMiB: gpuMemRequestedMiB,
 		GPUDevices:       parseHamiVGPUDevices(pod.Annotations[hamiVGPUDevicesAnnotation]),
+		NodeSelector:     pod.Spec.NodeSelector,
 	}
 	return &podInfo, podCheckInfoFromObject(pod)
 }
