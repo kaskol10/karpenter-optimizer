@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { FILTERS, byWaste, formatGiB, groupByNamespace, isFull, isUnused, matches, stateText, usedText, volumeKey } from '../lib/storage';
+import { FILTERS, SOON, byWaste, formatGiB, groupByNamespace, growthText, isFilling, isFull, isLarge, isUnused, matches, stateText, usedText, volumeKey } from '../lib/storage';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -89,6 +89,8 @@ function VolumeRow({ volume, money, selected }) {
         <p className="break-words font-medium">{volume.name}</p>
         <p className="break-words text-muted-foreground">{volume.namespace ? `${volume.namespace}. ` : ''}{stateText(volume)}.</p>
         <MetaLine items={[volume.ebsType || volume.driver, volume.class && `class ${volume.class}`, volume.reclaimPolicy === 'Retain' && 'kept when its claim is deleted', volume.state === 'released' && volume.pv]} className="break-words" />
+        {growthText(volume) && <p className={cn('text-xs text-muted-foreground', isFilling(volume) && volume.fullInDays <= SOON && 'font-medium text-red-700 dark:text-red-300')}>It {growthText(volume)}.</p>}
+        {isLarge(volume) && <p className="text-xs text-emerald-700 dark:text-emerald-400">{formatGiB(volume.fitsGiB)} would do, for {money(volume.savePerMonth)} less a month.</p>}
       </div>
       <div className="text-right tabular-nums">
         <p className="font-medium">{volume.costPerMonth == null ? 'no price' : `${money(volume.costPerMonth)} a month`}</p>
@@ -169,6 +171,18 @@ export default function StoragePage() {
               detail={sum.unused === 0 ? 'Every volume is mounted' : [formatGiB(sum.unusedGiB), priced && `${money(sum.unusedCostPerMonth)} a month`].filter(Boolean).join(', ')} />
             <Fact label="Almost full" value={volumes.filter(isFull).length || 'None'} detail={sum.measured > 0 ? '85% or more in use' : 'Not measured'} />
           </div>
+          {sum.oversized > 0 && (
+            <div className="rounded-md border border-emerald-600/40 bg-emerald-600/5 px-3 py-2 text-sm">
+              <p className="font-medium">
+                {sum.oversized === 1 ? '1 volume is' : `${sum.oversized} volumes are`} far too large: smaller ones would cost {money(sum.oversizedSavePerMonth)} less a month.
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Estimated, with room for twice the data of now and 90 days of growth, read from {sum.growthDays} {sum.growthDays === 1 ? 'day' : 'days'} only.
+                Savings under {money(1)} a month are left out.{' '}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => setFilter('large')}>Show them</button>
+              </p>
+            </div>
+          )}
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
           {priced && (
             <p className="text-xs text-muted-foreground">

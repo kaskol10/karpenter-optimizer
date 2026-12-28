@@ -324,6 +324,23 @@ func TestPrometheusTenantHeader(t *testing.T) {
 	}
 }
 
+func TestPrometheusVolumeDays(t *testing.T) {
+	t.Parallel()
+	kind := "matrix"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":%q,"result":[{"metric":{"namespace":"shop","persistentvolumeclaim":"db"},"values":[[0,"1073741824"],[86400,"NaN"],[172800,"3221225472"]]}]}}`, kind)
+	}))
+	defer srv.Close()
+	got, err := NewPrometheus(srv.URL).VolumeDays(context.Background())
+	if err != nil || len(got) != 1 || len(got["shop/db"]) != 2 || !near(got["shop/db"][0], 1) || !near(got["shop/db"][1], 3) {
+		t.Errorf("VolumeDays() = %+v, %v", got, err)
+	}
+	kind = "vector"
+	if _, err := NewPrometheus(srv.URL).VolumeDays(context.Background()); err == nil {
+		t.Error("another type of result is no error")
+	}
+}
+
 func TestPrometheusVolumes(t *testing.T) {
 	t.Parallel()
 	sample := func(claim, value string) string {

@@ -31,6 +31,8 @@ describe('CostSummary', () => {
     expect(onOpenPath).toHaveBeenLastCalledWith('/cluster/costs?namespace=ops&sort=idle');
     await userEvent.click(screen.getByRole('link', { name: 'See who holds it' }));
     expect(onOpenPath).toHaveBeenLastCalledWith('/cluster/costs');
+    await userEvent.click(screen.getByRole('link', { name: 'Ways to pay less' }));
+    expect(onOpenPath).toHaveBeenLastCalledWith('/optimize/savings');
   });
 
   test('says what it really ran at when nodes come and go', async () => {

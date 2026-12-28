@@ -48,6 +48,25 @@ describe('StoragePage', () => {
     expect(screen.getByText('No volume matches.')).toBeInTheDocument();
   });
 
+  test('says how fast a volume fills, and which ones are far too large', async () => {
+    const [db, logs, old] = data.volumes;
+    axios.get.mockResolvedValue({ data: {
+      ...data,
+      summary: { ...data.summary, oversized: 1, oversizedSavePerMonth: 7.5, growthDays: 5 },
+      volumes: [{ ...db, growthPerDayGiB: 0.05, fitsGiB: 25, savePerMonth: 7.5 }, { ...logs, usedPercent: 60, usedGiB: 12, growthPerDayGiB: 1, fullInDays: 8 }, old],
+    } });
+    render(<StoragePage />);
+    expect(await screen.findByText('1 volume is far too large: smaller ones would cost $7.50 less a month.')).toBeInTheDocument();
+    expect(screen.getByText('It fills by 1 GiB on a normal day: at that pace it is full in about 8 days.')).toBeInTheDocument();
+    expect(screen.getByText('It fills by 51 MiB on a normal day.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(window.location.search).toBe('?show=large');
+    expect(screen.getByText('25 GiB would do, for $7.50 less a month.')).toBeInTheDocument();
+    expect(screen.queryByText(/Used by loki/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Filling up 1' }));
+    expect(screen.getByText(/Used by loki/)).toBeInTheDocument();
+  });
+
   test('without prices or readings it says so and claims no saving', async () => {
     const bare = data.volumes.map(({ usedPercent, usedGiB, costPerMonth, ...v }) => v);
     axios.get.mockResolvedValue({ data: { ...data, volumes: bare, notes: ['It needs Prometheus.'], summary: { ...data.summary, costPerMonth: 0, unpriced: 3, measured: 0, measuredGiB: 0, usedGiB: 0, emptyCostPerMonth: 0 } } });

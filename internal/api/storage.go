@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +25,18 @@ const (
 	storagePriceWait = 3 * time.Second
 	// volumeFullPct is from when a volume counts as almost full.
 	volumeFullPct = 85.0
+
+	// How fast volumes fill changes slowly, so it is read now and then.
+	growthTTL     = 30 * time.Minute
+	growthRetry   = 5 * time.Minute
+	growthTimeout = 8 * time.Second
+	// growthMinDays is how many days it takes to tell a habit from an accident.
+	growthMinDays = 3
+	// volumeSoonDays is from when a volume that is filling up needs attention.
+	volumeSoonDays = 14
+	// What a volume should keep: twice its data, and growthRoomDays of growth.
+	growthRoomDays = 90
+	volumeMinGiB   = 5.0
 )
 
 // StorageVolume is a volume with what it costs and how full it is.
@@ -34,6 +48,17 @@ type StorageVolume struct {
 	UsedPercent *float64 `json:"usedPercent,omitempty"`
 	// CostPerMonth is the list price of its size; nil when not known.
 	CostPerMonth *float64 `json:"costPerMonth,omitempty"`
+	// GrowthPerDayGiB is how much it filled on a normal day of the last
+	// GrowthDays: the median, so one large import does not count as a habit.
+	// Negative when it empties, nil when too few days were measured.
+	GrowthPerDayGiB *float64 `json:"growthPerDayGiB,omitempty"`
+	GrowthDays      int      `json:"growthDays,omitempty"`
+	// FullInDays is an estimate: when it is full if every day is like that one.
+	FullInDays *int `json:"fullInDays,omitempty"`
+	// FitsGiB is a smaller size that would do, and SavePerMonth what it would
+	// save (an estimate). Only when that is worth the work of copying the data.
+	FitsGiB      float64 `json:"fitsGiB,omitempty"`
+	SavePerMonth float64 `json:"savePerMonth,omitempty"`
 }
 
 // StorageSummary adds the volumes up.
@@ -53,6 +78,10 @@ type StorageSummary struct {
 	MeasuredGiB       float64 `json:"measuredGiB"`
 	UsedGiB           float64 `json:"usedGiB"`
 	EmptyCostPerMonth float64 `json:"emptyCostPerMonth"` // share of the price that pays for free space
+	// Oversized counts the volumes with a FitsGiB.
+	Oversized             int     `json:"oversized"`
+	OversizedSavePerMonth float64 `json:"oversizedSavePerMonth"`
+	GrowthDays            int     `json:"growthDays"` // days the growth was read from, 0 when not known
 }
 
 // StorageReport is the volumes of the cluster and what is not known about them.
@@ -71,10 +100,14 @@ type storageCache struct {
 	mu   sync.Mutex // held while building, so requests share one build
 	at   time.Time
 	last *StorageReport
+
+	days   map[string][]float64 // see VolumeDays
+	daysAt time.Time            // when to read them again
 }
 
 type volumeReader interface {
 	Volumes(context.Context) (map[string]usage.VolumeUsage, error)
+	VolumeDays(context.Context) (map[string][]float64, error)
 }
 
 // getStorage godoc
@@ -129,6 +162,15 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 		notes = append(notes, "How full the volumes are could not be read: "+err.Error())
 	} else if len(used) == 0 {
 		notes = append(notes, "Prometheus has no volume metrics of the kubelet (kubelet_volume_stats_used_bytes), so how full the volumes are is not known.")
+	} else if time.Now().After(c.daysAt) {
+		daysCtx, stop := context.WithTimeout(ctx, growthTimeout)
+		days, daysErr := s.volumeUsage.VolumeDays(daysCtx)
+		stop()
+		if daysErr == nil {
+			c.days, c.daysAt = days, time.Now().Add(growthTTL)
+		} else {
+			c.daysAt = time.Now().Add(growthRetry) // the days read before still say how it goes
+		}
 	}
 
 	var prices map[string]float64
@@ -147,7 +189,7 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 		}
 	}
 
-	report := buildStorage(list.Volumes, used, prices)
+	report := buildStorage(list.Volumes, used, c.days, prices)
 	report.Notes = append(report.Notes, notes...)
 	report.PricesLoading = loading
 	report.Currency = recommender.Currency(s.config)
@@ -158,7 +200,7 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 	return report, nil
 }
 
-func buildStorage(volumes []kubernetes.Volume, used map[string]usage.VolumeUsage, prices map[string]float64) *StorageReport {
+func buildStorage(volumes []kubernetes.Volume, used map[string]usage.VolumeUsage, days map[string][]float64, prices map[string]float64) *StorageReport {
 	r := &StorageReport{Volumes: []StorageVolume{}, Notes: []string{}}
 	sum := &r.Summary
 	for _, v := range volumes {
@@ -195,10 +237,51 @@ func buildStorage(volumes []kubernetes.Volume, used map[string]usage.VolumeUsage
 			sum.MeasuredGiB += v.SizeGiB
 			sum.UsedGiB += gib
 			sum.EmptyCostPerMonth += cost * (1 - share)
+			sv.fill(u, days[v.Namespace+"/"+v.Name])
+			sum.GrowthDays = max(sum.GrowthDays, sv.GrowthDays)
+			if sv.FitsGiB > 0 {
+				sum.Oversized++
+				sum.OversizedSavePerMonth += sv.SavePerMonth
+			}
 		}
 		r.Volumes = append(r.Volumes, sv)
 	}
 	return r
+}
+
+// performanceBySize are the EBS types whose speed, or smallest size, depends on
+// the size: a smaller one is not the same volume for less.
+var performanceBySize = map[string]bool{"gp2": true, "st1": true, "sc1": true, "io1": true, "io2": true}
+
+// fill works out from its readings at midnight how fast a volume fills, when it
+// is full, and whether a smaller one would do.
+func (v *StorageVolume) fill(u usage.VolumeUsage, atMidnight []float64) {
+	if len(atMidnight) <= growthMinDays {
+		return
+	}
+	v.GrowthDays = len(atMidnight) - 1
+	diffs := make([]float64, v.GrowthDays)
+	for i := range diffs {
+		diffs[i] = atMidnight[i+1] - atMidnight[i]
+	}
+	slices.Sort(diffs)
+	normal := (diffs[(len(diffs)-1)/2] + diffs[len(diffs)/2]) / 2
+	v.GrowthPerDayGiB = &normal
+	if normal > 0 {
+		if days := (u.SizeGiB - u.UsedGiB) / normal; days < 365 {
+			full := max(int(days), 0)
+			v.FullInDays = &full
+		}
+	}
+	if v.CostPerMonth == nil || performanceBySize[v.EBSType] {
+		return
+	}
+	// The room to keep also counts the days that were not normal.
+	mean := (atMidnight[len(atMidnight)-1] - atMidnight[0]) / float64(v.GrowthDays)
+	fits := max(math.Ceil(2*u.UsedGiB+growthRoomDays*max(normal, mean, 0)), volumeMinGiB)
+	if save := *v.CostPerMonth * (1 - fits/v.SizeGiB); save >= minSaving {
+		v.FitsGiB, v.SavePerMonth = fits, save
+	}
 }
 
 // sameDisk tells the reading of a volume from the reading of what it sits on:
@@ -212,13 +295,15 @@ func storageItems(in attentionInput) []AttentionItem {
 	if in.storage == nil {
 		return nil
 	}
-	var full, unused []string
+	var full, filling, unused []string
 	fullest := 0.0
 	for _, v := range in.storage.Volumes {
 		name := v.Namespace + "/" + v.Name
 		if v.UsedPercent != nil && *v.UsedPercent >= volumeFullPct {
 			full = append(full, fmt.Sprintf("%s (%.0f%%)", name, *v.UsedPercent))
 			fullest = max(fullest, *v.UsedPercent)
+		} else if v.FullInDays != nil && *v.FullInDays <= volumeSoonDays {
+			filling = append(filling, fmt.Sprintf("%s holds %.1f of %.0f GiB and fills by %.1f GiB on a normal day: at that pace it is full in about %s.", name, *v.UsedGiB, v.SizeGiB, *v.GrowthPerDayGiB, count(*v.FullInDays, "day")))
 		}
 		if v.State == kubernetes.VolumeUnused || v.State == kubernetes.VolumeReleased {
 			unused = append(unused, name)
@@ -231,6 +316,18 @@ func storageItems(in attentionInput) []AttentionItem {
 			Title:    fmt.Sprintf("%s almost full", are(len(full), "volume")),
 			Evidence: []string{names(full) + "."},
 			Action:   "See the volumes", Path: "/cluster/storage",
+		})
+	}
+	if len(filling) > 0 {
+		title := "1 volume fills up"
+		if len(filling) > 1 {
+			title = count(len(filling), "volume") + " fill up"
+		}
+		items = append(items, AttentionItem{
+			ID: "volumes-filling", Kind: "volumes-filling", Severity: severityWarning, Basis: basisEstimated,
+			Title:    fmt.Sprintf("%s within %d days", title, volumeSoonDays),
+			Evidence: append(filling[:min(len(filling), maxNames):min(len(filling), maxNames)], fmt.Sprintf("Estimated from the use of the last %s.", count(in.storage.Summary.GrowthDays, "day"))),
+			Action:   "See the volumes", Path: "/cluster/storage?show=filling",
 		})
 	}
 	sum := in.storage.Summary

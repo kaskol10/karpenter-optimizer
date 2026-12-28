@@ -30,7 +30,7 @@ func testStorage() *StorageReport {
 		"shop/logs": {UsedGiB: 9, SizeGiB: 9.8},
 		// A folder on the node: the reading is of the node's disk.
 		"shop/folder": {UsedGiB: 60, SizeGiB: 80},
-	}, map[string]float64{"gp3": 0.1})
+	}, nil, map[string]float64{"gp3": 0.1})
 }
 
 func TestBuildStorage(t *testing.T) {
@@ -72,7 +72,54 @@ func TestStorageAttention(t *testing.T) {
 	}
 }
 
+// How fast a volume fills is that of a normal day, and a smaller size keeps
+// room for its data and its growth.
+func TestStorageGrowth(t *testing.T) {
+	for name, tt := range map[string]struct {
+		ebs        string
+		used       float64
+		days       []float64
+		perDay     float64
+		full       int // -1: not said
+		fits, save float64
+	}{
+		"hardly grows":             {"gp3", 10, []float64{9.625, 9.75, 9.875, 10}, 0.125, -1, 32, 6.8},
+		"grows into its size":      {"gp3", 20, []float64{5, 10, 15, 20}, 5, 15, 0, 0},
+		"one import is no habit":   {"gp3", 3, []float64{1, 1, 3, 3, 3}, 0, -1, 51, 4.9}, // but room is kept for it
+		"empties":                  {"gp3", 1, []float64{9, 5, 3, 1}, -2, -1, 5, 9.5},
+		"too few days":             {"gp3", 1, []float64{1, 1, 1}, 0, -1, 0, 0},
+		"its speed is by its size": {"gp2", 1, []float64{1, 1, 1, 1}, 0, -1, 0, 0},
+	} {
+		r := buildStorage([]kubernetes.Volume{{Namespace: "shop", Name: "db", EBSType: tt.ebs, SizeGiB: 100, State: kubernetes.VolumeInUse}},
+			map[string]usage.VolumeUsage{"shop/db": {UsedGiB: tt.used, SizeGiB: 98}}, map[string][]float64{"shop/db": tt.days}, map[string]float64{"gp3": 0.1, "gp2": 0.1})
+		v := r.Volumes[0]
+		if known := len(tt.days) > growthMinDays; known != (v.GrowthPerDayGiB != nil) || known && math.Abs(*v.GrowthPerDayGiB-tt.perDay) > 1e-9 {
+			t.Errorf("%s: growth %+v", name, v.GrowthPerDayGiB)
+		}
+		if (tt.full >= 0) != (v.FullInDays != nil) || tt.full >= 0 && *v.FullInDays != tt.full {
+			t.Errorf("%s: full in %v", name, v.FullInDays)
+		}
+		if v.FitsGiB != tt.fits || math.Abs(v.SavePerMonth-tt.save) > 1e-9 || (r.Summary.Oversized == 1) != (tt.fits > 0) {
+			t.Errorf("%s: fits %v for %v less, summary %+v", name, v.FitsGiB, v.SavePerMonth, r.Summary)
+		}
+	}
+}
+
+func TestStorageFillingAttention(t *testing.T) {
+	r := buildStorage([]kubernetes.Volume{{Namespace: "shop", Name: "db", SizeGiB: 100, State: kubernetes.VolumeInUse}},
+		map[string]usage.VolumeUsage{"shop/db": {UsedGiB: 78, SizeGiB: 98}}, map[string][]float64{"shop/db": {70, 72, 74, 76}}, nil)
+	items := storageItems(attentionInput{storage: r})
+	if len(items) != 1 || items[0].Title != "1 volume fills up within 14 days" || items[0].Basis != basisEstimated ||
+		items[0].Evidence[0] != "shop/db holds 78.0 of 100 GiB and fills by 2.0 GiB on a normal day: at that pace it is full in about 10 days." || len(items[0].Evidence) != 2 {
+		t.Errorf("items = %+v", items)
+	}
+}
+
 type fakeVolumeReader struct{ err error }
+
+func (f fakeVolumeReader) VolumeDays(context.Context) (map[string][]float64, error) {
+	return nil, f.err
+}
 
 func (f fakeVolumeReader) Volumes(context.Context) (map[string]usage.VolumeUsage, error) {
 	return nil, f.err

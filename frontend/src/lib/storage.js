@@ -8,10 +8,20 @@ export const isFull = (v) => (v.usedPercent ?? 0) >= FULL;
 // Mostly empty: a measured volume of some size with under a fifth in use.
 export const isRoomy = (v) => v.usedPercent != null && v.usedPercent < 20 && v.sizeGiB >= 5;
 
+// Larger than it needs to be, as the backend worked out (fitsGiB).
+export const isLarge = (v) => v.fitsGiB > 0;
+// Days until it is full that are worth a word, and those that are a warning
+// (the backend's volumeSoonDays).
+const FILLING = 90;
+export const SOON = 14;
+export const isFilling = (v) => !isFull(v) && v.fullInDays != null && v.fullInDays <= FILLING;
+
 export const FILTERS = [
   { id: 'all', label: 'All', test: () => true },
   { id: 'unused', label: 'Not used by a pod', test: isUnused },
   { id: 'empty', label: 'Mostly empty', test: isRoomy },
+  { id: 'large', label: 'Far too large', test: isLarge },
+  { id: 'filling', label: 'Filling up', test: isFilling },
   { id: 'full', label: 'Almost full', test: isFull },
 ];
 
@@ -78,6 +88,13 @@ export function stateText(v, now = Date.now()) {
     default:
       return 'Its disk is gone';
   }
+}
+
+// growthText says how fast it fills on a normal day; nothing when it hardly does.
+export function growthText(v) {
+  if (!(v.growthPerDayGiB >= 0.01)) return null;
+  const grows = `fills by ${formatGiB(v.growthPerDayGiB)} on a normal day`;
+  return isFilling(v) ? `${grows}: at that pace it is full in about ${v.fullInDays} ${v.fullInDays === 1 ? 'day' : 'days'}` : grows;
 }
 
 export function usedText(v) {

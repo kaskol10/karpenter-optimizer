@@ -177,6 +177,7 @@ export default function CostsPage({ onOpenPath }) {
             {money(data.nodesPerMonth)} is for {data.nodes - data.unpricedNodes} nodes{data.storagePerMonth > 0 || !data.unpricedVolumes
               ? ` and ${money(data.storagePerMonth)} for volumes.`
               : `. ${data.unpricedVolumes === 1 ? '1 volume is' : `${data.unpricedVolumes} volumes are`} not in it, without a known price.`}
+            {' '}{link('/optimize/savings', 'Ways to pay less')}
           </p>
         </CardHeader>
         <CardContent className="space-y-4">

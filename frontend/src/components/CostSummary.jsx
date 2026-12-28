@@ -10,6 +10,7 @@ import { gpuNote, notUsed, outOf100, paceNotes, workloadRows } from '../lib/cost
 import { usePolling } from '../hooks/usePolling';
 
 const TOP = 3;
+const BUTTON = 'inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted';
 
 // CostSummary is the month on the Overview: what it costs, what that pays for
 // and which workloads hold most of what is not used. Same figures as the Costs
@@ -59,8 +60,10 @@ export function CostSummary({ onOpenPath }) {
             Estimated from today&apos;s prices.
           </p>
         </div>
-        {link('/cluster/costs', <>See who holds it<ArrowRight className="h-4 w-4" aria-hidden="true" /></>,
-          'inline-flex shrink-0 items-center gap-1 self-start rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted')}
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {link('/optimize/savings', <>Ways to pay less<ArrowRight className="h-4 w-4" aria-hidden="true" /></>, BUTTON)}
+          {link('/cluster/costs', <>See who holds it<ArrowRight className="h-4 w-4" aria-hidden="true" /></>, BUTTON)}
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {error && <p role="alert" className="text-sm">Could not refresh: {error}. These are the last figures.</p>}
