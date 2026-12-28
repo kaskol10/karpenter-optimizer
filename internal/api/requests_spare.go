@@ -3,6 +3,7 @@ package api
 import "sort"
 
 type roomNode struct {
+	name        string
 	cost        float64
 	cpu, memory float64 // free
 	pods        [][2]float64
@@ -24,7 +25,7 @@ func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked i
 			continue
 		}
 		looked++
-		room := &roomNode{cpu: n.CPUUsage.Allocatable, memory: n.MemoryUsage.Allocatable}
+		room := &roomNode{name: n.Name, cpu: n.CPUUsage.Allocatable, memory: n.MemoryUsage.Allocatable}
 		if n.CostPerHour != nil {
 			room.cost = *n.CostPerHour * hoursPerMonth
 		}
@@ -52,9 +53,11 @@ func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked i
 			if moveAway(n, group) {
 				spare.Nodes++
 				spare.CostPerMonth += n.cost
+				spare.Names = append(spare.Names, n.name)
 			}
 		}
 	}
+	sort.Strings(spare.Names)
 	return looked, spare
 }
 
