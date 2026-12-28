@@ -109,6 +109,8 @@ type WorkloadCost struct {
 	// Unpriced is how many of its pods and volumes have no cost, because the
 	// price or the size of the node, or the price of the volume, is not known.
 	Unpriced int `json:"unpriced,omitempty"`
+	// Quiet is set when its pods hardly got any traffic for days.
+	Quiet *QuietTime `json:"quiet,omitempty"`
 }
 
 // NamespaceCost adds up the workloads of a namespace and its volumes that no
@@ -261,6 +263,8 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	attachTopologyUsage(nodes, snap)
 
 	r := buildCosts(nodes, storage)
+	traffic, trafficLoading, _ := s.traffic.get(time.Now())
+	attachQuiet(r, nodes, traffic)
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Recorded = s.recordedCosts(time.Now())
@@ -284,7 +288,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 		r.PricesLoading = storage.PricesLoading
 		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0
 	}
-	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
+	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && !trafficLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()
 	}
 	return r, nil

@@ -26,7 +26,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes, quiet-workloads
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -70,7 +70,7 @@ type savingsInput struct {
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -98,6 +98,14 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	in := savingsInput{symbol: recommender.CurrencySymbol(s.config)}
 	pending, missing := []string{}, []string{}
 	var costErr, requestErr error
+	// Asked before the costs, which hold it: what is read meanwhile is not in them.
+	traffic, trafficLoading, _ := s.traffic.get(time.Now())
+	switch {
+	case trafficLoading:
+		pending = append(pending, quietPart)
+	case len(traffic) == 0:
+		missing = append(missing, quietPart)
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() { in.costs, costErr = s.costReport(ctx) })
 	// Costs reads it too, and says so when it cannot.
@@ -211,6 +219,7 @@ func listSavings(in savingsInput) []Saving {
 		})
 	}
 	if in.costs != nil {
+		add(quietSaving(in.costs, in.symbol))
 		volumes := 0
 		for _, n := range in.costs.Namespaces {
 			volumes += n.UnusedVolumes

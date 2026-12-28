@@ -11,7 +11,7 @@ import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
-import { SORTS, allWorkloads, amount, gpuText, meters, over, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
+import { SORTS, allWorkloads, amount, gpuText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useRightsize } from '../hooks/useRightsize';
@@ -61,6 +61,7 @@ function Row({ w, money, link }) {
               w.volumes > 0 && link(`/cluster/storage?find=${encodeURIComponent(w.name)}`, w.volumes === 1 ? 'Its volume' : `Its ${w.volumes} volumes`),
             ]}
           />
+          {w.quiet && <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">{quietText(w)}</p>}
         </div>
         <Cost w={w} money={money} className="lg:hidden" />
       </div>
@@ -94,6 +95,7 @@ export default function WorkloadsPage({ onOpenPath }) {
   const [type, setType] = useUrlParam('type', 'all');
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.value));
   const [text, setText] = useUrlParam('find');
+  const [show, setShow] = useUrlParam('show', 'all', ['all', 'quiet']);
   const [showAll, setShowAll] = useState(false);
 
   const load = useCallback(async () => {
@@ -123,7 +125,7 @@ export default function WorkloadsPage({ onOpenPath }) {
   const missing = [!footprint && 'footprint', !fits && 'room'];
   const order = missing.includes(sort) ? 'cost' : sort;
   const workloads = useMemo(() => (data ? withFootprint(allWorkloads(withRooms(data, fits)), footprint) : []), [data, footprint, fits]);
-  const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order }), [workloads, type, text, order]);
+  const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order, quiet: show === 'quiet' }), [workloads, type, text, order, show]);
 
   if (!data) {
     return error
@@ -134,6 +136,7 @@ export default function WorkloadsPage({ onOpenPath }) {
     return <EmptyState icon={Boxes} title="Nothing runs in this cluster" hint="Workloads show here once they have a pod on a node." onRetry={load} />;
   }
 
+  const quiet = workloads.filter((w) => w.quiet).length;
   const money = (v) => formatCurrency(v, data.currency);
   const sum = totals(rows);
   const sorts = SORTS.filter((s) => !missing.includes(s.value));
@@ -148,6 +151,9 @@ export default function WorkloadsPage({ onOpenPath }) {
         <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
+        {show === 'quiet' && (
+          <p className="text-sm">Each pod received at most 10 MB a day, about what health checks alone make, and hardly used the CPU. A tool opened now and then, a standby or a webhook looks the same: ask who needs it before you stop it.</p>
+        )}
         <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -159,6 +165,12 @@ export default function WorkloadsPage({ onOpenPath }) {
               </button>
             ))}
           </div>
+          {(quiet > 0 || show === 'quiet') && (
+            <button type="button" aria-pressed={show === 'quiet'} onClick={() => setShow(show === 'quiet' ? 'all' : 'quiet')}
+              className={cn('rounded-md border px-3 py-1.5 text-sm', show === 'quiet' ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+              Hardly any traffic {quiet}
+            </button>
+          )}
           <SimpleSelect value={order} onValueChange={setSort} options={sorts} ariaLabel="Order" className="h-9 w-[200px]" />
           <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace"
             placeholder="Workload or namespace" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
