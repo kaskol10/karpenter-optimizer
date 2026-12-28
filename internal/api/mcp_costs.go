@@ -197,11 +197,7 @@ func gpuText(b *strings.Builder, g *GPUCost, money func(float64) string) {
 		b.WriteString("How much they work is not measured: it needs the DCGM exporter in Prometheus.\n")
 		return
 	}
-	busy := "less than 1%"
-	if *g.BusyPercent >= 1 {
-		busy = fmt.Sprintf("%.0f%%", *g.BusyPercent)
-	}
-	fmt.Fprintf(b, "Measured: the GPUs worked %s of the time in the last 24 hours.", busy)
+	fmt.Fprintf(b, "Measured: the GPUs worked %s of the time in the last 24 hours.", busyText(*g.BusyPercent))
 	if g.MeasuredNodes < g.Nodes {
 		fmt.Fprintf(b, " That is of %d of the nodes.", g.MeasuredNodes)
 	}
