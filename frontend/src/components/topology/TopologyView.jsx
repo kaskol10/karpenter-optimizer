@@ -242,9 +242,10 @@ export default function TopologyView({
     if (!podNameFilter) return true;
     return pod.name.toLowerCase().includes(podNameFilter.toLowerCase());
   };
+  const podMatches = (pod) => podNsMatch(pod) && podNameMatch(pod);
   const visiblePods = (node) =>
     (node.pods || []).filter(
-      (p) => podNsMatch(p) && podNameMatch(p) && !(hideDaemonSets && isDaemonSetPod(p)),
+      (p) => podMatches(p) && !(hideDaemonSets && isDaemonSetPod(p)),
     );
 
   return (
@@ -253,7 +254,7 @@ export default function TopologyView({
         <div>
           <h2 className="text-lg font-semibold">Topology</h2>
           <p className="text-sm text-muted-foreground">
-            Pods on nodes with segment sizes proportional to resource requests (Nomad-style overview).
+            Every node, what it costs and which workloads are on it.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -293,6 +294,7 @@ export default function TopologyView({
       )}
 
       <TopologyFilters
+        nodeLevel={level === 'node'}
         metric={metric}
         setMetric={setMetric}
         showAllPodsInOverview={showAllPodsInOverview}
@@ -332,7 +334,7 @@ export default function TopologyView({
           )}
           <p className="text-xs text-muted-foreground">
             {usageMeta
-              ? `Usage: ${usageMeta.window} from ${usageMeta.source === 'prometheus' ? 'Prometheus' : 'metrics-server'}; requested but unused capacity is hatched.`
+              ? `Usage: ${usageMeta.window} from ${usageMeta.source === 'prometheus' ? 'Prometheus' : 'metrics-server'}${level === 'node' ? '; requested but unused capacity is hatched' : ''}.`
               : 'Usage: no metrics-server or Prometheus found, so bars show requests only.'}
           </p>
         </div>
@@ -384,13 +386,14 @@ export default function TopologyView({
             lens={activeLens}
             ctx={ctx}
             onSelectNode={selectNode}
+            matches={podMatches}
             onSelectPool={(pool) => zoomTo({ zoom: 'pool', at: pool })}
             drained={drainSet}
           />
         </div>
       ) : level === 'pool' ? (
         zoomPoolNodes.length > 0 ? (
-          <PoolMap nodes={zoomPoolNodes} lens={activeLens} ctx={ctx} onSelectNode={selectNode} drained={drainSet} />
+          <PoolMap nodes={zoomPoolNodes} lens={activeLens} ctx={ctx} onSelectNode={selectNode} matches={podMatches} drained={drainSet} />
         ) : (
           <EmptyState icon={Network} title={`No nodes in ${zoomLoc.at}`} hint="The NodePool has no nodes, or the filters hide them all." />
         )

@@ -47,7 +47,7 @@ describe('Topology semantic zoom and lenses', () => {
     expect(zoomParams().lens).toBe('capacity');
 
     fireEvent.click(screen.getByRole('button', { name: 'Cost' }));
-    expect(screen.getByRole('button', { name: 'ip-10-0-7-88: $10.49/h' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ip-10-0-7-88: $7657.70 a month' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Age' }));
     expect(screen.getByRole('button', { name: /ip-10-0-4-12: \d+d/ })).toBeInTheDocument();

@@ -1,12 +1,13 @@
 import React from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { SimpleSelect } from '../ui/simple-select';
 
-// TopologyFilters is the Filters card: metric, overview toggles, and the
-// NodePool / zone / node / pod filters (all URL-backed in TopologyView).
+// TopologyFilters is the Filters card: metric and pod toggles (only on the
+// node level, where they do something), and the NodePool / zone / node / pod filters (all URL-backed in TopologyView).
 export function TopologyFilters({
+  nodeLevel,
   metric,
   setMetric,
   showAllPodsInOverview,
@@ -28,12 +29,8 @@ export function TopologyFilters({
 }) {
   return (
     <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Filters</CardTitle>
-        <CardDescription>Group by NodePool; narrow nodes and pods.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap gap-2 items-center">
+      <CardContent className="space-y-3 p-3">
+        {nodeLevel && <div className="flex flex-wrap gap-2 items-center">
           <span className="text-sm text-muted-foreground">Metric:</span>
           <Button
             size="sm"
@@ -63,8 +60,8 @@ export function TopologyFilters({
           >
             {hideDaemonSets ? 'DaemonSets hidden' : 'Hide daemonsets'}
           </Button>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        </div>}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="text-xs text-muted-foreground">NodePool</label>
             <SimpleSelect
