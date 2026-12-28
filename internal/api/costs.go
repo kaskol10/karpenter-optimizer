@@ -111,6 +111,9 @@ type WorkloadCost struct {
 	Unpriced int `json:"unpriced,omitempty"`
 	// Quiet is set when its pods hardly got any traffic for days.
 	Quiet *QuietTime `json:"quiet,omitempty"`
+	// Keeps is the nodes that could go without this workload, on top of those
+	// that could go already. nil when there are none, or it was not looked at.
+	Keeps *NodesToSpare `json:"keeps,omitempty"`
 }
 
 // NamespaceCost adds up the workloads of a namespace and its volumes that no
@@ -168,7 +171,10 @@ type CostReport struct {
 	// (/footprint/workloads). nil when the estimate is off or failed.
 	carbon    *CarbonReport
 	carbonErr error
-	complete  bool // nodes and volumes could be read and priced
+	// quietKeeps is the same for all the quiet workloads together.
+	quietKeeps *NodesToSpare
+	keepsKnown bool // there are Karpenter nodes to work it out for
+	complete   bool // nodes and volumes could be read and priced
 }
 
 // GPUCost is what the GPU nodes cost, and how much their GPUs work.
@@ -265,6 +271,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	r := buildCosts(nodes, storage)
 	traffic, trafficLoading, _ := s.traffic.get(time.Now())
 	attachQuiet(r, nodes, traffic)
+	attachKeeps(r, nodes)
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Recorded = s.recordedCosts(time.Now())

@@ -93,6 +93,14 @@ describe('CostsPage', () => {
     expect(screen.getByText('No workload matches.')).toBeInTheDocument();
   });
 
+  test('says which nodes are there for one workload', async () => {
+    const [first, ...rest] = data.namespaces;
+    const keeps = { ...first, workloads: first.workloads.map((x, i) => (i === 0 ? { ...x, keeps: { nodes: 1, costPerMonth: 57 } } : x)) };
+    axios.get.mockResolvedValue({ data: { ...data, namespaces: [keeps, ...rest] } });
+    render(<CostsPage />);
+    expect(await screen.findByText('Keeps a node: without it, $57.00 less a month')).toBeInTheDocument();
+  });
+
   test('does not claim a share without measurements', async () => {
     const plain = (c) => ({ ...c, usedPerMonth: 0, idlePerMonth: 0, unmeasuredPerMonth: c.costPerMonth });
     const bare = { ...data, usedPerMonth: 0, idlePerMonth: 0, unmeasuredPerMonth: 140, usageWindow: undefined, notes: ['It needs Prometheus.'], namespaces: data.namespaces.map((n) => ({ ...plain(n), workloads: n.workloads.map(plain) })) };

@@ -98,10 +98,20 @@ func TestQuietWorkloads(t *testing.T) {
 	if q := r.Namespaces[0].Workloads[0].Quiet; q.Days != 3 || q.MBPerDay != 8 {
 		t.Errorf("tool = %+v", q)
 	}
+	r.Namespaces[0].Workloads[0].StoragePerMonth = 2
 	x := quietSaving(r, "$")
-	if x.Title != "2 workloads hardly get any traffic" || x.PerMonth != 12 || !x.UpTo || x.Path != "/cluster/workloads?show=quiet" ||
-		!strings.Contains(x.Mind[0], "at most 10 MB a day over 3 days or more") || x.Mind[1] != "Cost the most: shop/bare ($7.00), shop/tool ($5.00)." {
+	if x.Title != "2 workloads hardly get any traffic" || x.PerMonth != 12 || !x.UpTo || x.Path != "/cluster/workloads?show=quiet" || !strings.HasPrefix(x.Mind[0], "They hold $12.00 of the cluster. Nodes cost less only when") ||
+		!strings.Contains(x.Mind[1], "at most 10 MB a day over 3 days or more") || x.Mind[2] != "Cost the most: shop/bare ($7.00), shop/tool ($5.00)." {
 		t.Errorf("saving = %+v", x)
+	}
+	// With Karpenter it is known what would really go.
+	r.keepsKnown = true
+	if x := quietSaving(r, "$"); x.PerMonth != 2 || !strings.HasSuffix(x.Mind[0], "Without them, no more nodes could go today. Deleting their volumes saves $2.00.") {
+		t.Errorf("without a node to go = %+v", x)
+	}
+	r.quietKeeps = &NodesToSpare{Nodes: 2, CostPerMonth: 9}
+	if x := quietSaving(r, "$"); x.PerMonth != 11 || !strings.Contains(x.Mind[0], "2 nodes could go, for $9.00 today") {
+		t.Errorf("with nodes to go = %+v", x)
 	}
 	r.Namespaces[0].Workloads = r.Namespaces[0].Workloads[:1]
 	if x := quietSaving(r, "$"); x.Title != "1 workload hardly gets any traffic" || len(x.Mind) != 3 {

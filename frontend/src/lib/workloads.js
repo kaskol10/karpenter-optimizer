@@ -51,6 +51,14 @@ export function quietText(w) {
   return `Hardly any traffic: ${mb < 1 ? 'under 1' : `at most ${Math.ceil(mb)}`} MB a day in ${days} days`;
 }
 
+// keepsText is the nodes that are there for this workload alone.
+export function keepsText(w, money) {
+  if (!w.keeps) return '';
+  const { nodes, costPerMonth } = w.keeps;
+  return `Keeps ${nodes === 1 ? 'a node' : `${nodes} nodes`}: without it, ${money(costPerMonth)} less a month`;
+}
+export const KEEPS_NOTE = 'What a workload keeps is worked out from requests, by zone and architecture, for the ones that cost the most.';
+
 // typesOf is the filters that have something to show.
 export function typesOf(workloads) {
   const there = new Set(workloads.map((w) => typeId(w.type)));

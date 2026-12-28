@@ -68,6 +68,16 @@ describe('WorkloadsPage', () => {
     expect(items()[0]).not.toHaveTextContent('Hardly any traffic');
   });
 
+  test('says which nodes are there for one workload', async () => {
+    const keeps = { ...data, namespaces: [{ name: 'shop', workloads: [w('web', 'deployment', 30, { keeps: { nodes: 1, costPerMonth: 57 } }), w('db', 'pod', 20, { keeps: { nodes: 2, costPerMonth: 90 } }), w('api', 'deployment', 3)] }] };
+    axios.get.mockResolvedValue({ data: keeps });
+    render(<WorkloadsPage />);
+    expect(await screen.findByText('Keeps a node: without it, $57.00 less a month')).toBeInTheDocument();
+    expect(items()[1]).toHaveTextContent('Keeps 2 nodes: without it, $90.00 less a month');
+    expect(items()[2]).not.toHaveTextContent('Keeps');
+    expect(screen.getByText(/worked out from requests, by zone and architecture/)).toBeInTheDocument();
+  });
+
   test('a long list is cut until asked for', async () => {
     const many = Array.from({ length: 30 }, (_, i) => w(`app-${i}`, 'deployment', 30 - i));
     axios.get.mockResolvedValue({ data: { ...data, namespaces: [{ name: 'shop', workloads: many }] } });
