@@ -3,14 +3,16 @@
 // and a sentence for its tooltip, plus a legend that is always on screen.
 //
 // Colours are fixed HSL values that read on light and dark backgrounds:
-// ordered data uses one ramp (light to dark, or green to red for "how
-// full"), categories use distinct hues, and grey always means "no data".
+// ordered data uses one ramp, light to dark (a full node is no alarm: it is
+// well used), green to red is only for risk, categories use distinct hues, and grey always means "no data".
 
 import { formatCurrency } from './currency';
+import { perMonth } from './capacityWhatIf';
 import { getServingStatus } from './servingStatus';
 
 export const NO_DATA = 'hsl(220 9% 62%)';
-const FULLNESS = ['hsl(142 55% 42%)', 'hsl(84 55% 42%)', 'hsl(45 90% 48%)', 'hsl(25 90% 52%)', 'hsl(0 72% 52%)'];
+const RISK = ['hsl(142 55% 42%)', 'hsl(84 55% 42%)', 'hsl(45 90% 48%)', 'hsl(25 90% 52%)', 'hsl(0 72% 52%)'];
+const BLUE = ['hsl(213 85% 84%)', 'hsl(213 80% 70%)', 'hsl(215 78% 57%)', 'hsl(219 74% 46%)', 'hsl(224 70% 35%)'];
 const VIOLET = ['hsl(262 70% 86%)', 'hsl(262 62% 72%)', 'hsl(262 55% 58%)', 'hsl(262 55% 45%)', 'hsl(262 60% 32%)'];
 const AGE = ['hsl(199 89% 48%)', 'hsl(199 70% 62%)', 'hsl(199 45% 75%)', 'hsl(215 16% 80%)'];
 const TONE_FILL = {
@@ -152,7 +154,7 @@ export function lensColor(lensId, node, ctx) {
       if (!r) return { fill: NO_DATA, value: '?', title: 'No interruption rate for this node' };
       const week = r.change7d > 0 ? '; higher than a week ago' : r.change7d < 0 ? '; lower than a week ago' : '';
       return {
-        fill: FULLNESS[r.band] || NO_DATA,
+        fill: RISK[r.band] || NO_DATA,
         value: bandText(r),
         title: `AWS took back ${bandText(r)} of ${node.instanceType} Spot capacity in this region last month${week}`,
       };
@@ -171,8 +173,8 @@ export function lensColor(lensId, node, ctx) {
       const spot = node.pricedAs !== 'spot' ? '' : node.costSource === 'spot-market' ? ' (spot market price)' : ' (spot, estimated)';
       return {
         fill: VIOLET[i],
-        value: `${money(node.costPerHour, ctx.currency)}/h`,
-        title: `${money(node.costPerHour, ctx.currency)}/h${spot}`,
+        value: `${money(perMonth(node.costPerHour), ctx.currency)} a month`,
+        title: `${money(perMonth(node.costPerHour), ctx.currency)} a month, ${money(node.costPerHour, ctx.currency)}/h${spot}`,
       };
     }
     case 'serving': {
@@ -182,7 +184,7 @@ export function lensColor(lensId, node, ctx) {
     }
     case 'disruption': {
       const d = ctx.disruptions?.get(node.name);
-      if (!d) return { fill: FULLNESS[0], value: 'none', title: 'No disruption in progress' };
+      if (!d) return { fill: RISK[0], value: 'none', title: 'No disruption in progress' };
       if (d.blocked) {
         return { fill: TONE_FILL.red, value: 'blocked', title: `Disruption blocked (${d.reason}${d.blockingReason ? `: ${d.blockingReason}` : ''})` };
       }
@@ -208,7 +210,7 @@ export function lensColor(lensId, node, ctx) {
         f.memory != null && `memory ${pct(f.memory)}`,
         f.gpu != null && `GPU ${pct(f.gpu)}`,
       ].filter(Boolean);
-      return { fill: FULLNESS[i], value: pct(f.max), title: `Requested: ${parts.join(', ')}` };
+      return { fill: BLUE[i], value: pct(f.max), title: `Requested: ${parts.join(', ')}` };
     }
   }
 }
@@ -224,11 +226,11 @@ export function lensLegend(lensId) {
       ];
     case 'interruption':
       return [
-        { fill: FULLNESS[0], label: '< 5% a month' },
-        { fill: FULLNESS[1], label: '5–10%' },
-        { fill: FULLNESS[2], label: '10–15%' },
-        { fill: FULLNESS[3], label: '15–20%' },
-        { fill: FULLNESS[4], label: '> 20%' },
+        { fill: RISK[0], label: '< 5% a month' },
+        { fill: RISK[1], label: '5–10%' },
+        { fill: RISK[2], label: '10–15%' },
+        { fill: RISK[3], label: '15–20%' },
+        { fill: RISK[4], label: '> 20%' },
         { fill: ON_DEMAND, label: 'on-demand' },
         { fill: NO_DATA, label: 'no data' },
       ];
@@ -243,7 +245,7 @@ export function lensLegend(lensId) {
       return [
         { fill: VIOLET[0], label: 'cheapest' },
         { fill: VIOLET[2], label: '' },
-        { fill: VIOLET[4], label: 'most expensive (per hour)' },
+        { fill: VIOLET[4], label: 'most expensive' },
         { fill: NO_DATA, label: 'no price' },
       ];
     case 'serving':
@@ -256,7 +258,7 @@ export function lensLegend(lensId) {
       ];
     case 'disruption':
       return [
-        { fill: FULLNESS[0], label: 'none' },
+        { fill: RISK[0], label: 'none' },
         { fill: TONE_FILL.amber, label: 'being disrupted' },
         { fill: TONE_FILL.red, label: 'blocked' },
       ];
@@ -272,11 +274,11 @@ export function lensLegend(lensId) {
     case 'requests':
     default:
       return [
-        { fill: FULLNESS[0], label: '< 50%' },
-        { fill: FULLNESS[1], label: '< 70%' },
-        { fill: FULLNESS[2], label: '< 85%' },
-        { fill: FULLNESS[3], label: '< 95%' },
-        { fill: FULLNESS[4], label: '≥ 95% requested' },
+        { fill: BLUE[0], label: '< 50%' },
+        { fill: BLUE[1], label: '< 70%' },
+        { fill: BLUE[2], label: '< 85%' },
+        { fill: BLUE[3], label: '< 95%' },
+        { fill: BLUE[4], label: '≥ 95% requested' },
         { fill: NO_DATA, label: 'unknown' },
       ];
   }

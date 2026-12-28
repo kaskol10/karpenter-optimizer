@@ -117,14 +117,14 @@ describe('lensColor', () => {
   test('cost, relative to the most expensive node in view', () => {
     const cheap = lensColor('cost', { costPerHour: 2.5, pricedAs: 'spot' }, ctx);
     const dear = lensColor('cost', { costPerHour: 10 }, ctx);
-    expect(cheap.value).toBe('$2.50/h');
+    expect(cheap.value).toBe('$1825.00 a month');
     expect(cheap.title).toContain('spot, estimated');
-    expect(lensColor('cost', { costPerHour: 2.5, pricedAs: 'spot', costSource: 'spot-market' }, ctx).title).toBe('$2.50/h (spot market price)');
+    expect(lensColor('cost', { costPerHour: 2.5, pricedAs: 'spot', costSource: 'spot-market' }, ctx).title).toBe('$1825.00 a month, $2.50/h (spot market price)');
     expect(cheap.fill).not.toBe(dear.fill);
     expect(lensColor('cost', {}, ctx).fill).toBe(NO_DATA);
     const cny = lensContext([{ costPerHour: 3 }], { currency: 'CNY' });
-    expect(lensColor('cost', { costPerHour: 3 }, cny).value).toBe('CN¥3.00/h');
-    expect(lensColor('cost', { costPerHour: 0 }, lensContext([{ costPerHour: 0 }])).value).toBe('$0.00/h');
+    expect(lensColor('cost', { costPerHour: 3 }, cny).value).toBe('CN¥2190.00 a month');
+    expect(lensColor('cost', { costPerHour: 0 }, lensContext([{ costPerHour: 0 }])).value).toBe('$0.00 a month');
   });
 
   test('serving health and disruption', () => {
