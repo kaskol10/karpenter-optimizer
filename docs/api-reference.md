@@ -827,6 +827,36 @@ publishes for the region.
 - Storage: table `footprint_estimate_daily`, in the same database and with the
   same retention as the provider footprint.
 
+### Estimated Footprint by Workload
+
+```http
+GET /api/v1/footprint/workloads
+```
+
+The same **estimate**, for a month of the AWS nodes that run now, by workload.
+
+```json
+{
+  "enabled": true,
+  "kgPerMonth": 30, "usedKgPerMonth": 12, "idleKgPerMonth": 9.5, "gpuIdleKgPerMonth": 0, "unmeasuredKgPerMonth": 0.5,
+  "freeKgPerMonth": 8, "unsplitKgPerMonth": 0,
+  "nodes": 9, "notEstimated": 1,
+  "firstDay": "2026-03-01", "lastDay": "2026-03-14",
+  "usageWindow": "p95 over 24h",
+  "workloads": [{ "namespace": "shop", "name": "web", "type": "deployment", "pods": 3, "kgPerMonth": 2.4, "usedKgPerMonth": 0.9, "idleKgPerMonth": 1.5, "gpuIdleKgPerMonth": 0, "unmeasuredKgPerMonth": 0 }],
+  "checkedAt": "2026-03-15T09:00:00Z"
+}
+```
+
+- A node counts for the average per hour of its instance type and region, over
+  the estimated days of the last 30 (`firstDay` to `lastDay`), times 730 hours.
+  Two nodes of one type get the same figure, however busy each one is.
+- It is split like the price of the node in `/api/v1/costs`, and the parts mean
+  the same. `kgPerMonth` is the workloads, `freeKgPerMonth` and
+  `unsplitKgPerMonth` (nodes of unknown size) added up.
+- `notEstimated` nodes are not in the figures: no day of their type was estimated.
+- Requesting less only lowers the footprint when a node can go, as with the cost.
+
 ### Analyze Workloads
 
 ```http

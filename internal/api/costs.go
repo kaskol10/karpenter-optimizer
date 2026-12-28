@@ -161,7 +161,11 @@ type CostReport struct {
 	Notes         []string `json:"notes"`
 	PricesLoading bool     `json:"pricesLoading"`
 	CheckedAt     string   `json:"checkedAt"`
-	complete      bool     // nodes and volumes could be read and priced
+	// carbon is the footprint of the same nodes, split the same way
+	// (/footprint/workloads). nil when the estimate is off or failed.
+	carbon    *CarbonReport
+	carbonErr error
+	complete  bool // nodes and volumes could be read and priced
 }
 
 // GPUCost is what the GPU nodes cost, and how much their GPUs work.
@@ -247,6 +251,12 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Recorded = s.recordedCosts(time.Now())
+	if r.carbon, r.carbonErr = s.carbonReport(nodes, time.Now()); r.carbon != nil {
+		r.carbon.CheckedAt = r.CheckedAt
+		if snap != nil {
+			r.carbon.UsageWindow = snap.Window
+		}
+	}
 	if snap != nil {
 		r.UsageSource, r.UsageWindow = snap.Source, snap.Window
 	} else {

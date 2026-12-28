@@ -554,6 +554,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)
 		protected.GET("/footprint/estimate", s.getFootprintEstimate)
+		protected.GET("/footprint/workloads", s.getFootprintWorkloads)
 		protected.GET("/serving", s.getServing)
 		protected.GET("/serving/gateway", s.getServingGateway)
 		protected.GET("/serving/gateway/history", s.getServingGatewayHistory)

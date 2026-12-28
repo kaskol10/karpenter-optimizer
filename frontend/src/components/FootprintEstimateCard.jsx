@@ -3,6 +3,7 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recha
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
 import CarbonRoad from './CarbonRoad';
+import { FootprintWorkloads } from './FootprintWorkloads';
 import { useFootprintEstimate } from '../hooks/useFootprint';
 import { FOOTPRINT_PERIODS, averagePower, estimateParts, formatCarbon, formatShare, formatWater, notEstimatedReason } from '../lib/footprint';
 
@@ -110,6 +111,8 @@ export default function FootprintEstimateCard() {
                 <p className="text-xs text-muted-foreground">{data.byDay.length} UTC days, {hours(t.nodeHours)} of nodes</p>
               </div>
             </div>
+
+            <FootprintWorkloads />
 
             <CarbonRoad parts={parts} approx />
 

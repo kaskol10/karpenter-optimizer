@@ -115,6 +115,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			}
 		}
 		changeText(&b, h, money)
+		carbonText(&b, r.carbon)
 	}
 
 	b.WriteString("Estimated from today's prices for 730 hours. It is not the bill: discounts, traffic, load balancers, snapshots and the control plane are not in it.\n")

@@ -1,6 +1,9 @@
+import { outOf100 } from './costs';
+
 // Helpers for the two footprint cards: what the provider reports
 // (/api/v1/footprint) and the estimate for AWS nodes
-// (/api/v1/footprint/estimate). Nothing is computed here, only formatted.
+// (/api/v1/footprint/estimate). Nothing is computed here, only
+// formatted.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -159,6 +162,22 @@ export function estimateParts(byInstanceType) {
     kind: 'estimate',
     kgCO2e: i.kgCO2e,
   }));
+}
+
+const carbonParts = (c) => ({
+  costPerMonth: c.kgPerMonth, usedPerMonth: c.usedKgPerMonth, idlePerMonth: c.idleKgPerMonth, gpuIdlePerMonth: c.gpuIdleKgPerMonth, unmeasuredPerMonth: c.unmeasuredKgPerMonth,
+});
+
+// carbonBill gives the split of /footprint/workloads the shape of /costs, so
+// that the same bar draws both. The amounts are kilograms.
+export const carbonBill = (data) => ({
+  ...carbonParts(data), freePerMonth: data.freeKgPerMonth, unusedVolumesPerMonth: 0, unsplitPerMonth: data.unsplitKgPerMonth,
+});
+
+// carbonHeadline says how much of the footprint is for work that was done.
+export function carbonHeadline(data) {
+  const share = outOf100(carbonBill(data));
+  return `≈ ${formatCarbon(data.kgPerMonth)} CO₂e a month at today's size${share == null ? '' : `, ${share}% of it for what is really used`}`;
 }
 
 // formatShare writes a 0..1 fraction as a percentage.

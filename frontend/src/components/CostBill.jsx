@@ -16,7 +16,7 @@ export const FILL = {
 export const hatch = (id) => (id === 'unmeasured' ? HATCH : undefined);
 
 // CostBill is the whole month as one bar, and the same amounts as a list.
-export function CostBill({ data, money }) {
+export function CostBill({ data, money, label = 'What the month pays for' }) {
   const list = slices(data);
   return (
     <div className="space-y-4">
@@ -25,7 +25,7 @@ export function CostBill({ data, money }) {
           <span key={s.id} title={`${s.label}: ${money(s.value)}`} className={cn('min-w-[3px] rounded-sm', FILL[s.id])} style={{ ...hatch(s.id), flex: `${s.value} 0 0` }} />
         ))}
       </div>
-      <ul className="grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3" aria-label="What the month pays for">
+      <ul className="grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3" aria-label={label}>
         {list.map((s) => (
           <li key={s.id} className="flex items-center gap-2">
             <span className={cn('h-3.5 w-3.5 shrink-0 rounded-sm', FILL[s.id])} style={hatch(s.id)} aria-hidden="true" />
