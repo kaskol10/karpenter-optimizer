@@ -91,11 +91,14 @@ func (s *Server) newMCPServer() *mcp.Server {
 		"Everything about one node: type, price, health, how full it is, what runs on it, whether something blocks its removal and how often AWS takes its Spot type back.",
 		s.mcpExplainNode)
 	addMCPTool(s, server, "explain_costs", "Explain the costs",
-		"Where the money goes: what the cluster costs a month, how much of that is really used, requested and not used, or free room, which namespaces or workloads hold it, and what changed since the days before.",
+		"Where the money goes: what the cluster costs a month, how much of that is really used, requested and not used, or free room, which namespaces or workloads hold it, the estimated CO2e of each, which workload alone keeps a node, and what changed since the days before.",
 		s.mcpExplainCosts)
 	addMCPTool(s, server, "find_savings", "Find savings",
 		"Every way found to pay less, the largest first: GPUs that hardly work, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes, requests that fit, volumes no pod uses or far larger than their data. Then the cheapest nodes that hold each Karpenter NodePool's pods, with the risk and, for one NodePool, the YAML change. May take 30 seconds the first time.",
 		s.mcpFindSavings)
+	addMCPTool(s, server, "right_size", "Right-size requests",
+		"What workloads request next to what they really used over the last days (up to 7), and the CPU and memory request that would fit each container: those that ask for too much and those that ask for too little, for the cluster, a namespace or one workload. Also how many nodes could go with it.",
+		s.mcpRightSize)
 	addMCPTool(s, server, "can_it_fit", "Can it fit",
 		"Whether pods of a given size fit on the nodes that run now, by CPU, memory and GPU, and where. Does not consider affinity, quotas or nodes that Karpenter could add.",
 		s.mcpCanItFit)

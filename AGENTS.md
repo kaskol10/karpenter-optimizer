@@ -193,7 +193,7 @@ type NodeInfo struct {
 
 ### MCP server
 - `/mcp` (Streamable HTTP, stateless, `internal/api/mcp.go`) - **only registered when `MCP_AUTH_TOKEN` is set** (404 otherwise), with its own bearer token: `API_AUTH_TOKEN` reaches every browser through `config.js`, so it must not open `/mcp`. `PUBLIC_URL` makes the links in the answers absolute.
-- Seven tools, one per question: `whats_wrong` (the same `attentionReport` as the Overview), `explain_node`, `explain_costs` (`costReport` and `costHistoryReport`, text in `mcp_costs.go`), `find_savings` (`savingsWait`), `can_it_fit` (`fit.go`, the Go side of `frontend/src/lib/gpuFit.js`: keep the two in step), `what_changed`, `inference_status`. Add to a tool before adding a tool; do not mirror REST endpoints one to one.
+- Eight tools, one per question: `whats_wrong` (the same `attentionReport` as the Overview), `explain_node`, `explain_costs` (`costReport` and `costHistoryReport`, text in `mcp_costs.go`), `find_savings` (`savingsWait`), `right_size` (`requestReport`, text in `mcp_requests.go`), `can_it_fit` (`fit.go`, the Go side of `frontend/src/lib/gpuFit.js`: keep the two in step), `what_changed`, `inference_status`. Add to a tool before adding a tool; do not mirror REST endpoints one to one.
 - Rules: read-only; text of a few lines (lists cut at `mcpMaxLines`); say measured or estimated; link to the page; no API keys, team names or logs in an answer. The text is built by pure `...Text` functions, tested without a cluster.
 - A new proxy in front of the app must pass `/mcp` to the backend, or the UI's `index.html` answers it (`frontend/nginx.conf`, the chart's nginx config and ingress, `vite.config.mjs`).
 

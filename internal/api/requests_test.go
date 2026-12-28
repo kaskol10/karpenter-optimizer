@@ -114,6 +114,20 @@ func TestBuildRequests(t *testing.T) {
 	}
 }
 
+// A node that could go already is not one that the suggestions free, also while a job runs.
+func TestBuildRequestsLeavesJobsOut(t *testing.T) {
+	job := costPod("shop", "report", 9.5, 1, nil)
+	job.Name, job.WorkloadType = "report-1-aaaaa", "job"
+	web := costPod("shop", "web", 1, 1, nil)
+	web.Name, web.WorkloadType = "web-0", "statefulset"
+	a, b := costNode("general", 100, web), costNode("general", 100, job)
+	a.Name, b.Name = "a", "b"
+	r := buildRequests(nil, []TopologyNode{a, b}, nil, requestsNow)
+	if r.SpareNow.Nodes != 1 || r.SpareAfter.Nodes != 1 {
+		t.Errorf("now %+v, after %+v, want one node in both", r.SpareNow, r.SpareAfter)
+	}
+}
+
 func TestNodesToSpare(t *testing.T) {
 	pod := func(name string, cpu float64, kind string) TopologyPod {
 		p := costPod("shop", name, cpu, 10, nil)

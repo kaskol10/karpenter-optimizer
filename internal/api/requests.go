@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"math"
 	"regexp"
 	"sort"
@@ -277,7 +278,10 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 	for i := range nodes {
 		byNode[nodes[i].Name] = &nodes[i]
 	}
-	changes := map[string][2]float64{} // "namespace/pod" -> CPU, memory
+	// "namespace/pod" -> CPU, memory. Without the jobs, like attachKeeps: else a
+	// node that could go already is counted for the suggestions while a job runs.
+	jobs := withoutJobs(nodes)
+	changes := maps.Clone(jobs)
 	for _, w := range workloads {
 		fit, enough := fitWorkload(w, past[w.first.Namespace], now)
 		if !enough {
@@ -321,7 +325,7 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 		}
 		return a.Namespace+"/"+a.Name < b.Namespace+"/"+b.Name
 	})
-	r.Nodes, r.SpareNow = nodesToSpare(nodes, nil)
+	r.Nodes, r.SpareNow = nodesToSpare(nodes, jobs)
 	_, r.SpareAfter = nodesToSpare(nodes, changes)
 	return r
 }
