@@ -3,13 +3,15 @@
 // spend and tokens per day, one row per API key, and latency per model,
 // for one team, model alias and API key (each optional) over a window.
 //
-// Every panel is its own query; a panel whose query fails or whose metric
-// this LiteLLM version does not export is left empty and named in Errors or
-// simply absent, so the page always renders what it can.
+// Every counter is read a day at a time (Counters) and filtered and summed
+// here. A panel whose query fails or whose metric this LiteLLM version does
+// not export is left empty and named in Errors or simply absent, so the page
+// always renders what it can.
 package gatewaydash
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -127,36 +129,33 @@ type Options struct {
 
 // Dashboard is the whole page.
 type Dashboard struct {
-	Team        string            `json:"team"`
-	Model       string            `json:"model"`
-	Key         string            `json:"key"`
-	Range       string            `json:"range"`
-	From        time.Time         `json:"from"`
-	To          time.Time         `json:"to"`
-	Summary     Summary           `json:"summary"`
-	Budget      *Budget           `json:"budget"`
-	SpendByDay  []DayValue        `json:"spendByDay"`
-	TokensByDay []TokenDay        `json:"tokensByDay"`
-	Developers  []Developer       `json:"developers"`
-	Models      []ModelStat       `json:"models"`
-	OutputSpeed []ModelSpeed      `json:"outputSpeed"`
-	Deployments []Deployment      `json:"deployments"`
-	Routes      []Route           `json:"routes"`
-	Teams       []TeamStat        `json:"teams"`
-	Options     Options           `json:"options"`
-	Errors      map[string]string `json:"errors,omitempty"`
+	Team  string    `json:"team"`
+	Model string    `json:"model"`
+	Key   string    `json:"key"`
+	Range string    `json:"range"`
+	From  time.Time `json:"from"`
+	To    time.Time `json:"to"`
+	// MeasuredSince is the first day with metrics when that is after From:
+	// Prometheus keeps no older ones, or did not read this gateway yet.
+	MeasuredSince *time.Time        `json:"measuredSince,omitempty"`
+	Summary       Summary           `json:"summary"`
+	Budget        *Budget           `json:"budget"`
+	SpendByDay    []DayValue        `json:"spendByDay"`
+	TokensByDay   []TokenDay        `json:"tokensByDay"`
+	Developers    []Developer       `json:"developers"`
+	Models        []ModelStat       `json:"models"`
+	OutputSpeed   []ModelSpeed      `json:"outputSpeed"`
+	Deployments   []Deployment      `json:"deployments"`
+	Routes        []Route           `json:"routes"`
+	Teams         []TeamStat        `json:"teams"`
+	Options       Options           `json:"options"`
+	Errors        map[string]string `json:"errors,omitempty"`
 }
 
 // Querier is the part of Prom the dashboard uses.
 type Querier interface {
 	Query(ctx context.Context, q string, at time.Time) ([]Sample, error)
-	QueryRange(ctx context.Context, q string, start, end time.Time, step time.Duration) ([]Series, error)
 }
-
-const (
-	day         = 24 * time.Hour
-	parallelism = 6
-)
 
 func ptr(v float64) *float64 { return &v }
 
@@ -190,7 +189,9 @@ func sortedKeys(maps ...map[string]float64) []string {
 	set := map[string]bool{}
 	for _, m := range maps {
 		for k := range m {
-			set[k] = true
+			if k != "" {
+				set[k] = true
+			}
 		}
 	}
 	out := make([]string, 0, len(set))
@@ -201,135 +202,126 @@ func sortedKeys(maps ...map[string]float64) []string {
 	return out
 }
 
-// Build runs every panel's query and assembles the dashboard at now.
-func Build(ctx context.Context, q Querier, f Filter, now time.Time) (*Dashboard, error) {
+// positive drops what did not grow.
+func positive(m map[string]float64) map[string]float64 {
+	for k, v := range m {
+		if v <= 0 {
+			delete(m, k)
+		}
+	}
+	return m
+}
+
+// Build reads what is missing and assembles the dashboard at now.
+func Build(ctx context.Context, c *Counters, f Filter, now time.Time) (*Dashboard, error) {
 	if err := f.Validate(); err != nil {
 		return nil, err
 	}
 	if f.Range == "" {
 		f.Range = "month"
 	}
-	w := f.Resolve(now)
-	b := &builder{q: q, f: f, w: w, results: map[string][]Sample{}, ranges: map[string][]Series{}, errs: map[string]string{}}
-	b.plan()
+	b := &builder{c: c, f: f, w: f.window(now), now: now, days: map[*counterMetric][]dayRows{}, sums: map[*counterMetric]rows{}, gauges: map[string][]Sample{}, errs: map[string]string{}}
 	b.run(ctx)
 	return b.assemble(), nil
 }
 
 type builder struct {
-	q       Querier
-	f       Filter
-	w       Window
-	instant []namedQuery
-	ranged  []namedQuery
-	mu      sync.Mutex
-	results map[string][]Sample
-	ranges  map[string][]Series
-	errs    map[string]string
+	c      *Counters
+	f      Filter
+	w      Window
+	now    time.Time
+	mu     sync.Mutex
+	days   map[*counterMetric][]dayRows // whole days, from midnight, for the charts
+	sums   map[*counterMetric]rows      // the window
+	gauges map[string][]Sample
+	errs   map[string]string
 }
 
-type namedQuery struct {
-	name, panel, query string
-	at                 time.Time
+// panelsOf is where each counter is shown.
+var panelsOf = map[*counterMetric][]string{
+	mRequests: {"summary", "developers", "models", "routes", "options"}, mFailed: {"summary", "developers"},
+	mSpend: {"summary", "spendByDay", "developers", "models"}, mTokens: {"developers"}, mZeroCost: {"summary"},
+	mInput: {"tokensByDay"}, mCached: {"tokensByDay"}, mOutput: {"tokensByDay"},
+	mTTFT: {"developers", "models"}, mFallbackOK: {"models"}, mFallbackNo: {"models"},
+	mRouteOK: {"routes"}, mRouteFail: {"routes"}, mSpeedSum: {"outputSpeed"}, mSpeedCount: {"outputSpeed"},
 }
 
-func (b *builder) add(name, panel, query string) {
-	b.instant = append(b.instant, namedQuery{name: name, panel: panel, query: query, at: b.w.To})
-}
+// gaugeQuery is a value of now, not a count over the window.
+type gaugeQuery struct{ name, panel, query string }
 
-// plan writes every query. inc is increase() over the window.
-func (b *builder) plan() {
-	f, w := b.f, b.w
-	all := f.matchers(nil)
-	rng := fmt.Sprintf("[%ds]", w.Seconds())
-	inc := func(metric, m string) string { return fmt.Sprintf("increase(%s%s)", counter(metric, m), rng) }
-
-	// Summary.
-	b.add("spend", "summary", "sum("+inc("litellm_spend_metric", all)+")")
-	b.add("requests", "summary", "sum("+inc("litellm_proxy_total_requests_metric", all)+")")
-	b.add("failed", "summary", "sum("+inc("litellm_proxy_failed_requests_metric", all)+")")
-	b.add("active", "summary", fmt.Sprintf("count(sum by (%s) (%s) > 0)", LabelKey, inc("litellm_proxy_total_requests_metric", all)))
-	b.add("throttled", "summary", "sum("+inc("litellm_proxy_total_requests_metric", f.matchers(nil, `status_code="429"`))+")")
-	b.add("zeroCost", "summary", "sum("+inc("litellm_zero_cost_requests", all)+")")
-
-	// Budget: team-level gauges, labelled by team only.
+func (f Filter) gauges() []gaugeQuery {
+	team := Filter{Team: f.Team}.matchers()
+	out := []gaugeQuery{
+		{"devBudget", "developers", fmt.Sprintf("max by (%s) (litellm_remaining_api_key_budget_metric%s)", LabelKey, Filter{Team: f.Team, Key: f.Key}.matchers())},
+		// Labelled by backend only, so not filtered.
+		{"deployments", "deployments", "max by (litellm_model_name, api_base, api_provider) (litellm_deployment_state)"},
+		{"teamBudgetLeft", "routes", fmt.Sprintf("max by (%s) (litellm_remaining_team_budget_metric%s)", LabelTeam, team)},
+		{"teamBudgetMax", "routes", fmt.Sprintf("max by (%s) (litellm_team_max_budget_metric%s)", LabelTeam, team)},
+	}
 	if f.Team != "" {
-		team := Filter{Team: f.Team}.matchers(nil)
-		b.add("budgetRemaining", "budget", "max(litellm_remaining_team_budget_metric"+team+")")
-		b.add("budgetMax", "budget", "max(litellm_team_max_budget_metric"+team+")")
-		b.add("budgetHours", "budget", "max(litellm_team_budget_remaining_hours_metric"+team+")")
+		out = append(out, gaugeQuery{"budgetHours", "budget", "max(litellm_team_budget_remaining_hours_metric" + team + ")"})
 	}
-
-	// Today so far (closed days come from the range queries).
-	today := fmt.Sprintf("[%ds]", maxInt64(60, int64(w.To.Sub(midnight(w.To)).Seconds())))
-	b.add("spendToday", "spendByDay", fmt.Sprintf("sum by (%s) (increase(%s%s))", LabelModel, counter("litellm_spend_metric", all), today))
-	for _, t := range tokenMetrics {
-		b.add("tokensToday:"+t.kind, "tokensByDay", fmt.Sprintf("sum(increase(%s%s))", counter(t.metric, all), today))
-	}
-
-	// One row per API key.
-	byKey := func(metric string) string {
-		return fmt.Sprintf("sum by (%s) (%s)", LabelKey, inc(metric, all))
-	}
-	b.add("devSpend", "developers", byKey("litellm_spend_metric"))
-	b.add("devTokens", "developers", byKey("litellm_total_tokens_metric"))
-	b.add("devRequests", "developers", byKey("litellm_proxy_total_requests_metric"))
-	b.add("devFailed", "developers", byKey("litellm_proxy_failed_requests_metric"))
-	b.add("devBudget", "developers", fmt.Sprintf("max by (%s) (litellm_remaining_api_key_budget_metric%s)", LabelKey, f.matchers(map[string]bool{LabelModel: true})))
-	b.add("devTTFT", "developers", quantile(0.95, LabelKey, all, rng))
-
-	// Per model alias.
-	byModel := func(metric string) string {
-		return fmt.Sprintf("sum by (%s) (%s)", LabelModel, inc(metric, all))
-	}
-	b.add("modelRequests", "models", byModel("litellm_proxy_total_requests_metric"))
-	b.add("modelSpend", "models", byModel("litellm_spend_metric"))
-	b.add("modelTTFT50", "models", quantile(0.5, LabelModel, all, rng))
-	b.add("modelTTFT95", "models", quantile(0.95, LabelModel, all, rng))
-	b.add("modelFallbacks", "models", fmt.Sprintf("sum by (%s) (%s)", LabelModel, inc("litellm_deployment_successful_fallbacks", all)))
-	b.add("modelFailedFallbacks", "models", fmt.Sprintf("sum by (%s) (%s)", LabelModel, inc("litellm_deployment_failed_fallbacks", all)))
-
-	// Deployment state now: labelled by backend only, so not filtered.
-	b.add("deployments", "deployments", "max by (litellm_model_name, api_base, api_provider) (litellm_deployment_state)")
-
-	// Routes: caller → alias → model group → deployment, and per team the
-	// 429s and budget the map flags.
-	b.add("routeOK", "routes", fmt.Sprintf("sum by (%s) (%s)", routeLabels, inc("litellm_deployment_success_responses", all)))
-	b.add("routeFail", "routes", fmt.Sprintf("sum by (%s) (%s)", routeLabels, inc("litellm_deployment_failure_responses", all)))
-	b.add("teamThrottled", "routes", fmt.Sprintf("sum by (%s) (%s)", LabelTeam, inc("litellm_proxy_total_requests_metric", f.matchers(nil, `status_code="429"`))))
-	teamOnly := Filter{Team: f.Team}.matchers(nil)
-	b.add("teamBudgetLeft", "routes", fmt.Sprintf("max by (%s) (litellm_remaining_team_budget_metric%s)", LabelTeam, teamOnly))
-	b.add("teamBudgetMax", "routes", fmt.Sprintf("max by (%s) (litellm_team_max_budget_metric%s)", LabelTeam, teamOnly))
-
-	// Output speed: labelled by model group only, so not filtered.
-	b.add("speed", "outputSpeed", fmt.Sprintf(
-		"sum by (model_group) (rate(litellm_deployment_latency_per_output_token_sum%[1]s)) / sum by (model_group) (rate(litellm_deployment_latency_per_output_token_count%[1]s))", rng))
-
-	// Filter options.
-	b.add("optTeams", "options", fmt.Sprintf("sum by (%s) (%s) > 0", LabelTeam, inc("litellm_proxy_total_requests_metric", "")))
-	b.add("optModels", "options", fmt.Sprintf("sum by (%s) (%s) > 0", LabelModel, inc("litellm_proxy_total_requests_metric", Filter{Team: f.Team}.matchers(nil))))
-	b.add("optKeys", "options", fmt.Sprintf("sum by (%s) (%s) > 0", LabelKey, inc("litellm_proxy_total_requests_metric", Filter{Team: f.Team, Model: f.Model}.matchers(nil))))
-
-	// Closed UTC days in the window, each evaluated at the following midnight.
-	b.ranged = append(b.ranged,
-		namedQuery{name: "spendDays", panel: "spendByDay", query: fmt.Sprintf("sum by (%s) (increase(%s[1d]))", LabelModel, counter("litellm_spend_metric", all))})
-	for _, t := range tokenMetrics {
-		b.ranged = append(b.ranged, namedQuery{name: "tokenDays:" + t.kind, panel: "tokensByDay", query: fmt.Sprintf("sum(increase(%s[1d]))", counter(t.metric, all))})
-	}
+	return out
 }
 
-var tokenMetrics = []struct{ kind, metric string }{
-	{"input", "litellm_input_tokens_metric"},
-	{"cached", "litellm_input_cached_tokens_metric"},
-	{"output", "litellm_output_tokens_metric"},
+func (b *builder) run(ctx context.Context) {
+	var wg sync.WaitGroup
+	for m, panels := range panelsOf {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			days, err := b.c.days(ctx, m, b.w.From, b.w.To)
+			var whole []dayRows
+			if err == nil && (m == mSpend || panels[0] == "tokensByDay") {
+				whole, err = b.c.days(ctx, m, midnight(b.w.From), b.w.To)
+			}
+			if err != nil {
+				b.fail(err, panels...)
+				return
+			}
+			sum := add(m, days)
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.sums[m], b.days[m] = sum, whole
+			if m == mRequests {
+				b.days[m] = days
+			}
+		}()
+	}
+	for _, g := range b.f.gauges() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := b.c.instant(ctx, g.query, b.now)
+			if err != nil {
+				b.fail(err, g.panel)
+				return
+			}
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.gauges[g.name] = s
+		}()
+	}
+	wg.Wait()
 }
 
-// routeLabels are the labels one route is keyed by.
-const routeLabels = "team_alias, api_key_alias, requested_model, model_group, litellm_model_name, api_base, api_provider"
+func (b *builder) fail(err error, panels ...string) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		// What was read is kept, so the next answer has more.
+		err = errors.New("not all days could be read in time, the next refresh goes on from here")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range panels {
+		if _, seen := b.errs[p]; !seen {
+			b.errs[p] = err.Error()
+		}
+	}
+}
 
 // buildRoutes joins success and failure responses on the path. Failure
 // series may lack model_group; they join on the rest of the path.
-func buildRoutes(ok, fail []Sample) []Route {
+func buildRoutes(ok, fail rows, w where) []Route {
 	type pathKey struct{ team, key, alias, dep, base string }
 	pk := func(m map[string]string) pathKey {
 		return pathKey{m[LabelTeam], m[LabelKey], m[LabelModel], m["litellm_model_name"], m["api_base"]}
@@ -352,16 +344,16 @@ func buildRoutes(ok, fail []Sample) []Route {
 		}
 		return r
 	}
-	for _, s := range ok {
-		if s.Metric["litellm_model_name"] != "" {
-			get(s.Metric).Requests += s.Value
+	ok.each(w, func(m map[string]string, v float64) {
+		if m["litellm_model_name"] != "" {
+			get(m).Requests += v
 		}
-	}
-	for _, s := range fail {
-		if s.Metric["litellm_model_name"] != "" {
-			get(s.Metric).Failures += s.Value
+	})
+	fail.each(w, func(m map[string]string, v float64) {
+		if m["litellm_model_name"] != "" {
+			get(m).Failures += v
 		}
-	}
+	})
 	out := make([]Route, 0, len(order))
 	for _, k := range order {
 		if r := byPath[k]; r.Requests > 0 || r.Failures > 0 {
@@ -378,114 +370,37 @@ func buildRoutes(ok, fail []Sample) []Route {
 	return out
 }
 
-// counter selects a LiteLLM counter with or without the _total suffix
-// (LiteLLM's Prometheus client exports litellm_spend_metric as
-// litellm_spend_metric_total), adding the name matcher to the matchers m
-// ("" or "{a=\"b\",…}" from Filter.matchers).
-func counter(name, m string) string {
-	sel := fmt.Sprintf(`__name__=~"%s(_total)?"`, name)
-	if m == "" || m == "{}" {
-		return "{" + sel + "}"
-	}
-	return "{" + sel + "," + m[1:]
-}
-
-func quantile(q float64, by, m, rng string) string {
-	return fmt.Sprintf("histogram_quantile(%g, sum by (le, %s) (rate(litellm_llm_api_time_to_first_token_metric_bucket%s%s)))", q, by, m, rng)
-}
-
 func midnight(t time.Time) time.Time {
 	t = t.UTC()
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-// dayRange is the first and last midnight that close a day in the window.
-func (b *builder) dayRange() (start, end time.Time, ok bool) {
-	start = midnight(b.w.From).Add(day)
-	end = midnight(b.w.To)
-	return start, end, !end.Before(start)
-}
-
-func (b *builder) fail(panel string, err error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if _, seen := b.errs[panel]; !seen {
-		b.errs[panel] = err.Error()
-	}
-}
-
-func (b *builder) run(ctx context.Context) {
-	sem := make(chan struct{}, parallelism)
-	var wg sync.WaitGroup
-	for _, nq := range b.instant {
-		wg.Add(1)
-		go func(nq namedQuery) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			s, err := b.q.Query(ctx, nq.query, nq.at)
-			if err != nil {
-				b.fail(nq.panel, err)
-				return
+func (b *builder) assemble() *Dashboard {
+	r, g, w := b.sums, b.gauges, b.f.where()
+	d := &Dashboard{Team: b.f.Team, Model: b.f.Model, Key: b.f.Key, Range: b.f.Range, From: b.w.From, To: b.w.To}
+	for _, dr := range b.days[mRequests] {
+		if len(dr.sums) > 0 {
+			if dr.start.After(b.w.From) {
+				d.MeasuredSince = &dr.start
 			}
-			b.mu.Lock()
-			b.results[nq.name] = s
-			b.mu.Unlock()
-		}(nq)
-	}
-	if start, end, ok := b.dayRange(); ok {
-		for _, nq := range b.ranged {
-			wg.Add(1)
-			go func(nq namedQuery) {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
-				s, err := b.q.QueryRange(ctx, nq.query, start, end, day)
-				if err != nil {
-					b.fail(nq.panel, err)
-					return
-				}
-				b.mu.Lock()
-				b.ranges[nq.name] = s
-				b.mu.Unlock()
-			}(nq)
+			break
 		}
 	}
-	wg.Wait()
-}
-
-// dayOf names the UTC day a value evaluated at t covers (the day before t).
-func dayOf(t time.Time) string { return t.Add(-day).UTC().Format("2006-01-02") }
-
-func (b *builder) assemble() *Dashboard {
-	r := b.results
-	d := &Dashboard{Team: b.f.Team, Model: b.f.Model, Key: b.f.Key, Range: b.f.Range, From: b.w.From, To: b.w.To}
 
 	d.Summary = Summary{
-		Spend: scalar(r["spend"]), Requests: scalar(r["requests"]), Failed: scalar(r["failed"]),
-		ActiveDevelopers: scalar(r["active"]), Throttled: scalar(r["throttled"]), ZeroCost: scalar(r["zeroCost"]),
+		Spend: r[mSpend].total(w), Requests: r[mRequests].total(w), Failed: r[mFailed].total(w),
+		Throttled: r[mRequests].total(w.and("status_code", "429")), ZeroCost: r[mZeroCost].total(w),
 	}
-	// Prometheus returns no series for count() of nothing: zero developers.
-	if d.Summary.ActiveDevelopers == nil && d.Summary.Requests != nil {
-		d.Summary.ActiveDevelopers = ptr(0)
+	if d.Summary.Requests != nil {
+		d.Summary.ActiveDevelopers = ptr(float64(len(positive(r[mRequests].by(LabelKey, w)))))
 	}
 	if d.Summary.Requests != nil && *d.Summary.Requests > 0 {
-		failed := 0.0
-		if d.Summary.Failed != nil {
-			failed = *d.Summary.Failed
-		}
-		d.Summary.ErrorRatePct = ptr(failed / *d.Summary.Requests * 100)
+		d.Summary.ErrorRatePct = ptr(val(d.Summary.Failed) / *d.Summary.Requests * 100)
 	}
 
-	if b.f.Team != "" {
-		bu := &Budget{Remaining: scalar(r["budgetRemaining"]), Max: scalar(r["budgetMax"]), HoursToReset: scalar(r["budgetHours"])}
+	left, bmax := byLabel(g["teamBudgetLeft"], LabelTeam), byLabel(g["teamBudgetMax"], LabelTeam)
+	if t := b.f.Team; t != "" {
+		bu := &Budget{Remaining: lookup(left, t), Max: lookup(bmax, t), HoursToReset: scalar(g["budgetHours"])}
 		if bu.Remaining != nil && bu.Max != nil && *bu.Max > 0 {
 			bu.RemainingShare = ptr(*bu.Remaining / *bu.Max)
 		}
@@ -494,19 +409,13 @@ func (b *builder) assemble() *Dashboard {
 		}
 	}
 
-	// Spend per day: closed days, then today so far.
+	// Per day, the first one whole even when the window starts later that day.
 	d.SpendByDay = []DayValue{}
-	for _, s := range b.ranges["spendDays"] {
-		for _, p := range s.Points {
-			if p.V > 0 {
-				d.SpendByDay = append(d.SpendByDay, DayValue{Day: dayOf(p.T), Model: s.Metric[LabelModel], Value: p.V})
+	for _, dr := range b.days[mSpend] {
+		for model, v := range dr.by(LabelModel, w) {
+			if v > 0 {
+				d.SpendByDay = append(d.SpendByDay, DayValue{Day: dr.start.Format(time.DateOnly), Model: model, Value: v})
 			}
-		}
-	}
-	todayName := midnight(b.w.To).Format("2006-01-02")
-	for _, s := range r["spendToday"] {
-		if s.Value > 0 {
-			d.SpendByDay = append(d.SpendByDay, DayValue{Day: todayName, Model: s.Metric[LabelModel], Value: s.Value})
 		}
 	}
 	sort.Slice(d.SpendByDay, func(i, j int) bool {
@@ -517,32 +426,25 @@ func (b *builder) assemble() *Dashboard {
 		return a.Model < c.Model
 	})
 
-	// Tokens per day by kind.
 	days := map[string]*TokenDay{}
-	at := func(name string) *TokenDay {
-		if days[name] == nil {
-			days[name] = &TokenDay{Day: name}
-		}
-		return days[name]
-	}
-	set := func(td *TokenDay, kind string, v float64) {
-		switch kind {
-		case "input":
-			td.Input = ptr(v)
-		case "cached":
-			td.Cached = ptr(v)
-		case "output":
-			td.Output = ptr(v)
-		}
-	}
-	for _, t := range tokenMetrics {
-		for _, s := range b.ranges["tokenDays:"+t.kind] {
-			for _, p := range s.Points {
-				set(at(dayOf(p.T)), t.kind, p.V)
+	for _, m := range []*counterMetric{mInput, mCached, mOutput} {
+		for _, dr := range b.days[m] {
+			v := dr.total(w)
+			if v == nil {
+				continue
 			}
-		}
-		if v := scalar(r["tokensToday:"+t.kind]); v != nil {
-			set(at(todayName), t.kind, *v)
+			name := dr.start.Format(time.DateOnly)
+			if days[name] == nil {
+				days[name] = &TokenDay{Day: name}
+			}
+			switch m {
+			case mInput:
+				days[name].Input = v
+			case mCached:
+				days[name].Cached = v
+			default:
+				days[name].Output = v
+			}
 		}
 	}
 	d.TokensByDay = make([]TokenDay, 0, len(days))
@@ -552,8 +454,8 @@ func (b *builder) assemble() *Dashboard {
 	sort.Slice(d.TokensByDay, func(i, j int) bool { return d.TokensByDay[i].Day < d.TokensByDay[j].Day })
 
 	// Developers, biggest spend first.
-	spend, tokens, reqs, failed := byLabel(r["devSpend"], LabelKey), byLabel(r["devTokens"], LabelKey), byLabel(r["devRequests"], LabelKey), byLabel(r["devFailed"], LabelKey)
-	budget, ttft := byLabel(r["devBudget"], LabelKey), byLabel(r["devTTFT"], LabelKey)
+	spend, tokens, reqs, failed := r[mSpend].by(LabelKey, w), r[mTokens].by(LabelKey, w), r[mRequests].by(LabelKey, w), r[mFailed].by(LabelKey, w)
+	budget, ttft := byLabel(g["devBudget"], LabelKey), r[mTTFT].quantiles(0.95, LabelKey, w)
 	d.Developers = []Developer{}
 	for _, k := range sortedKeys(spend, tokens, reqs) {
 		d.Developers = append(d.Developers, Developer{
@@ -564,13 +466,13 @@ func (b *builder) assemble() *Dashboard {
 	sort.SliceStable(d.Developers, func(i, j int) bool { return val(d.Developers[i].Spend) > val(d.Developers[j].Spend) })
 
 	// Models, most requests first.
-	mReq, mSpend := byLabel(r["modelRequests"], LabelModel), byLabel(r["modelSpend"], LabelModel)
-	m50, m95 := byLabel(r["modelTTFT50"], LabelModel), byLabel(r["modelTTFT95"], LabelModel)
-	mFb, mFbFail := byLabel(r["modelFallbacks"], LabelModel), byLabel(r["modelFailedFallbacks"], LabelModel)
+	mReq, spent := r[mRequests].by(LabelModel, w), r[mSpend].by(LabelModel, w)
+	m50, m95 := r[mTTFT].quantiles(0.5, LabelModel, w), r[mTTFT].quantiles(0.95, LabelModel, w)
+	mFb, mFbFail := r[mFallbackOK].by(LabelModel, w), r[mFallbackNo].by(LabelModel, w)
 	d.Models = []ModelStat{}
-	for _, m := range sortedKeys(mReq, mSpend) {
+	for _, m := range sortedKeys(mReq, spent) {
 		d.Models = append(d.Models, ModelStat{
-			Model: m, Requests: lookup(mReq, m), Spend: lookup(mSpend, m), TTFTP50Seconds: lookup(m50, m), TTFTP95Seconds: lookup(m95, m),
+			Model: m, Requests: lookup(mReq, m), Spend: lookup(spent, m), TTFTP50Seconds: lookup(m50, m), TTFTP95Seconds: lookup(m95, m),
 			Fallbacks: lookup(mFb, m), FailedFallbacks: lookup(mFbFail, m),
 		})
 	}
@@ -578,16 +480,17 @@ func (b *builder) assemble() *Dashboard {
 
 	// Output speed: seconds per token, inverted.
 	d.OutputSpeed = []ModelSpeed{}
-	for _, s := range r["speed"] {
-		if g := s.Metric["model_group"]; g != "" && s.Value > 0 {
-			d.OutputSpeed = append(d.OutputSpeed, ModelSpeed{ModelGroup: g, TokensPerSecond: 1 / s.Value})
+	measured := r[mSpeedCount].by("model_group", nil)
+	for group, secs := range r[mSpeedSum].by("model_group", nil) {
+		if group != "" && secs > 0 && measured[group] > 0 {
+			d.OutputSpeed = append(d.OutputSpeed, ModelSpeed{ModelGroup: group, TokensPerSecond: measured[group] / secs})
 		}
 	}
 	sort.Slice(d.OutputSpeed, func(i, j int) bool { return d.OutputSpeed[i].ModelGroup < d.OutputSpeed[j].ModelGroup })
 
 	// Deployments, worst state first.
 	d.Deployments = []Deployment{}
-	for _, s := range r["deployments"] {
+	for _, s := range g["deployments"] {
 		if m := s.Metric["litellm_model_name"]; m != "" {
 			d.Deployments = append(d.Deployments, Deployment{Model: m, APIBase: s.Metric["api_base"], Provider: s.Metric["api_provider"], State: s.Value})
 		}
@@ -603,17 +506,17 @@ func (b *builder) assemble() *Dashboard {
 		return a.APIBase < c.APIBase
 	})
 
-	d.Routes = buildRoutes(r["routeOK"], r["routeFail"])
-	thr, left, bmax := byLabel(r["teamThrottled"], LabelTeam), byLabel(r["teamBudgetLeft"], LabelTeam), byLabel(r["teamBudgetMax"], LabelTeam)
+	d.Routes = buildRoutes(r[mRouteOK], r[mRouteFail], w)
+	thr := r[mRequests].by(LabelTeam, w.and("status_code", "429"))
 	d.Teams = []TeamStat{}
 	for _, t := range sortedKeys(thr, left, bmax) {
 		d.Teams = append(d.Teams, TeamStat{Team: t, Throttled: lookup(thr, t), BudgetRemaining: lookup(left, t), BudgetMax: lookup(bmax, t)})
 	}
 
 	d.Options = Options{
-		Teams:  sortedKeys(byLabel(r["optTeams"], LabelTeam)),
-		Models: sortedKeys(byLabel(r["optModels"], LabelModel)),
-		Keys:   sortedKeys(byLabel(r["optKeys"], LabelKey)),
+		Teams:  sortedKeys(positive(r[mRequests].by(LabelTeam, nil))),
+		Models: sortedKeys(positive(r[mRequests].by(LabelModel, Filter{Team: b.f.Team}.where()))),
+		Keys:   sortedKeys(positive(r[mRequests].by(LabelKey, Filter{Team: b.f.Team, Model: b.f.Model}.where()))),
 	}
 	if len(b.errs) > 0 {
 		d.Errors = b.errs

@@ -28,16 +28,6 @@ type Window struct {
 	From, To time.Time
 }
 
-// Seconds is the window length in whole seconds, at least one minute, for
-// PromQL range selectors ([Ns]).
-func (w Window) Seconds() int64 {
-	s := int64(w.To.Sub(w.From).Seconds())
-	if s < 60 {
-		return 60
-	}
-	return s
-}
-
 // ErrBadRange is returned for an unknown range.
 var ErrBadRange = errors.New("range must be 24h, 7d, 30d or month")
 
@@ -81,25 +71,18 @@ func escape(v string) string {
 	return r.Replace(v)
 }
 
-// matchers returns the label matchers for the filter, plus extra ones
-// ("status_code=\"429\""), as "{a=\"x\",b=\"y\"}" ("" when there are none).
-// skip drops filters a metric does not carry.
-func (f Filter) matchers(skip map[string]bool, extra ...string) string {
+// matchers returns the label matchers for the filter as "{a=\"x\",b=\"y\"}"
+// ("" when there are none).
+func (f Filter) matchers() string {
 	var parts []string
 	for _, kv := range [][2]string{{LabelTeam, f.Team}, {LabelModel, f.Model}, {LabelKey, f.Key}} {
-		if kv[1] != "" && !skip[kv[0]] {
+		if kv[1] != "" {
 			parts = append(parts, fmt.Sprintf(`%s="%s"`, kv[0], escape(kv[1])))
 		}
 	}
-	parts = append(parts, extra...)
 	if len(parts) == 0 {
 		return ""
 	}
 	sort.Strings(parts)
 	return "{" + strings.Join(parts, ",") + "}"
-}
-
-// CacheKey is a stable cache key for the filter.
-func (f Filter) CacheKey() string {
-	return strings.Join([]string{f.Team, f.Model, f.Key, f.Range}, "\x00")
 }

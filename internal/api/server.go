@@ -141,10 +141,9 @@ type Server struct {
 	placementDurable   placementdurable.Store
 	placementWriteErr  sync.Once
 
-	// gatewayProm answers the Gateway team dashboard from Prometheus (nil
-	// without PROMETHEUS_URL); gatewayDash caches its answers.
-	gatewayProm gatewaydash.Querier
-	gatewayDash gatewayDashCache
+	// gatewayCounters answers the Gateway team dashboard and the fallbacks
+	// taken from Prometheus (nil without PROMETHEUS_URL).
+	gatewayCounters *gatewaydash.Counters
 	// gatewayRouting caches the LiteLLM routing config and the fallbacks
 	// taken, for the Gateway page's fallback map.
 	gatewayRouting gatewayRoutingCache
@@ -285,7 +284,7 @@ func NewServer(cfg *config.Config) *Server {
 		hostedPrices:            hostedprices.New(hostedprices.DefaultURL),
 		usage:                   newUsageCollector(cfg, k8sClient),
 		placementInterval:       placementIntervalFromEnv(),
-		gatewayProm:             newGatewayProm(cfg.PrometheusURL, cfg.PrometheusTenant),
+		gatewayCounters:         newGatewayCounters(cfg.PrometheusURL, cfg.PrometheusTenant),
 		placementWindow:         placementWindowFromEnv(),
 	}
 	if server.usage != nil {

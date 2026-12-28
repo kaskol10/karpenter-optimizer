@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,60 +11,21 @@ import (
 	"github.com/karpenter-optimizer/internal/gatewaydash"
 )
 
-// newGatewayProm returns the Prometheus client for the team dashboard, or
-// nil (an untyped nil interface, so the handler can test it) without a URL.
-// tenant is the X-Scope-OrgID for Grafana Mimir ("" = none).
-func newGatewayProm(url, tenant string) gatewaydash.Querier {
+// newGatewayCounters reads LiteLLM's counters from Prometheus for the team
+// dashboard and the fallback map, or returns nil without a URL. tenant is the
+// X-Scope-OrgID for Grafana Mimir ("" = none).
+func newGatewayCounters(url, tenant string) *gatewaydash.Counters {
 	if url == "" {
 		return nil
 	}
 	p := gatewaydash.NewProm(url)
 	p.Tenant = tenant
-	return p
-}
-
-// gatewayDashTTL is how long a dashboard answer is reused for the same
-// filter: each one is about twenty Prometheus queries.
-const gatewayDashTTL = 30 * time.Second
-
-type gatewayDashCache struct {
-	mu      sync.Mutex
-	entries map[string]gatewayDashEntry
-}
-
-type gatewayDashEntry struct {
-	at   time.Time
-	dash *gatewaydash.Dashboard
-}
-
-func (c *gatewayDashCache) get(key string, now time.Time) (*gatewaydash.Dashboard, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.entries[key]
-	if !ok || now.Sub(e.at) > gatewayDashTTL {
-		return nil, false
-	}
-	return e.dash, true
-}
-
-func (c *gatewayDashCache) put(key string, d *gatewaydash.Dashboard, now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = map[string]gatewayDashEntry{}
-	}
-	// Drop stale entries so filters people stopped using do not pile up.
-	for k, e := range c.entries {
-		if now.Sub(e.at) > gatewayDashTTL {
-			delete(c.entries, k)
-		}
-	}
-	c.entries[key] = gatewayDashEntry{at: now, dash: d}
+	return gatewaydash.NewCounters(p)
 }
 
 // getGatewayDashboard godoc
 // @Summary      LiteLLM team dashboard
-// @Description  Spend, budget, requests, errors, spend and tokens per day, one row per API key and latency per model, from the LiteLLM metrics in Prometheus (PROMETHEUS_URL). Filters are optional; the range is 24h, 7d, 30d or month (default: since the 1st, UTC). Panels that fail or whose metric is not exported are empty and named in `errors`.
+// @Description  Spend, budget, requests, errors, spend and tokens per day, one row per API key and latency per model, from the LiteLLM metrics in Prometheus (PROMETHEUS_URL). Filters are optional; the range is 24h, 7d, 30d or month (default: since the 1st, UTC). Read a UTC day at a time, up to five minutes ago; closed days are kept. measuredSince is the first day with metrics when the range starts earlier. Panels that fail or whose metric is not exported are empty and named in `errors`.
 // @Tags         serving
 // @Produce      json
 // @Param        team   query  string  false  "LiteLLM team alias"
@@ -77,7 +37,7 @@ func (c *gatewayDashCache) put(key string, d *gatewaydash.Dashboard, now time.Ti
 // @Failure      503  {object}  map[string]interface{}  "PROMETHEUS_URL not set"
 // @Router       /serving/gateway/dashboard [get]
 func (s *Server) getGatewayDashboard(c *gin.Context) {
-	if s.gatewayProm == nil {
+	if s.gatewayCounters == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"code":  "prometheus_not_configured",
 			"error": "the team dashboard reads LiteLLM metrics from Prometheus: set PROMETHEUS_URL (chart value usage.prometheusUrl)",
@@ -89,14 +49,9 @@ func (s *Server) getGatewayDashboard(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	now := time.Now()
-	if d, ok := s.gatewayDash.get(f.CacheKey(), now); ok {
-		c.JSON(http.StatusOK, d)
-		return
-	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
-	d, err := gatewaydash.Build(ctx, s.gatewayProm, f, now)
+	d, err := gatewaydash.Build(ctx, s.gatewayCounters, f, time.Now())
 	if err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, gatewaydash.ErrBadRange) {
@@ -104,10 +59,6 @@ func (s *Server) getGatewayDashboard(c *gin.Context) {
 		}
 		c.JSON(code, gin.H{"error": err.Error()})
 		return
-	}
-	// Only cache answers where Prometheus answered at least something.
-	if len(d.Errors) == 0 {
-		s.gatewayDash.put(f.CacheKey(), d, now)
 	}
 	c.JSON(http.StatusOK, d)
 }

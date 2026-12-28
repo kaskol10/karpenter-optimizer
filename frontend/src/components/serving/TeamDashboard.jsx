@@ -212,6 +212,11 @@ export function TeamDashboard() {
           </span>
         )}
       </div>
+      {data?.measuredSince && (
+        <p className="text-xs text-muted-foreground">
+          Counted from {String(data.measuredSince).slice(0, 10)}: Prometheus has nothing older for this gateway. The real totals are higher if it was used before.
+        </p>
+      )}
 
       {status === 'error' && (
         <p role="alert" className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
