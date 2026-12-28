@@ -94,7 +94,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 		"Where the money goes: what the cluster costs a month, how much of that is really used, requested and not used, or free room, which namespaces or workloads hold it, and what changed since the days before.",
 		s.mcpExplainCosts)
 	addMCPTool(s, server, "find_savings", "Find savings",
-		"The cheapest nodes that hold each Karpenter NodePool's pods, with the saving, the risk and, for one NodePool, the YAML change. May take 30 seconds the first time.",
+		"Every way found to pay less, the largest first: GPUs that hardly work, nearly empty nodes, cheaper nodes, requests that fit, volumes no pod uses. Then the cheapest nodes that hold each Karpenter NodePool's pods, with the risk and, for one NodePool, the YAML change. May take 30 seconds the first time.",
 		s.mcpFindSavings)
 	addMCPTool(s, server, "can_it_fit", "Can it fit",
 		"Whether pods of a given size fit on the nodes that run now, by CPU, memory and GPU, and where. Does not consider affinity, quotas or nodes that Karpenter could add.",
@@ -321,6 +321,15 @@ func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, 
 
 func (s *Server) mcpFindSavings(ctx context.Context, in findSavingsArgs) (string, error) {
 	res, err := s.savingsWait(ctx, false)
+	if in.NodePool == "" {
+		// The rest does not need Karpenter.
+		all := allSavingsText(s.allSavings(ctx), recommender.CurrencySymbol(s.config), s.link)
+		if err != nil {
+			return all + "NodePools were not compared: " + err.Error() + ".\n", nil
+		}
+		pools, err := savingsText(res, "", recommender.CurrencySymbol(s.config), s.link)
+		return all + "\nThe NodePools:\n" + pools, err
+	}
 	if err != nil {
 		return "", err
 	}

@@ -22,6 +22,7 @@ vi.mock('./components/NodesPage', () => ({ default: () => <p>nodes page</p> }));
 vi.mock('./components/DisruptionTracker', () => ({ default: () => <p>disruptions page</p> }));
 vi.mock('./components/NodeHolds', () => ({ default: () => null }));
 vi.mock('./components/WorkloadsPage', () => ({ default: () => <p>workloads page</p> }));
+vi.mock('./components/SavingsPage', () => ({ default: () => <p>savings page</p> }));
 vi.mock('./components/RecommendationsPage', () => ({ default: () => <p>recommendations page</p> }));
 vi.mock('./components/serving/GatewayPage', () => ({ default: () => <p>gateway page</p> }));
 vi.mock('./components/CommandPalette', () => ({
@@ -111,7 +112,7 @@ describe('App navigation', () => {
     await userEvent.click(screen.getByRole('link', { name: /Cluster/ }));
     expect(here()).toBe('/cluster/topology');
     await userEvent.click(screen.getByRole('link', { name: 'Optimize' }));
-    expect(await screen.findByText('recommendations page')).toBeInTheDocument();
+    expect(await screen.findByText('savings page')).toBeInTheDocument();
 
     // Back follows the history.
     await act(async () => {

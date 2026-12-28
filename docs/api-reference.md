@@ -101,6 +101,32 @@ A ranked list: what is down (`critical`), stuck or at risk (`warning`), and what
 - `path`: the page of this app to open.
 - `checks`: what the list is based on. An empty `items` only means "all fine" for the checks with `ok: true`.
 
+### Every saving
+
+```http
+GET /api/v1/savings/all
+```
+
+Every way found to pay less, the largest first. Works without Karpenter.
+
+```json
+{
+  "savings": [{
+    "kind": "empty-node", "title": "Node batch-1 of NodePool batch is nearly empty",
+    "perMonth": 73, "upTo": true,
+    "how": "Let its pods run on other nodes; Karpenter then removes it.",
+    "mind": ["ci/controller only runs on nodes with team=ci."],
+    "action": "See what is on it", "path": "/cluster/topology?node=batch-1"
+  }],
+  "costPerMonth": 1200, "currency": "USD", "pending": [], "missing": [], "checkedAt": "2026-01-02T03:04:05Z"
+}
+```
+
+- `kind`: `idle-gpu`, `quiet-gpu`, `empty-node`, `cheaper-nodes`, `right-size` or `unused-volumes`.
+- `perMonth` is an estimate at today's prices. With `upTo` it is what the nodes cost now, and how much of it can go is yours to say.
+- **Do not add them up**: two of them can empty the same node.
+- `pending` names what is still being worked out (ask again), `missing` what could not be.
+
 ### NodePool Savings
 
 ```http

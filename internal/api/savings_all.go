@@ -1,0 +1,249 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/recommender"
+)
+
+const (
+	allSavingsTTL     = time.Minute
+	allSavingsTimeout = 90 * time.Second
+	minSaving         = 1.0 // a month; less is noise
+
+	// onlyRunsOn marks the evidence that says what ties a workload to a node.
+	onlyRunsOn = " only runs on nodes with "
+)
+
+// Saving is one way to pay less.
+type Saving struct {
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, cheaper-nodes, right-size, unused-volumes
+	Title string `json:"title"`
+	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
+	// costs now, and how much of it can go is for the owner to say.
+	PerMonth float64 `json:"perMonth"`
+	UpTo     bool    `json:"upTo,omitempty"`
+	How      string  `json:"how"`
+	// Mind is what stands in the way or could go wrong.
+	Mind   []string `json:"mind"`
+	Action string   `json:"action"` // label of the link
+	Path   string   `json:"path"`
+}
+
+// AllSavings is every saving found, the largest first. They overlap (two of
+// them can empty the same node), so there is no total.
+type AllSavings struct {
+	Savings      []Saving `json:"savings"`
+	CostPerMonth float64  `json:"costPerMonth"` // of the cluster; 0 when not known
+	Currency     string   `json:"currency"`
+	// Pending is what is still being worked out, Missing what could not be.
+	Pending   []string `json:"pending"`
+	Missing   []string `json:"missing"`
+	CheckedAt string   `json:"checkedAt"`
+}
+
+type allSavingsCache struct {
+	mu   sync.Mutex // held while building, so requests share one build
+	at   time.Time
+	last *AllSavings
+}
+
+// savingsInput is what the list is built from. A nil report could not be read.
+type savingsInput struct {
+	symbol    string
+	costs     *CostReport
+	requests  *RequestReport
+	attention *AttentionReport
+	pools     []recommender.NodePoolCapacityRecommendation
+	held      []HeldNode
+}
+
+// getAllSavings godoc
+// @Summary      Every way found to pay less
+// @Description  GPU nodes that hardly work, nearly empty nodes, cheaper nodes per NodePool, requests that fit what is used, and volumes no pod uses, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Tags         recommendations
+// @Produce      json
+// @Success      200  {object}  AllSavings
+// @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
+// @Router       /savings/all [get]
+func (s *Server) getAllSavings(c *gin.Context) {
+	if s.k8sClient == nil {
+		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	c.JSON(200, s.allSavings(c.Request.Context()))
+}
+
+func (s *Server) allSavings(ctx context.Context) *AllSavings {
+	c := &s.savingsAll
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last != nil && time.Since(c.at) < allSavingsTTL {
+		return c.last
+	}
+	// The result is shared, so one caller going away must not cut it short.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), allSavingsTimeout)
+	defer cancel()
+
+	in := savingsInput{symbol: recommender.CurrencySymbol(s.config)}
+	pending, missing := []string{}, []string{}
+	var costErr, requestErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { in.costs, costErr = s.costReport(ctx) })
+	wg.Go(func() { in.requests, requestErr = s.requestReport(ctx) })
+	wg.Go(func() { in.attention = s.attentionReport(ctx) })
+	if s.hasKarpenter() {
+		// Only a remark on the savings: without it they are still right.
+		wg.Go(func() { in.held, _ = s.nodeHolds(ctx) })
+	}
+	wg.Wait()
+
+	if sized, running := s.savingsNow(); !sized.asOf.IsZero() {
+		in.pools = sized.recs
+	} else if running {
+		pending = append(pending, "cheaper nodes")
+	} else if s.hasKarpenter() {
+		missing = append(missing, "cheaper nodes")
+	}
+	if costErr != nil {
+		in.costs = nil
+		missing = append(missing, "costs and volumes")
+	} else if in.costs.PricesLoading {
+		pending = append(pending, "volume prices")
+	}
+	switch {
+	case requestErr != nil || s.usageHistory == nil:
+		missing = append(missing, "requests that fit")
+	case in.requests.Loading:
+		pending = append(pending, "requests that fit")
+	}
+
+	r := &AllSavings{Savings: listSavings(in), Currency: recommender.Currency(s.config), Pending: pending, Missing: missing, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
+	if in.costs != nil {
+		r.CostPerMonth = in.costs.CostPerMonth
+	}
+	c.last, c.at = r, time.Now()
+	if len(pending)+len(missing) > 0 {
+		c.at = time.Now().Add(10*time.Second - allSavingsTTL) // look again soon
+	}
+	return r
+}
+
+func listSavings(in savingsInput) []Saving {
+	out := []Saving{}
+	add := func(x Saving) {
+		if x.PerMonth >= minSaving {
+			out = append(out, x)
+		}
+	}
+	if in.attention != nil {
+		for _, item := range in.attention.Items {
+			x := Saving{Title: item.Title, PerMonth: item.CostPerHour * hoursPerMonth, UpTo: true, Action: item.Action, Path: item.Path}
+			switch item.Kind {
+			case "gpu-quiet":
+				x.Kind = "quiet-gpu"
+				x.How = "Share the GPUs between more models, use fewer, or stop them when nobody works."
+				x.Mind = []string{"This is one day: look at a normal one first.", "A loaded model holds its GPU also when nobody asks it anything."}
+			case "gpu-idle":
+				x.Kind = "idle-gpu"
+				x.How = "No pod uses its GPUs: remove the node, or let it go when nothing needs it."
+				x.Mind = []string{"A pod that asks for a GPU later waits for a node to start."}
+			case "node-nearly-empty":
+				x.Kind = "empty-node"
+				x.How = "Let its pods run on other nodes; Karpenter then removes it."
+				for _, e := range item.Evidence {
+					if strings.Contains(e, onlyRunsOn) {
+						x.Mind = append(x.Mind, e)
+					}
+				}
+				x.Mind = append(x.Mind, "If jobs come and go there, they need a node while they run, and wait for it to start.")
+			default:
+				continue
+			}
+			add(x)
+		}
+	}
+	for _, r := range in.pools {
+		if !r.HasRecommendation || len(r.RecommendedInstanceTypes) == 0 {
+			continue
+		}
+		mind := append([]string{}, r.RiskReasons...)
+		if held, all := heldIn(in.held, r.NodePoolName); held > 0 {
+			mind = append(mind, fmt.Sprintf("Karpenter cannot move %d of its %s now: see Disruptions.", held, count(all, "node")))
+		}
+		add(Saving{
+			Kind: "cheaper-nodes", Title: "Cheaper nodes for NodePool " + r.NodePoolName, PerMonth: r.CostSavings * hoursPerMonth,
+			How:  fmt.Sprintf("%d × %s would hold its pods, instead of %s.", r.RecommendedNodes, r.RecommendedInstanceTypes[0], strings.Join(r.CurrentInstanceTypes, ", ")),
+			Mind: mind, Action: "See the change", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
+		})
+	}
+	if r := in.requests; r != nil && !r.Loading && r.Days > 0 && r.SpareAfter.Nodes > r.SpareNow.Nodes {
+		nodes := r.SpareAfter.Nodes - r.SpareNow.Nodes
+		mind := []string{fmt.Sprintf("Read from %s of use. A peak that did not happen in that time is not seen.", count(r.Days, "whole day"))}
+		add(Saving{
+			Kind: "right-size", Title: "Requests that fit what is used", PerMonth: r.SpareAfter.CostPerMonth - r.SpareNow.CostPerMonth,
+			How:  fmt.Sprintf("Lower what workloads request and do not use, raise what is too low: %s could go.", count(nodes, "node")),
+			Mind: mind, Action: "See the requests", Path: "/optimize/requests",
+		})
+	}
+	if in.costs != nil {
+		volumes := 0
+		for _, n := range in.costs.Namespaces {
+			volumes += n.UnusedVolumes
+		}
+		add(Saving{
+			Kind: "unused-volumes", Title: count(volumes, "volume") + " no pod uses", PerMonth: in.costs.UnusedVolumesPerMonth,
+			How:    "Delete the ones nobody needs.",
+			Mind:   []string{"A job, or a workload scaled to zero, may still need its volume. A deleted volume does not come back."},
+			Action: "See the volumes", Path: pathTo("/cluster/storage", "show", "unused"),
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].PerMonth > out[j].PerMonth })
+	return out
+}
+
+// heldIn counts the nodes of a pool, and those Karpenter cannot touch.
+func heldIn(nodes []HeldNode, pool string) (held, all int) {
+	for _, n := range nodes {
+		if n.NodePool != pool {
+			continue
+		}
+		all++
+		if w := holdWeight[n.Why]; w > 0 && w <= holdWeight[kubernetes.HoldPolicy] {
+			held++
+		}
+	}
+	return held, all
+}
+
+// allSavingsText is the list for find_savings over MCP.
+func allSavingsText(r *AllSavings, symbol string, link func(string) string) string {
+	var b strings.Builder
+	if len(r.Savings) == 0 {
+		b.WriteString("No saving found.\n")
+	} else {
+		b.WriteString("Ways to pay less, the largest first. Estimated, and they overlap: do not add them up.\n")
+	}
+	for i, x := range r.Savings {
+		upTo := ""
+		if x.UpTo {
+			upTo = "up to "
+		}
+		fmt.Fprintf(&b, "%d. %s: %s%s%.0f a month. %s %s %s: %s\n", i+1, x.Title, upTo, symbol, x.PerMonth, x.How, strings.Join(x.Mind, " "), x.Action, link(x.Path))
+	}
+	if len(r.Pending) > 0 {
+		fmt.Fprintf(&b, "Still being worked out: %s. Ask again in a minute.\n", strings.Join(r.Pending, ", "))
+	}
+	if len(r.Missing) > 0 {
+		fmt.Fprintf(&b, "Could not be worked out: %s.\n", strings.Join(r.Missing, ", "))
+	}
+	return b.String()
+}

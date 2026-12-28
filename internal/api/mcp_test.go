@@ -155,10 +155,13 @@ func TestMCPTools(t *testing.T) {
 	wantAll(t, text, "price")
 	text, _ = ask(t, session, "inference_status", nil)
 	wantAll(t, text, "No vLLM or SGLang servers")
+	// Without Karpenter there are still other savings to look for.
+	text, _ = ask(t, session, "find_savings", nil)
+	wantAll(t, text, "No saving found.", "NodePools were not compared")
 	for tool, args := range map[string]map[string]any{
 		"explain_node": {"node": "other"},
 		"can_it_fit":   {"replicas": 2},
-		"find_savings": nil, // no Karpenter
+		"find_savings": {"nodepool": "web"}, // no Karpenter
 	} {
 		if text, failed := ask(t, session, tool, args); !failed {
 			t.Errorf("%s %v answered %q", tool, args, text)
