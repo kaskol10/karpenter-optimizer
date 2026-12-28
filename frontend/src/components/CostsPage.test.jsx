@@ -47,6 +47,25 @@ describe('CostsPage', () => {
     expect(screen.getByText(/It really ran at \$120\.00 a month from Jan 1 to Jan 7/)).toBeInTheDocument();
   });
 
+  test('right-sized: a note, and an order that is only there with it', async () => {
+    const fits = { loading: false, days: 3, nodes: 3, spareNow: { nodes: 0, costPerMonth: 0 }, spareAfter: { nodes: 1, costPerMonth: 50 }, workloads: [{ namespace: 'shop', name: 'orders-db', roomPerMonth: 12 }, { namespace: 'shop', name: 'web', roomPerMonth: 3 }] };
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/requests') ? fits : { ...data, gpu: { nodes: 1, gpus: 2, costPerMonth: 10, measuredNodes: 0 } } }));
+    render(<CostsPage />);
+    expect(await screen.findByText(/GPU nodes are not in it/)).toBeInTheDocument();
+    expect(screen.getByText('Right-sized, 1 node could go: about $50.00 less a month')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Most to free' }));
+    expect(names()).toEqual(['orders-db', 'web']);
+    expect(screen.getByText('$12.00 to free')).toBeInTheDocument();
+  });
+
+  test('without suggestions there is no such order', async () => {
+    axios.get.mockImplementation((url) => (url.endsWith('/requests') ? Promise.reject(new Error('404')) : Promise.resolve({ data })));
+    window.history.replaceState(null, '', '/cluster/costs?sort=room');
+    render(<CostsPage />);
+    expect(await screen.findByRole('button', { name: 'Costs the most' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Most to free' })).not.toBeInTheDocument();
+  });
+
   test('opens a namespace, and goes back', async () => {
     axios.get.mockResolvedValue({ data });
     const user = userEvent.setup();

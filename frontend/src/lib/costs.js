@@ -72,13 +72,14 @@ export function treemap(tiles, width, height) {
 export const SORTS = [
   { id: 'cost', label: 'Costs the most' },
   { id: 'idle', label: 'Most requested and not used' },
+  { id: 'room', label: 'Most to free' },
 ];
 
 // workloadRows is every workload, of one namespace or all, that has a cost and
 // matches the text.
 export function workloadRows(data, { namespace = '', text = '', sort = 'cost' } = {}) {
   const t = text.trim().toLowerCase();
-  const by = sort === 'idle' ? notUsed : (w) => w.costPerMonth;
+  const by = { idle: notUsed, room: (w) => w.roomPerMonth || 0 }[sort] || ((w) => w.costPerMonth);
   return data.namespaces
     .filter((n) => !namespace || n.name === namespace)
     .flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })))
