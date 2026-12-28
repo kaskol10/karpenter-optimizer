@@ -19,11 +19,14 @@ func TestRestartItems(t *testing.T) {
 	looping.Waiting = true
 	killed := r("db-0", "OOMKilled", 1, 137, 30*time.Hour)
 	killed.MemoryLimitGiB, killed.Alone = 0.5, false
+	seldom := r("controller", "Error", 17, 1, 2*time.Hour)
+	seldom.PodSince = attentionNow.Add(-27 * 24 * time.Hour)
 	items := restartItems(attentionInput{now: attentionNow, restarts: []kubernetes.ContainerRestart{
 		r("web-1", "Completed", 47, 0, 20*time.Minute), looping, killed,
 		r("cache-0", "OOMKilled", 3, 137, 100*time.Hour),
 		r("recovered", "Error", 40, 2, 100*time.Hour),
 		r("once", "Error", 1, 1, time.Hour),
+		seldom,
 		r("long-ago", "OOMKilled", 1, 137, 30*24*time.Hour),
 	}})
 	if len(items) != 2 {
@@ -64,5 +67,46 @@ func TestSpanAndMemoryText(t *testing.T) {
 	}
 	if a, b := memoryText(0.5), memoryText(1.5); a != "512 MiB" || b != "1.5 GiB" {
 		t.Errorf("got %q, %q", a, b)
+	}
+}
+
+func TestRestartedTogether(t *testing.T) {
+	stop := func(ns, pod, node string, ago time.Duration) kubernetes.ContainerRestart {
+		return kubernetes.ContainerRestart{
+			Namespace: ns, Pod: pod, Node: node, Container: "app", Alone: true, Restarts: 17, Reason: "Error", ExitCode: 1,
+			PodSince: attentionNow.Add(-27 * 24 * time.Hour), StoppedAt: attentionNow.Add(-ago),
+		}
+	}
+	group := []kubernetes.ContainerRestart{
+		stop("db", "operator-1", "node-1", 47*time.Minute+88*time.Second), stop("gpu", "operator-2", "node-1", 48*time.Minute),
+		stop("edge", "gateway-1", "node-1", 47*time.Minute), stop("edge", "gateway-2", "node-1", 47*time.Minute),
+	}
+	items := func(list ...kubernetes.ContainerRestart) []AttentionItem {
+		return restartItems(attentionInput{now: attentionNow, restarts: list})
+	}
+	got := items(append(group, stop("shop", "web-1", "node-2", 10*time.Hour))...)
+	if len(got) != 1 {
+		t.Fatalf("items = %+v", got)
+	}
+	i := got[0]
+	if i.Kind != "restarted-together" || i.Title != "4 containers restarted within 2 minutes, 47 minutes ago" || i.Since != attentionNow.Add(-47*time.Minute-88*time.Second).UTC().Format(time.RFC3339) ||
+		i.Evidence[0] != "db/operator-1, gpu/operator-2, edge/gateway-1, edge/gateway-2." || i.Evidence[1] != "All on node node-1." || i.Path != "/cluster/topology?node=node-1&pod=db%2Foperator-1" {
+		t.Errorf("item = %+v", i)
+	}
+
+	other := append([]kubernetes.ContainerRestart{}, group...)
+	other[3].Node = "node-2"
+	if got := items(other...); len(got) != 1 || got[0].Evidence[1] != "On 2 nodes." {
+		t.Errorf("items = %+v", got)
+	}
+	for name, list := range map[string][]kubernetes.ContainerRestart{
+		"too few":       group[:3],
+		"spread out":    {group[0], group[1], group[2], stop("edge", "gateway-2", "node-1", 30*time.Minute)},
+		"long ago":      {stop("a", "1", "n", 30*time.Hour), stop("b", "2", "n", 30*time.Hour), stop("c", "3", "n", 30*time.Hour), stop("d", "4", "n", 30*time.Hour)},
+		"one namespace": {stop("a", "1", "n", time.Hour), stop("a", "2", "n", time.Hour), stop("a", "3", "n", time.Hour), stop("a", "4", "n", time.Hour)},
+	} {
+		if got := items(list...); len(got) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
