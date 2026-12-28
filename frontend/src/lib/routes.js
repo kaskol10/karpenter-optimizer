@@ -31,6 +31,7 @@ export const AREAS = [
     id: 'optimize',
     label: 'Optimize',
     pages: [
+      { id: 'savings', label: 'Savings' },
       { id: 'recommendations', label: 'Recommendations' },
       { id: 'requests', label: 'Requests' },
     ],

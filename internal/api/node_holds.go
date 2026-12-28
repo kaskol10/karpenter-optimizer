@@ -57,15 +57,22 @@ func (s *Server) getNodeHolds(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), nodeHoldsTimeout)
 	defer cancel()
-	holds, err := s.k8sClient.NodeHolds(ctx)
+	nodes, err := s.nodeHolds(ctx)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	c.JSON(200, NodeHoldsReport{Nodes: nodes, Currency: recommender.Currency(s.config), CheckedAt: time.Now().UTC().Format(time.RFC3339)})
+}
+
+func (s *Server) nodeHolds(ctx context.Context) ([]HeldNode, error) {
+	holds, err := s.k8sClient.NodeHolds(ctx)
+	if err != nil {
+		return nil, err
+	}
 	nodes, err := s.buildTopologyNodes(ctx, costsMaxPods)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
-		return
+		return nil, err
 	}
 	if price := s.instancePricer(ctx); price != nil {
 		attachTopologyCost(nodes, price)
@@ -75,9 +82,7 @@ func (s *Server) getNodeHolds(c *gin.Context) {
 	usageCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	attachTopologyUsage(nodes, s.usage.Get(usageCtx))
-	c.JSON(200, NodeHoldsReport{
-		Nodes: heldNodes(nodes, holds), Currency: recommender.Currency(s.config), CheckedAt: time.Now().UTC().Format(time.RFC3339),
-	})
+	return heldNodes(nodes, holds), nil
 }
 
 // heldNodes joins the nodes of Karpenter with their holds, the most expensive

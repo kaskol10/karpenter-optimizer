@@ -148,8 +148,9 @@ type Server struct {
 	// taken, for the Gateway page's fallback map.
 	gatewayRouting gatewayRoutingCache
 
-	savings   savingsCache
-	attention attentionCache
+	savings    savingsCache
+	savingsAll allSavingsCache
+	attention  attentionCache
 
 	// volumeUsage reads how full volumes are; nil without PROMETHEUS_URL.
 	volumeUsage volumeReader
@@ -547,6 +548,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/cluster/summary", s.getClusterSummary)
 		protected.GET("/attention", s.getAttention)
 		protected.GET("/savings", s.getSavings)
+		protected.GET("/savings/all", s.getAllSavings)
 		protected.GET("/storage", s.getStorage)
 		protected.GET("/costs", s.getCosts)
 		protected.GET("/costs/history", s.getCostHistory)

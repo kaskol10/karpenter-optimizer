@@ -31,6 +31,7 @@ const WorkloadsPage = lazy(() => import('./components/WorkloadsPage'));
 const RequestsPage = lazy(() => import('./components/RequestsPage'));
 const CostsPage = lazy(() => import('./components/CostsPage'));
 const StoragePage = lazy(() => import('./components/StoragePage'));
+const SavingsPage = lazy(() => import('./components/SavingsPage'));
 const RecommendationsPage = lazy(() => import('./components/RecommendationsPage'));
 const GatewayPage = lazy(() => import('./components/serving/GatewayPage'));
 const ServingHealth = lazy(() => import('./components/serving/ServingHealth'));
@@ -567,6 +568,8 @@ function App() {
             </div>
           )}
 
+
+          {activeTab === 'savings' && <SavingsPage onOpenPath={openPath} />}
 
           {/* Recommendations Tab */}
           {activeTab === 'recommendations' && (

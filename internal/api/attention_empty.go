@@ -105,7 +105,7 @@ func nearlyEmptyItems(in attentionInput) []AttentionItem {
 			}
 			for _, pod := range in.quietPods[n.Name] {
 				if where := selectorText(pod.NodeSelector); where != "" && pod.WorkloadType != "daemonset" {
-					pinned[fmt.Sprintf("%s/%s only runs on nodes with %s.", pod.Namespace, pod.WorkloadName, where)] = true
+					pinned[fmt.Sprintf("%s/%s"+onlyRunsOn+"%s.", pod.Namespace, pod.WorkloadName, where)] = true
 				}
 			}
 		}
