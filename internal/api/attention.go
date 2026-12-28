@@ -41,6 +41,10 @@ const (
 	// idleGPUGrace leaves out GPU nodes that are still loading a model or have
 	// just lost one.
 	idleGPUGrace = 30 * time.Minute
+	// quietGPUPct is how little of a day the GPUs of a node work to be listed,
+	// and quietGPUAge how old the node is: the reading is of 24 hours.
+	quietGPUPct = 5.0
+	quietGPUAge = 24 * time.Hour
 	// kvPressurePct and gatewayErrorPct match the Serving page and the alert
 	// defaults.
 	kvPressurePct   = 85.0
@@ -102,6 +106,7 @@ type attentionInput struct {
 	price       nodePrice
 	spot        *spotmarket.Market
 	storage     *StorageReport
+	gpuBusy     map[string]float64 // by node, percentage of the last 24 hours
 }
 
 type attentionCache struct {
@@ -175,6 +180,15 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	wg.Go(func() { in.storage, storageErr = s.storageReport(ctx) })
 	wg.Go(func() { in.serving, servingErr = s.servingHealth(ctx) })
 	wg.Go(func() { in.gateway, gatewayErr = s.gatewayHealth(ctx) })
+	wg.Go(func() {
+		// The list must not wait for a slow Prometheus: the reading goes on
+		// in the background and is there the next time.
+		usageCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		if snap := s.usage.Get(usageCtx); snap != nil {
+			in.gpuBusy = snap.GPUBusy
+		}
+	})
 	wg.Wait()
 
 	check("Nodes", nodesErr)
@@ -184,6 +198,9 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	check("Volumes", storageErr)
 	if servingErr != nil || len(in.serving) > 0 {
 		check("Model servers", servingErr)
+	}
+	if len(in.gpuBusy) > 0 {
+		check("GPU use", nil)
 	}
 	if g := in.gateway; gatewayErr != nil || g != nil {
 		switch {
@@ -251,6 +268,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, alertItems(in, items)...)
 	items = append(items, spotRiskItems(in)...)
 	items = append(items, idleGPUItems(in, dead)...)
+	items = append(items, quietGPUItems(in, dead)...)
 	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
 
@@ -612,6 +630,73 @@ func idleGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
 		items = append(items, item)
 	}
 	return items
+}
+
+// quietGPUItems is one item for the nodes whose GPUs are held by pods and
+// hardly worked for a whole day, the most expensive node first.
+func quietGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
+	type quiet struct {
+		node kubernetes.NodeInfo
+		busy float64
+		cost float64
+	}
+	var list []quiet
+	pods, cost, priced := 0, 0.0, true
+	for _, n := range in.nodes {
+		busy, measured := in.gpuBusy[n.Name]
+		if !measured || busy >= quietGPUPct || n.GPUCapacity <= 0 || n.PodsUnknown || n.LeavingSince != "" || dead[n.Name] {
+			continue
+		}
+		if n.GPUPods <= 0 {
+			continue // idleGPUItems has it
+		}
+		if created, err := time.Parse(time.RFC3339, n.CreationTime); err != nil || in.now.Sub(created) < quietGPUAge {
+			continue
+		}
+		q := quiet{node: n, busy: busy}
+		known := false
+		if in.price != nil && n.InstanceType != "" {
+			q.cost, _, known = in.price(n.InstanceType, pricedCapacityType(n.CapacityType))
+		}
+		priced = priced && known
+		cost += q.cost
+		pods += n.GPUPods
+		list = append(list, q)
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].cost > list[j].cost })
+	item := AttentionItem{
+		ID: "gpu-quiet", Kind: "gpu-quiet", Severity: severitySaving, Basis: basisMeasured,
+		Title:  fmt.Sprintf("The GPUs of node %s worked %s of the last 24 hours", shortNode(list[0].node.Name), busyText(list[0].busy)),
+		Action: "See who holds them", Path: pathTo("/cluster/costs", "sort", "idle"),
+	}
+	costs := "The node costs %s%.2f an hour, about %s%.0f if it runs all month."
+	if len(list) > 1 {
+		costs = "The nodes cost %s%.2f an hour, about %s%.0f if they run all month."
+		item.Title = fmt.Sprintf("The GPUs of %d nodes hardly worked in the last 24 hours", len(list))
+		var each []string
+		for _, q := range list {
+			each = append(each, fmt.Sprintf("%s (%s)", shortNode(q.node.Name), busyText(q.busy)))
+		}
+		item.Evidence = append(item.Evidence, "How much of the time they worked: "+names(each)+".")
+	}
+	if priced {
+		item.CostPerHour = cost
+		item.Evidence = append(item.Evidence, fmt.Sprintf(costs, in.currency, cost, in.currency, cost*hoursPerMonth))
+	}
+	item.Evidence = append(item.Evidence, fmt.Sprintf("Held by %s. A loaded model holds its GPU also when nobody asks it anything.", count(pods, "pod")))
+	item.Evidence = append(item.Evidence, "One day says little if it was a quiet one. If normal days look the same, share the GPUs between more models, use fewer, or stop them when nobody works.")
+	return []AttentionItem{item}
+}
+
+// busyText is a small share of the time, without a false zero.
+func busyText(percentage float64) string {
+	if percentage < 1 {
+		return "less than 1%"
+	}
+	return fmt.Sprintf("%.0f%%", percentage)
 }
 
 func savingItems(in attentionInput) []AttentionItem {

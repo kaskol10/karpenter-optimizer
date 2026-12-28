@@ -120,6 +120,50 @@ func TestBuildAttentionRanksAndExplains(t *testing.T) {
 	}
 }
 
+func TestQuietGPUItems(t *testing.T) {
+	node := func(name string, age time.Duration, pods int) kubernetes.NodeInfo {
+		return kubernetes.NodeInfo{Name: name, GPUCapacity: 2, GPUPods: pods, InstanceType: "gpu", CreationTime: ago(age)}
+	}
+	leaving := node("leaving", 48*time.Hour, 1)
+	leaving.LeavingSince = ago(time.Hour)
+	unknown := node("unknown", 48*time.Hour, 1)
+	unknown.PodsUnknown = true
+	in := attentionInput{
+		now: attentionNow, currency: "$",
+		nodes: []kubernetes.NodeInfo{
+			node("quiet", 48*time.Hour, 3), node("busy", 48*time.Hour, 1), node("new", 2*time.Hour, 1),
+			node("empty", 48*time.Hour, 0), node("unmeasured", 48*time.Hour, 1), leaving, unknown,
+		},
+		gpuBusy: map[string]float64{"quiet": 0.2, "busy": 60, "new": 0, "empty": 0, "leaving": 0, "unknown": 0},
+		price:   func(string, string) (float64, string, bool) { return 2, "", true },
+	}
+	items := quietGPUItems(in, map[string]bool{})
+	if len(items) != 1 || items[0].Title != "The GPUs of node quiet worked less than 1% of the last 24 hours" || items[0].CostPerHour != 2 || items[0].Severity != severitySaving {
+		t.Fatalf("items = %+v", items)
+	}
+	text := strings.Join(items[0].Evidence, " ")
+	for _, part := range []string{"$2.00 an hour, about $1460 if it runs all month", "Held by 3 pods.", "One day says little"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("evidence %q misses %q", text, part)
+		}
+	}
+
+	// Several nodes are one item, and a missing price is not a price of zero.
+	in.nodes = append(in.nodes, node("slow", 30*time.Hour, 1))
+	in.gpuBusy["slow"] = 3.4
+	in.price = nil
+	items = quietGPUItems(in, map[string]bool{})
+	if len(items) != 1 || items[0].Title != "The GPUs of 2 nodes hardly worked in the last 24 hours" || items[0].CostPerHour != 0 {
+		t.Fatalf("items = %+v", items)
+	}
+	if got := items[0].Evidence[0]; got != "How much of the time they worked: quiet (less than 1%), slow (3%)." || strings.Contains(strings.Join(items[0].Evidence, " "), "$") {
+		t.Errorf("evidence = %q", items[0].Evidence)
+	}
+	if got := quietGPUItems(in, map[string]bool{"quiet": true, "slow": true}); got != nil {
+		t.Errorf("nodes that are down: %+v", got)
+	}
+}
+
 func TestGatewayItemsNameTheModel(t *testing.T) {
 	model := func(name string, failed, total int64) litellm.RecentModel {
 		rate := float64(failed) / float64(total) * 100

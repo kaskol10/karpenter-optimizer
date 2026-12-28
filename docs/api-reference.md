@@ -95,7 +95,7 @@ A ranked list: what is down (`critical`), stuck or at risk (`warning`), and what
 }
 ```
 
-- `kind`: `node-down`, `pods-pending`, `restarting` (five restarts or more, at least one a day on average, the last within a day, or held back by Kubernetes now), `oom-killed` (within a week), `restarted-together` (four pods or more of several namespaces within five minutes, in the last day), `drain-blocked`, `serving-offline`, `serving-pressure`, `gateway`, `alert`, `spot-risk`, `gpu-idle` or `saving`.
+- `kind`: `node-down`, `pods-pending`, `restarting` (five restarts or more, at least one a day on average, the last within a day, or held back by Kubernetes now), `oom-killed` (within a week), `restarted-together` (four pods or more of several namespaces within five minutes, in the last day), `drain-blocked`, `serving-offline`, `serving-pressure`, `gateway`, `alert`, `spot-risk`, `gpu-idle` (no pod uses the GPUs of the node), `gpu-quiet` (pods hold them, and they worked under 5% of the last 24 hours; needs the DCGM exporter in Prometheus) or `saving`.
 - `basis`: `measured` for what was observed, `estimated` for what was worked out.
 - `costPerHour`: what it costs while it lasts, or what the saving is worth, when known.
 - `path`: the page of this app to open.
