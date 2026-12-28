@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func checkCosts(t *testing.T, r *CostReport) {
 	if !near(parts, r.CostPerMonth) || !near(r.CostPerMonth, r.NodesPerMonth+r.StoragePerMonth) {
 		t.Errorf("parts add up to %v of %v", parts, r.CostPerMonth)
 	}
-	if held := r.UsedPerMonth + r.IdlePerMonth + r.UnmeasuredPerMonth; !near(held+r.FreePerMonth+r.UnusedVolumesPerMonth+r.UnsplitPerMonth, r.CostPerMonth) {
+	if held := r.UsedPerMonth + r.IdlePerMonth + r.GPUIdlePerMonth + r.UnmeasuredPerMonth; !near(held+r.FreePerMonth+r.UnusedVolumesPerMonth+r.UnsplitPerMonth, r.CostPerMonth) {
 		t.Errorf("split adds up to %v", held)
 	}
 }
@@ -114,6 +115,46 @@ func TestBuildCostsGPUNode(t *testing.T) {
 	}
 	if system := namespaceCost(t, r, "system"); system.CostPerMonth != 0 {
 		t.Errorf("system = %+v", system)
+	}
+}
+
+func TestBuildCostsGPUsThatDidNothing(t *testing.T) {
+	model := costPod("models", "llm", 1, 1, nil)
+	model.Requests.GPU = 1
+	agent := costPod("system", "agent", 1, 1, nil)
+	n := costNode("gpu", 1000, model, agent)
+	busy := 10.0
+	n.GPUCapacity, n.GPUBusyPercent = 2, &busy
+
+	r := buildCosts([]TopologyNode{n}, nil)
+	checkCosts(t, r)
+	if m := namespaceCost(t, r, "models"); !near(m.CostPerMonth, 500) || !near(m.UsedPerMonth, 50) || !near(m.GPUIdlePerMonth, 450) || m.IdlePerMonth != 0 || m.UnmeasuredPerMonth != 0 {
+		t.Errorf("models = %+v", m)
+	}
+	if !near(r.FreePerMonth, 500) {
+		t.Errorf("free = %v", r.FreePerMonth)
+	}
+	money := func(v float64) string { return fmt.Sprintf("$%.0f", v) }
+	if got := splitText(r.CostSplit, money); got != "$50 really used, $450 for GPUs while they did nothing" {
+		t.Errorf("splitText = %q", got)
+	}
+
+	text, err := costsText(r, nil, "models", "$", func(p string) string { return p })
+	if err != nil || !strings.Contains(text, "What each workload did with them is not measured") {
+		t.Errorf("costsText = %q, %v", text, err)
+	}
+
+	// More pods than GPUs share them, and never use more than the node.
+	for _, name := range []string{"b", "c", "d"} {
+		p := costPod("models", name, 1, 1, nil)
+		p.Requests.GPU = 1
+		n.Pods = append(n.Pods, p)
+	}
+	busy = 120
+	r = buildCosts([]TopologyNode{n}, nil)
+	checkCosts(t, r)
+	if !near(r.UsedPerMonth, 1000) || r.GPUIdlePerMonth != 0 || r.FreePerMonth != 0 {
+		t.Errorf("full = %+v", r.CostSplit)
 	}
 }
 

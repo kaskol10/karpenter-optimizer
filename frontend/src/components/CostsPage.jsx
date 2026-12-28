@@ -9,7 +9,7 @@ import CostChanges from './CostChanges';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, gpuNote, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
+import { SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, tilesOf, totalOf, treemap, workloadRows } from '../lib/costs';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -41,6 +41,7 @@ function Tile({ tile, money, onOpen }) {
     tile.label,
     `${money(tile.value)} a month`,
     tile.used > 0 && `${percent(tile.used, tile.value)} really used`,
+    tile.gpuIdle > 0 && `${percent(tile.gpuIdle, tile.value)} for GPUs that did nothing`,
     tile.unmeasured > 0 && `${percent(tile.unmeasured, tile.value)} not measured`,
   ].filter(Boolean).join(', ');
   const Box = onOpen ? 'button' : 'div';
@@ -58,7 +59,7 @@ function Tile({ tile, money, onOpen }) {
     >
       {!tile.kind && (
         <span className="absolute inset-0 flex flex-col-reverse" aria-hidden="true">
-          {['used', 'idle', 'unmeasured', 'orphan'].map((id) => tile[id] > 0 && (
+          {['used', 'idle', 'gpuIdle', 'unmeasured', 'orphan'].map((id) => tile[id] > 0 && (
             <span key={id} className={cn('w-full shrink-0', FILL[id])} style={{ ...hatch(id), height: `${(tile[id] / tile.value) * 100}%` }} />
           ))}
         </span>
@@ -86,7 +87,7 @@ function CostMap({ data, namespace, money, onOpen }) {
 }
 
 function WorkloadRow({ row, max, money, onOpenNamespace }) {
-  const cut = [['used', row.usedPerMonth], ['idle', row.idlePerMonth], ['unmeasured', row.unmeasuredPerMonth]].filter(([, v]) => v > 0);
+  const cut = [['used', row.usedPerMonth], ['idle', row.idlePerMonth], ['gpuIdle', row.gpuIdlePerMonth], ['unmeasured', row.unmeasuredPerMonth]].filter(([, v]) => v > 0);
   return (
     <li className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 text-sm">
       <div className="min-w-0">
@@ -98,13 +99,14 @@ function WorkloadRow({ row, max, money, onOpenNamespace }) {
             row.pods > 0 && `${row.pods} ${row.pods === 1 ? 'pod' : 'pods'}`,
             row.nodesPerMonth > 0 && `${money(row.nodesPerMonth)} of ${row.gpuNodesPerMonth > 0 ? 'GPU nodes' : 'nodes'}`,
             row.storagePerMonth > 0 && `${money(row.storagePerMonth)} of storage`,
+            row.gpuIdlePerMonth > 0 && 'GPU use is that of its node',
           ]}
         />
       </div>
       <div className="text-right tabular-nums">
         <p className="font-medium">{money(row.costPerMonth)}</p>
         <p className="text-xs text-muted-foreground">
-          {row.unmeasuredPerMonth >= row.costPerMonth / 2 ? 'use not measured' : `${money(row.idlePerMonth)} not used`}
+          {row.unmeasuredPerMonth >= row.costPerMonth / 2 ? 'use not measured' : `${money(notUsed(row))} not used`}
         </p>
       </div>
       <div className="col-span-2 flex h-2 gap-px" aria-hidden="true">
@@ -186,7 +188,9 @@ export default function CostsPage({ onOpenPath }) {
               </p>
               <p>
                 Half the price of a node goes by CPU and half by memory. A pod holds what it requests, or what it uses if that is more; the rest of the node is free room.
-                A GPU node goes to the pods that hold its GPUs. How much of them each pod uses is not measured, because pods can share a GPU. A GPU counts as working while it runs anything, however little. Volumes go to the workloads that mount them.
+                A GPU node goes to the pods that hold its GPUs. How much of them each pod uses is not measured, because pods can share a GPU:
+                each counts as using its part for as long as the GPUs of its node worked in the last 24 hours. A GPU counts as working while it runs anything, however little.
+                A loaded model needs its GPU between requests too, so the time it did nothing is shown apart. Volumes go to the workloads that mount them.
               </p>
               {data.usageWindow && <p>Really used: {data.usageWindow}, from {data.usageSource === 'prometheus' ? 'Prometheus' : 'metrics-server'}. For volumes, the data in them now.</p>}
             </div>
