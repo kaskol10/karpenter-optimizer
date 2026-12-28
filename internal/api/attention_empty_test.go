@@ -63,3 +63,10 @@ func TestNearlyEmptyItems(t *testing.T) {
 		t.Errorf("evidence = %q", items[1].Evidence)
 	}
 }
+
+func TestPinnedText(t *testing.T) {
+	got := pinnedText(map[string]map[string]bool{"ci\nteam=ci": {"runner-a": true, "runner-b": true}, "ops\nteam=ci": {"controller": true}})
+	if len(got) != 2 || got[0] != "2 workloads of ci only run on nodes with team=ci." || got[1] != "ops/controller only runs on nodes with team=ci." {
+		t.Errorf("got %q", got)
+	}
+}

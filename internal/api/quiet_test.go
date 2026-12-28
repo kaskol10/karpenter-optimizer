@@ -105,12 +105,12 @@ func TestQuietWorkloads(t *testing.T) {
 		t.Errorf("saving = %+v", x)
 	}
 	// With Karpenter it is known what would really go.
-	r.keepsKnown = true
-	if x := quietSaving(r, "$"); x.PerMonth != 2 || !strings.HasSuffix(x.Mind[0], "Without them, no more nodes could go today. Deleting their volumes saves $2.00.") {
+	r.keepsKnown, r.spareAlready = true, 1
+	if x := quietSaving(r, "$"); x.PerMonth != 2 || !strings.HasSuffix(x.Mind[0], "no node could go today, other than 1 node that could go already when no job runs. Deleting their volumes saves $2.00.") {
 		t.Errorf("without a node to go = %+v", x)
 	}
 	r.quietKeeps = &NodesToSpare{Nodes: 2, CostPerMonth: 9}
-	if x := quietSaving(r, "$"); x.PerMonth != 11 || !strings.Contains(x.Mind[0], "2 nodes could go, for $9.00 today") {
+	if x := quietSaving(r, "$"); x.PerMonth != 11 || !strings.Contains(x.Mind[0], "but without them 2 nodes could go today, for $9.00.") {
 		t.Errorf("with nodes to go = %+v", x)
 	}
 	r.Namespaces[0].Workloads = r.Namespaces[0].Workloads[:1]

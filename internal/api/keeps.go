@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"math"
 	"sort"
 )
@@ -9,16 +10,28 @@ import (
 // most first: what costs little rarely keeps a node.
 const keepsMost = 60
 
+// noRequest is the change that takes a pod away.
+var noRequest = [2]float64{math.Inf(-1), math.Inf(-1)}
+
 // attachKeeps works out which nodes are there for one workload alone, and which
 // for the quiet ones together: the nodes whose pods would fit on the others
 // without it, on top of those that could go already. Same rules and limits as
-// nodesToSpare.
+// nodesToSpare. A job that runs for a minute can fill the last room there is, and
+// the answer would change every other minute, so jobs are left out.
 func attachKeeps(r *CostReport, nodes []TopologyNode) {
-	looked, now := nodesToSpare(nodes, nil)
+	jobs := map[string][2]float64{}
+	for i := range nodes {
+		for _, p := range nodes[i].Pods {
+			if p.WorkloadType == "job" {
+				jobs[p.Namespace+"/"+p.Name] = noRequest
+			}
+		}
+	}
+	looked, now := nodesToSpare(nodes, jobs)
 	if looked == 0 {
 		return
 	}
-	r.keepsKnown = true
+	r.keepsKnown, r.spareAlready = true, now.Nodes
 	pods := map[string][]string{} // workload -> its pods, "namespace/name"
 	for i := range nodes {
 		for _, p := range nodes[i].Pods {
@@ -33,10 +46,10 @@ func attachKeeps(r *CostReport, nodes []TopologyNode) {
 		}
 	}
 	without := func(workloads ...string) *NodesToSpare {
-		gone := map[string][2]float64{}
+		gone := maps.Clone(jobs)
 		for _, w := range workloads {
 			for _, p := range pods[w] {
-				gone[p] = [2]float64{math.Inf(-1), math.Inf(-1)}
+				gone[p] = noRequest
 			}
 		}
 		_, then := nodesToSpare(nodes, gone)

@@ -98,14 +98,18 @@ func nearlyEmptyItems(in attentionInput) []AttentionItem {
 			item.CostPerHour = p.cost
 			item.Evidence = append(item.Evidence, fmt.Sprintf(cost, in.currency, p.cost, in.currency, p.cost*hoursPerMonth))
 		}
-		workloads, pinned := map[string]string{}, map[string]bool{}
+		workloads, pinned := map[string]string{}, map[string]map[string]bool{} // what ties pods -> its workloads
 		for _, n := range p.nodes {
 			for w := range workloadsOn(in.quietPods[n.Name]) {
 				workloads[w] = ""
 			}
 			for _, pod := range in.quietPods[n.Name] {
 				if where := selectorText(pod.NodeSelector); where != "" && pod.WorkloadType != "daemonset" {
-					pinned[fmt.Sprintf("%s/%s"+onlyRunsOn+"%s.", pod.Namespace, pod.WorkloadName, where)] = true
+					key := pod.Namespace + "\n" + where
+					if pinned[key] == nil {
+						pinned[key] = map[string]bool{}
+					}
+					pinned[key][pod.WorkloadName] = true
 				}
 			}
 		}
@@ -114,12 +118,27 @@ func nearlyEmptyItems(in attentionInput) []AttentionItem {
 		} else {
 			item.Evidence = append(item.Evidence, "Only DaemonSets run there now.")
 		}
-		list := sortedKeysOf(pinned)
+		list := pinnedText(pinned)
 		item.Evidence = append(item.Evidence, list[:min(len(list), maxNames)]...)
 		item.Evidence = append(item.Evidence, "That is now: if jobs come and go, they need the node while they run. What always runs there keeps it between them.")
 		items = append(items, item)
 	}
 	return items
+}
+
+// pinnedText is a sentence for each namespace and what its pods ask of a node.
+// CI runners are a workload each: named one by one they say the same many times.
+func pinnedText(pinned map[string]map[string]bool) []string {
+	var out []string
+	for _, key := range sortedKeysOf(pinned) {
+		namespace, where, _ := strings.Cut(key, "\n")
+		if workloads := sortedKeysOf(pinned[key]); len(workloads) == 1 {
+			out = append(out, namespace+"/"+workloads[0]+onlyRunsOn+where+".")
+		} else {
+			out = append(out, fmt.Sprintf("%d workloads of %s"+onlyRunOn+"%s.", len(workloads), namespace, where))
+		}
+	}
+	return out
 }
 
 // selectorText is the labels a pod asks of its node, without those that only
