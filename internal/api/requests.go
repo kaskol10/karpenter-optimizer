@@ -81,6 +81,9 @@ type WorkloadFit struct {
 type NodesToSpare struct {
 	Nodes        int     `json:"nodes"`
 	CostPerMonth float64 `json:"costPerMonth"`
+	// Names are the nodes that were emptied to count them. Often another one of
+	// the pool could go in its place.
+	Names []string `json:"names,omitempty"`
 }
 
 // RequestReport compares what the workloads request with what they use.
