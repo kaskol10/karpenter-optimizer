@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -135,5 +136,52 @@ func TestGetGPUHours(t *testing.T) {
 	wait(down)
 	if code, _ := ask(down); code != 502 {
 		t.Errorf("Prometheus down = %d", code)
+	}
+}
+
+func TestGPUPace(t *testing.T) {
+	week := gpuWeek(3, 15) // half of each day
+	now := time.Date(2030, 1, 14, 0, 0, 0, 0, time.UTC)
+	month := 2 * 3.0 * hoursPerMonth
+	p := gpuPace(week, 3, &GPUCost{CostPerMonth: month}, now)
+	if p == nil || p.GPUHours != 7*12*2 || !near(p.CostPerMonth, month/2) || p.NowPerMonth != month {
+		t.Fatalf("pace = %+v", p)
+	}
+	if p := gpuPace(week, 3, nil, now); p == nil || p.NowPerMonth != 0 || !near(p.CostPerMonth, month/2) {
+		t.Errorf("at night = %+v", p)
+	}
+	for name, p := range map[string]*GPUPace{
+		"no price":       gpuPace(week, 0, nil, now),
+		"no hours":       gpuPace(nil, 3, nil, now),
+		"three days":     gpuPace(week[4*12:], 3, nil, now),
+		"runs all month": gpuPace(gpuWeek(0, 24), 3, &GPUCost{CostPerMonth: month}, now),
+	} {
+		if p != nil {
+			t.Errorf("%s: %+v", name, p)
+		}
+	}
+}
+
+func TestGPUPaceText(t *testing.T) {
+	money := func(v float64) string { return fmt.Sprintf("$%.0f", v) }
+	text := func(r *CostReport) string {
+		var b strings.Builder
+		paceText(&b, r, money)
+		return b.String()
+	}
+	r := &CostReport{CostSplit: CostSplit{CostPerMonth: 1000}, NewNodes: 1, NewNodesPerMonth: 900, GPUPace: &GPUPace{Days: 7, CostPerMonth: 450, NowPerMonth: 900, NewPerMonth: 900}}
+	wantAll(t, text(r), "$900 a month is as if", "they cost $450, and the whole $550.")
+	if strings.Contains(text(r), "started in the last 24 hours") {
+		t.Error("says it twice: " + text(r))
+	}
+	r.CostPerMonth, r.NewNodesPerMonth, r.GPUPace.NowPerMonth, r.GPUPace.NewPerMonth = 100, 0, 0, 0
+	wantAll(t, text(r), "No GPU node runs now", "$450 a month, $550 in all")
+	r.Recorded = &CostPeriod{Days: 1, CostPerMonth: 700}
+	if strings.Contains(text(r), "really ran") {
+		t.Error("a day next to a week: " + text(r))
+	}
+	r.Recorded = &CostPeriod{Days: 7, CostPerMonth: 100}
+	if text(r) != "" {
+		t.Error("a whole week is recorded: " + text(r))
 	}
 }

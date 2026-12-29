@@ -246,10 +246,24 @@ func gpuText(b *strings.Builder, g *GPUCost, money func(float64) string) {
 // paceText says when the month at its current size is not what the cluster
 // really costs, because nodes come and go.
 func paceText(b *strings.Builder, r *CostReport, money func(float64) string) {
-	if p := r.Recorded; p != nil && math.Abs(p.CostPerMonth-r.CostPerMonth) >= r.CostPerMonth*minPaceShare {
+	// The hours of a week of the GPU nodes say more than fewer days of all.
+	if p := r.Recorded; p != nil && (r.GPUPace == nil || p.Days >= costPeriodDays) && math.Abs(p.CostPerMonth-r.CostPerMonth) >= r.CostPerMonth*minPaceShare {
 		fmt.Fprintf(b, "It really ran at %s a month over the %s recorded from %s to %s, with the nodes that came and went.\n", money(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
 	}
-	if (r.Recorded == nil || r.Recorded.Days < costPeriodDays) && r.NewNodesPerMonth >= r.CostPerMonth*minPaceShare {
+	if r.Recorded != nil && r.Recorded.Days >= costPeriodDays {
+		return
+	}
+	newNodes := r.NewNodesPerMonth
+	if p := r.GPUPace; p != nil {
+		newNodes -= p.NewPerMonth
+		total := money(r.CostPerMonth - p.NowPerMonth + p.CostPerMonth)
+		if p.NowPerMonth == 0 {
+			fmt.Fprintf(b, "No GPU node runs now, so none is counted. At the hours they ran in the last %d days (measured) they cost %s a month, %s in all.\n", p.Days, money(p.CostPerMonth), total)
+		} else {
+			fmt.Fprintf(b, "The GPU nodes come and go: %s a month is as if those of now ran all month. At the hours they ran in the last %d days (measured) they cost %s, and the whole %s.\n", money(p.NowPerMonth), p.Days, money(p.CostPerMonth), total)
+		}
+	}
+	if newNodes >= r.CostPerMonth*minPaceShare {
 		fmt.Fprintf(b, "%s of it is for %s started in the last 24 hours, counted as if running all month. It costs less if they do not.\n", money(r.NewNodesPerMonth), count(r.NewNodes, "node"))
 	}
 }
