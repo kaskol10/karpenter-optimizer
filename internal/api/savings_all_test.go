@@ -55,6 +55,9 @@ func TestListSavings(t *testing.T) {
 	if m := got[2].Mind; len(m) != 2 || m[0] != "ci/controller only runs on nodes with team=ci." {
 		t.Errorf("what ties the pods to the node: %q", m)
 	}
+	if !strings.HasPrefix(got[2].How, "Change what ties its pods to it") {
+		t.Errorf("a node whose pods cannot run elsewhere: %q", got[2].How)
+	}
 	if got[6].Title != "3 volumes no pod uses" {
 		t.Errorf("volumes: %q", got[6].Title)
 	}
@@ -95,6 +98,12 @@ func TestSpareSaving(t *testing.T) {
 		if got[0].Mind[i] != want {
 			t.Errorf("%d: %q, want %q", i, got[0].Mind[i], want)
 		}
+	}
+	if want := "Let the disruption budget of shop/cache, shop/db allow a pod to go, with one more replica if there is only one. Take karpenter.sh/do-not-disrupt off the pods that can move, or wait for them to end. Turn on consolidation in NodePool web. Karpenter then removes the nodes."; got[0].How != want {
+		t.Errorf("how = %q", got[0].How)
+	}
+	if how := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, held).How; how != "Let its pods move: Karpenter then removes the node." {
+		t.Errorf("a node that nothing holds: %q", how)
 	}
 	// Right-sizing alone does not free a node that is held.
 	in.requests = &RequestReport{Days: 5, SpareNow: NodesToSpare{Nodes: 1, Names: []string{"web-3"}}, SpareAfter: NodesToSpare{Nodes: 3, CostPerMonth: 150, Names: []string{"web-1.region.compute.internal", "web-2", "web-3"}}}
