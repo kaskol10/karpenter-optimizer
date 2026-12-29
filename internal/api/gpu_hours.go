@@ -218,3 +218,38 @@ func quietHoursSaving(quiet []QuietHours) Saving {
 	}
 	return x
 }
+
+// quietWeekSaving is GPUs that hardly worked over the last days. The reading of
+// 24 hours in "What needs attention" needs a node that is a day old, which one
+// that only runs in working hours never is. nil when they worked more, ran on
+// few days, have no price, or when the quiet hours say it all already.
+func quietWeekSaving(hours []usage.GPUHour, perHour float64) *Saving {
+	r := buildGPUHours(hours, perHour)
+	days := map[string]bool{}
+	for _, h := range hours {
+		if h.GPUs >= 0.5 {
+			days[h.At.UTC().Format(time.DateOnly)] = true
+		}
+	}
+	perMonth := r.GPUHours / usage.GPUHourDays * hoursPerMonth / 24 * perHour
+	if len(days) < quietHourDays || r.BusyPercent >= quietGPUPct || perMonth <= 0 {
+		return nil
+	}
+	quiet := 0.0
+	for _, q := range r.Quiet {
+		quiet += q.CostPerMonth
+	}
+	if quiet > 0.95*perMonth {
+		return nil
+	}
+	return &Saving{
+		Kind: "quiet-gpu", UpTo: true, PerMonth: perMonth, How: quietGPUHow,
+		Title: fmt.Sprintf("The GPUs worked %s of the time they ran in the last %d days", busyText(r.BusyPercent), usage.GPUHourDays),
+		Mind: []string{
+			fmt.Sprintf("Measured on the %s they ran. The amount is for the hours they were there, not for a whole month.", count(min(len(days), usage.GPUHourDays), "day")),
+			"A loaded model holds its GPU also when nobody asks it anything.",
+			"A week of holidays looks the same: look at a normal one first.",
+		},
+		Action: "See the hours", Path: "/cluster/costs",
+	}
+}
