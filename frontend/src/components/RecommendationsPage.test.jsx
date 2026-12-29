@@ -78,8 +78,18 @@ describe('RecommendationsPage', () => {
 
   test('no Karpenter is not an error', async () => {
     axios.get.mockRejectedValue({ response: { data: { error: 'x', code: 'karpenter_not_found' } } });
-    render(<RecommendationsPage />);
+    const onOpenPath = vi.fn();
+    render(<RecommendationsPage onOpenPath={onOpenPath} />);
     expect(await screen.findByText('Recommendations need Karpenter')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'What each workload could request' })).toHaveAttribute('href', '/optimize/requests');
+    await userEvent.click(screen.getByRole('link', { name: 'Other ways to pay less' }));
+    expect(onOpenPath).toHaveBeenCalledWith('/optimize/savings');
+  });
+
+  test('a page of a proxy in place of the answer still leaves a reason', async () => {
+    axios.get.mockRejectedValue({ message: 'Request failed with status code 503', response: { status: 503, data: '<html>Unavailable</html>' } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not work out the recommendations: Request failed with status code 503');
   });
 
   test('a failure is said', async () => {

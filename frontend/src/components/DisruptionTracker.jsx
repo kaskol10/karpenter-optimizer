@@ -519,7 +519,7 @@ function DisruptionTracker() {
           </div>
         ) : disruptions.length === 0 ? (
           <EmptyState
-            icon={AlertTriangle}
+            icon={Check}
             title={
               karpenterDetected === null
                 ? 'Loading...'
@@ -534,7 +534,6 @@ function DisruptionTracker() {
                   ? `No nodes are being drained or consolidated in the last ${windowHours}h.`
                   : 'This page follows Karpenter, which was not found in this cluster.'
             }
-            onRetry={karpenterDetected === null ? undefined : fetchDisruptions}
           />
         ) : (
           <div className="space-y-4">
