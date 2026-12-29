@@ -23,7 +23,7 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 📈 **Cost Savings Analysis**: Detailed cost breakdown showing potential savings per NodePool and cluster-wide
 - 🖥️ **Modern Web UI**: React-based interface with real-time updates and progress tracking
 - 🚨 **Disruption Tracking**: See why Karpenter leaves each node as it is (disruption budgets, do-not-disrupt pods, Spot consolidation off) and what that costs, and follow blocked deletions
-- 🔌 **MCP server**: ask an AI assistant "what is wrong with the cluster?" or "would three more pods of 4 GiB fit?". Six read-only tools at `/mcp`, off until you set a token. See [Connect an AI assistant](#connect-an-ai-assistant-mcp)
+- 🔌 **MCP server**: ask an AI assistant "what is wrong with the cluster?" or "would three more pods of 4 GiB fit?". Nine read-only tools at `/mcp`, off until you set a token. See [Connect an AI assistant](#connect-an-ai-assistant-mcp)
 - 🔔 **Alerting Engine**: Opt-in condition monitoring (cost spike, blocked disruptions, serving under pressure, gateway errors, serving pod offline) with a pending→firing→cleared state machine and fan-out to **ntfy, Discord, Slack, or a generic JSON webhook** — all channels SSRF-validated (public http(s) only, no redirects, resolve-then-pin). Configure via the UI's Alerts settings or `GET/PUT /api/v1/alerts/config`; channel URLs are treated as credentials (masked in the API, stored in a secret/state file)
 - 📡 **Prometheus `/metrics` Exporter**: Opt-in (`METRICS_ENABLED` / `metrics.enabled`) text-0.0.4 endpoint exposing cluster, per-NodePool, serving-pod, LiteLLM gateway, and disruption gauges (`karpenter_optimizer_*`) — refreshed by the existing samplers, so a scrape makes zero extra Kubernetes or AWS Pricing API calls. Works with the chart's optional ServiceMonitor
 - 💾 **Durable Serving History**: per-pod serving samples persisted to Postgres/CNPG (same instance as the gateway cost history) when `SERVING_HISTORY_DSN` (or `GATEWAY_HISTORY_DB_*`) is set — the Serving tab's trend window gains **7d** alongside 1h/6h/24h, surviving restarts; without a DSN it stays in-memory as before
@@ -412,6 +412,7 @@ Clients with a JSON file (the name of the keys differs a little between clients)
 | `explain_costs` | Where does the money go, how much of it is really used, what is its footprint, and what changed? | `namespace` (optional) |
 | `find_savings` | Where can I pay less, which NodePools can run on cheaper nodes, and what do I change? | `nodepool` (optional) |
 | `right_size` | Which workloads ask for more or less than they use, and what should they ask for? | `namespace`, `workload` (optional) |
+| `explain_storage` | Which volumes are filling up, unused or far too large, and what do they cost? | `namespace` (optional) |
 | `can_it_fit` | Do pods of this size fit now, and where? | `cpu`, `memory_gib`, `gpus` or `gpu_memory_gib`, `replicas` |
 | `what_changed` | Which nodes came and went, and which pods moved? | `hours` (24) |
 | `inference_status` | How are the model servers and the gateway? | `model` (optional) |

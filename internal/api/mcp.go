@@ -99,6 +99,9 @@ func (s *Server) newMCPServer() *mcp.Server {
 	addMCPTool(s, server, "right_size", "Right-size requests",
 		"What workloads request next to what they really used over the last days (up to 7), and the CPU and memory request that would fit each container: those that ask for too much and those that ask for too little, for the cluster, a namespace or one workload. Also how many nodes could go with it.",
 		s.mcpRightSize)
+	addMCPTool(s, server, "explain_storage", "Explain the volumes",
+		"The volumes (PVCs) of the cluster or a namespace by name: size, price a month, how full they are, how fast they fill and when they are full, which no pod uses, and which are far larger than their data with the size that would fit.",
+		s.mcpExplainStorage)
 	addMCPTool(s, server, "can_it_fit", "Can it fit",
 		"Whether pods of a given size fit on the nodes that run now, by CPU, memory and GPU, and where. Does not consider affinity, quotas or nodes that Karpenter could add.",
 		s.mcpCanItFit)
