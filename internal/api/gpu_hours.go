@@ -107,6 +107,26 @@ func (h *gpuHistory) setPrice(g *GPUCost) {
 	h.perHour = g.CostPerMonth / hoursPerMonth / g.GPUs
 }
 
+// gpuPace is nil without a price, when less than about a week is known, and
+// when the GPU nodes of now cost what they did at the pace of that week.
+func gpuPace(hours []usage.GPUHour, perHour float64, gpu *GPUCost, now time.Time) *GPUPace {
+	if perHour <= 0 || len(hours) == 0 || now.Sub(hours[0].At) < (usage.GPUHourDays-1)*24*time.Hour {
+		return nil
+	}
+	p := &GPUPace{Days: usage.GPUHourDays}
+	for _, h := range hours {
+		p.GPUHours += h.GPUs
+	}
+	p.CostPerMonth = p.GPUHours / usage.GPUHourDays * hoursPerMonth / 24 * perHour
+	if gpu != nil {
+		p.NowPerMonth = gpu.CostPerMonth
+	}
+	if math.Abs(p.CostPerMonth-p.NowPerMonth) < 0.1*max(p.CostPerMonth, p.NowPerMonth) {
+		return nil
+	}
+	return p
+}
+
 // getGPUHours godoc
 // @Summary      How much the GPUs worked, by hour
 // @Description  Each hour of the last 7 days in which there were GPU nodes: how many GPUs, and how much of the hour they were running anything (DCGM exporter, Prometheus). quiet is the stretches of the day in which no GPU worked on any day, with what they cost in a month (estimated).

@@ -157,7 +157,9 @@ type CostReport struct {
 	NewNodesPerMonth float64 `json:"newNodesPerMonth"`
 	// Recorded is what the last whole days cost, with the nodes that came and
 	// went. It is nil until a day is recorded.
-	Recorded   *CostPeriod     `json:"recorded,omitempty"`
+	Recorded *CostPeriod `json:"recorded,omitempty"`
+	// GPUPace corrects the GPU part for nodes that do not run all day.
+	GPUPace    *GPUPace        `json:"gpuPace,omitempty"`
 	Namespaces []NamespaceCost `json:"namespaces"`
 	FreeRoom   []FreeRoom      `json:"freeRoom"`
 	// Spare is the nodes that could go already: their pods fit on the others.
@@ -177,9 +179,21 @@ type CostReport struct {
 	carbon    *CarbonReport
 	carbonErr error
 	// quietKeeps is the same for all the quiet workloads together.
-	quietKeeps *NodesToSpare
-	keepsKnown bool // there are nodes of a NodePool or node group to work it out for
-	complete   bool // nodes and volumes could be read and priced
+	quietKeeps     *NodesToSpare
+	keepsKnown     bool    // there are nodes of a NodePool or node group to work it out for
+	newGPUPerMonth float64 // part of NewNodesPerMonth
+	complete       bool    // nodes and volumes could be read and priced
+}
+
+// GPUPace is what the GPU nodes cost in a month at the hours they really ran
+// in the last days, when that is far from what those of now would cost.
+type GPUPace struct {
+	GPUHours     float64 `json:"gpuHours"` // measured, added up over the GPUs
+	Days         int     `json:"days"`
+	CostPerMonth float64 `json:"costPerMonth"` // estimated, at the last known price of a GPU
+	NowPerMonth  float64 `json:"nowPerMonth"`  // what the total counts; 0 when no GPU node runs
+	// NewPerMonth is the part of newNodesPerMonth that is for GPU nodes.
+	NewPerMonth float64 `json:"newPerMonth"`
 }
 
 // GPUCost is what the GPU nodes cost, and how much their GPUs work.
@@ -278,6 +292,11 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	attachQuiet(r, nodes, traffic)
 	attachKeeps(r, nodes)
 	s.gpuHistory.setPrice(r.GPU)
+	hours, perHour, hoursLoading, _ := s.gpuHistory.get(time.Now())
+	r.GPUPace = gpuPace(hours, perHour, r.GPU, time.Now())
+	if r.GPUPace != nil {
+		r.GPUPace.NewPerMonth = r.newGPUPerMonth
+	}
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Recorded = s.recordedCosts(time.Now())
@@ -301,7 +320,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 		r.PricesLoading = storage.PricesLoading
 		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0
 	}
-	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && !trafficLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
+	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && !trafficLoading && !hoursLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()
 	}
 	return r, nil
@@ -366,6 +385,9 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		if created, err := time.Parse(time.RFC3339, n.CreationTime); err == nil && time.Since(created) < 24*time.Hour {
 			r.NewNodes++
 			r.NewNodesPerMonth += month
+			if n.GPUCapacity > 0 {
+				r.newGPUPerMonth += month
+			}
 		}
 		if n.GPUCapacity > 0 {
 			gpu.add(n, month)

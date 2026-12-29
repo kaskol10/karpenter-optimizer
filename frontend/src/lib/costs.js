@@ -136,12 +136,20 @@ const MIN_PACE_SHARE = 0.05;
 // really costs, because nodes come and go.
 export function paceNotes(data, money) {
   const notes = [];
-  const { recorded: r, newNodes, newNodesPerMonth } = data;
+  const { recorded: r, newNodes, newNodesPerMonth, gpuPace: g } = data;
   const least = data.costPerMonth * MIN_PACE_SHARE;
-  if (r && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
+  // The hours of a week of the GPU nodes say more than fewer days of all.
+  if (r && (!g || r.days >= 7) && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
     notes.push(`It really ran at ${money(r.costPerMonth)} a month ${r.from === r.to ? 'on' : 'from'} ${range(r)}, with the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`);
   }
-  if (!(r?.days >= 7) && newNodesPerMonth >= least) {
+  if (r?.days >= 7) return notes;
+  if (g) {
+    const total = money(data.costPerMonth - g.nowPerMonth + g.costPerMonth);
+    notes.push(g.nowPerMonth > 0
+      ? `Closer to ${total} a month: at the hours they ran in the last ${g.days} days, the GPU nodes cost ${money(g.costPerMonth)}, not ${money(g.nowPerMonth)}.`
+      : `No GPU node runs now, so none is counted. At the hours they ran in the last ${g.days} days they cost ${money(g.costPerMonth)} a month, about ${total} in all.`);
+  }
+  if (newNodesPerMonth - (g?.newPerMonth || 0) >= least) {
     const one = newNodes === 1;
     notes.push(`${money(newNodesPerMonth)} of it is for ${one ? '1 node' : `${newNodes} nodes`} started in the last 24 hours, counted as if running all month. It costs less if ${one ? 'it does' : 'they do'} not.`);
   }
