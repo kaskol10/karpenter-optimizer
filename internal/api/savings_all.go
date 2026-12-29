@@ -187,6 +187,9 @@ func listSavings(in savingsInput) []Saving {
 						x.Mind = append(x.Mind, e)
 					}
 				}
+				if len(x.Mind) > 0 {
+					x.How = "Change what ties its pods to it, the node selector of the workloads below, so they can run on other nodes; Karpenter then removes it."
+				}
 				x.Mind = append(x.Mind, "If jobs come and go there, they need a node while they run, and wait for it to start.")
 			default:
 				continue
@@ -383,12 +386,49 @@ func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
 		How:    "Let its pods move: Karpenter then removes the node.",
 		Action: "See what holds each node", Path: "/cluster/disruptions",
 	}
+	word := "node"
 	if spare.Nodes > 1 {
+		word = "nodes"
 		x.Title = fmt.Sprintf("The pods of %d nodes fit on the other nodes of their NodePools", spare.Nodes)
 		x.How = "Let their pods move: Karpenter then removes the nodes."
 	}
+	if steps := stepsToFree(spare.Names, held); steps != "" {
+		x.How = steps + " Karpenter then removes the " + word + "."
+	}
 	x.Mind = append(whatKeeps(spare.Names, held, false), spareNote)
 	return x
+}
+
+// stepsToFree is what has to change before Karpenter can remove the nodes;
+// empty when nothing known holds them.
+func stepsToFree(nodes []string, held []HeldNode) string {
+	budgets, annotated, pools := map[string]bool{}, false, map[string]bool{}
+	for _, n := range held {
+		if !slices.Contains(nodes, n.Name) {
+			continue
+		}
+		for _, h := range n.Holds {
+			switch {
+			case h.Kind == kubernetes.HoldBudget && h.Object != "":
+				budgets[h.Object] = true
+			case h.Kind == kubernetes.HoldAnnotation:
+				annotated = true
+			case h.Kind == kubernetes.HoldPolicy:
+				pools[n.NodePool] = true
+			}
+		}
+	}
+	var steps []string
+	if len(budgets) > 0 {
+		steps = append(steps, "Let the disruption budget of "+names(sortedKeysOf(budgets))+" allow a pod to go, with one more replica if there is only one.")
+	}
+	if annotated {
+		steps = append(steps, "Take karpenter.sh/do-not-disrupt off the pods that can move, or wait for them to end.")
+	}
+	if len(pools) > 0 {
+		steps = append(steps, "Turn on consolidation in NodePool "+names(sortedKeysOf(pools))+".")
+	}
+	return strings.Join(steps, " ")
 }
 
 // whatKeeps is a sentence for each node with what keeps Karpenter from removing
