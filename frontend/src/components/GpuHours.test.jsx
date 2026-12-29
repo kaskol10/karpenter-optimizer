@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import axios from 'axios';
 import GpuHours from './GpuHours';
 import { hourLabel, level, quietText, week } from '../lib/gpuHours';
@@ -21,10 +21,14 @@ test('a row per day, and the hours in which no GPU ever worked', async () => {
   expect(screen.getAllByRole('cell', { name: /did nothing/ })).toHaveLength(2);
 });
 
-test('nothing without GPUs, or when it cannot be read', async () => {
-  axios.get.mockResolvedValueOnce({ data: { ...data, hours: [] } }).mockRejectedValueOnce(new Error('404'));
-  const { container } = render(<><GpuHours /><GpuHours /></>);
-  await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
+test.each([
+  ['without GPUs', () => axios.get.mockResolvedValue({ data: { ...data, hours: [] } })],
+  ['when it cannot be read', () => axios.get.mockRejectedValue(new Error('404'))],
+])('nothing %s', async (_, answer) => {
+  answer();
+  const { container } = render(<GpuHours />);
+  await waitFor(() => expect(axios.get).toHaveBeenCalled());
+  await act(async () => {}); // let the answer arrive
   expect(container).toBeEmptyDOMElement();
 });
 
