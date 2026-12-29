@@ -63,6 +63,33 @@ func TestQuietHoursSaving(t *testing.T) {
 	}
 }
 
+// A node that only runs by day is never a day old, so the week has to say it.
+func TestQuietWeekSaving(t *testing.T) {
+	week := gpuWeek(3, 19, 9) // 40% in one hour of 16
+	x := quietWeekSaving(week, 3)
+	if x == nil || !near(x.PerMonth, 16*2*3*hoursPerMonth/24) || x.Title != "The GPUs worked 2% of the time they ran in the last 7 days" || !strings.Contains(x.Mind[0], "7 days") {
+		t.Fatalf("saving = %+v", x)
+	}
+	if got := listSavings(savingsInput{gpuWeek: x}); len(got) != 1 || got[0].Kind != "quiet-gpu" || !got[0].UpTo {
+		t.Errorf("savings = %+v", got)
+	}
+	day := &AttentionReport{Items: []AttentionItem{{Kind: "gpu-quiet", Title: "a day", CostPerHour: 6}}}
+	if got := listSavings(savingsInput{gpuWeek: x, attention: day}); len(got) != 1 || got[0].Title != "a day" {
+		t.Errorf("the same GPUs twice: %+v", got)
+	}
+	for name, got := range map[string]*Saving{
+		"they work":            quietWeekSaving(gpuWeek(3, 9, 6, 7), 3),
+		"four days":            quietWeekSaving(week[:4*16], 3),
+		"no price":             quietWeekSaving(week, 0),
+		"no GPUs":              quietWeekSaving(nil, 3),
+		"never worked: see it": quietWeekSaving(gpuWeek(3, 19), 3), // the quiet hours have it
+	} {
+		if got != nil {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 type fakeGPUHours struct {
 	hours []usage.GPUHour
 	err   error

@@ -23,6 +23,8 @@ const (
 	// onlyRunsOn and onlyRunOn mark the evidence that says what ties a workload to a node.
 	onlyRunsOn = " only runs on nodes with "
 	onlyRunOn  = " only run on nodes with "
+
+	quietGPUHow = "Share the GPUs between more models, use fewer, or stop them when nobody works."
 )
 
 // Saving is one way to pay less.
@@ -68,6 +70,7 @@ type savingsInput struct {
 	pools     []recommender.NodePoolCapacityRecommendation
 	held      []HeldNode
 	gpuQuiet  []QuietHours
+	gpuWeek   *Saving // GPUs that hardly worked in the last days
 }
 
 // getAllSavings godoc
@@ -134,7 +137,7 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	case err != nil && len(hours) == 0:
 		missing = append(missing, gpuHoursPart)
 	default:
-		in.gpuQuiet = quietHours(hours, perHour)
+		in.gpuQuiet, in.gpuWeek = quietHours(hours, perHour), quietWeekSaving(hours, perHour)
 	}
 	if costErr != nil {
 		in.costs = nil
@@ -173,7 +176,7 @@ func listSavings(in savingsInput) []Saving {
 			switch item.Kind {
 			case "gpu-quiet":
 				x.Kind = "quiet-gpu"
-				x.How = "Share the GPUs between more models, use fewer, or stop them when nobody works."
+				x.How = quietGPUHow
 				x.Mind = []string{"This is one day: look at a normal one first.", "A loaded model holds its GPU also when nobody asks it anything."}
 			case "gpu-idle":
 				x.Kind = "idle-gpu"
@@ -196,6 +199,9 @@ func listSavings(in savingsInput) []Saving {
 			}
 			add(x)
 		}
+	}
+	if in.gpuWeek != nil && !slices.ContainsFunc(out, func(x Saving) bool { return x.Kind == "quiet-gpu" || x.Kind == "idle-gpu" }) {
+		add(*in.gpuWeek)
 	}
 	if len(in.gpuQuiet) > 0 {
 		add(quietHoursSaving(in.gpuQuiet))
