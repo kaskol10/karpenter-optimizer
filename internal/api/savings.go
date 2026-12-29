@@ -18,7 +18,10 @@ const (
 	savingsFresh = 10 * time.Minute
 	// savingsUsable is how old a sizing may be and still be shown while a new
 	// one runs.
-	savingsUsable  = time.Hour
+	savingsUsable = time.Hour
+	// savingsEvery is how often it sizes when nobody asks: twice within
+	// savingsUsable, so one failed run leaves no gap.
+	savingsEvery   = 25 * time.Minute
 	savingsTimeout = 3 * time.Minute
 )
 
@@ -37,6 +40,26 @@ type savingsCache struct {
 	mu   sync.Mutex
 	last savingsResult
 	done chan struct{} // non-nil while a run is going; closed when it ends
+	// size replaces sizeNodePools in tests.
+	size func(context.Context) ([]recommender.NodePoolCapacityRecommendation, error)
+}
+
+// keepSized sizes the NodePools now and then, so the first visitor in hours
+// does not find "cheaper nodes" still being worked out. It returns when ctx is
+// cancelled.
+func (s *Server) keepSized(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		// Asked each time: Karpenter can be installed later.
+		if s.hasKarpenter() {
+			s.startSavings(false)
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
 }
 
 // startSavings begins a sizing unless one is running or the last is fresh. It
@@ -53,10 +76,14 @@ func (s *Server) startSavings(force bool) chan struct{} {
 	}
 	done := make(chan struct{})
 	c.done = done
+	size := c.size
+	if size == nil {
+		size = s.sizeNodePools
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(s.rootCtx, savingsTimeout)
 		defer cancel()
-		recs, err := s.sizeNodePools(ctx)
+		recs, err := size(ctx)
 		if err != nil {
 			log.Printf("warning: sizing NodePools: %v", err)
 		}
@@ -117,7 +144,7 @@ func (s *Server) savingsWait(ctx context.Context, force bool) (savingsResult, er
 
 // GetSavings godoc
 // @Summary      What each NodePool could run on for less
-// @Description  Every NodePool now and as recommended, with cost, risk, alternatives and the NodePool change to make. Sized at most every 10 minutes; refresh=true sizes again.
+// @Description  Every NodePool now and as recommended, with cost, risk, alternatives and the NodePool change to make. Sized in the background, and at most every 10 minutes when asked; refresh=true sizes again.
 // @Tags         recommendations
 // @Produce      json
 // @Param        refresh  query     bool  false  "Size again instead of using the last result"

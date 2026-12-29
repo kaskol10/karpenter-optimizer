@@ -133,7 +133,7 @@ Every way found to pay less, the largest first. Works without Karpenter.
 GET /api/v1/savings?refresh=true
 ```
 
-Every NodePool now and as recommended. Worked out at most every 10 minutes; `refresh=true` (optional) does it again. The first run takes up to about 30 seconds. `503` with `code: karpenter_not_found` without Karpenter.
+Every NodePool now and as recommended. Worked out in the background every 25 minutes, and at most every 10 minutes when asked; `refresh=true` (optional) does it again. The first run takes up to about 30 seconds. `503` with `code: karpenter_not_found` without Karpenter.
 
 **Response**: `nodePools` (the objects of [NodePool recommendations](#get-nodepool-recommendations)), `cost` (`current`, `recommended`, `savings` per hour, `costUnknown`, `currency`), `asOf` and `spotMarket`. Recommendations carry three more fields, here and in the other recommendation endpoints:
 
