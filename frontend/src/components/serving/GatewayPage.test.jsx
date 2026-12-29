@@ -45,6 +45,7 @@ describe('GatewayPage', () => {
     route({ ...gateway, errorRatePct: 12.7, recent: { minutes: 60, totalRequests: 400, failedRequests: 2, errorRatePct: 0.5, models: [] } });
     const { unmount } = render(<GatewayPage />);
     expect(await screen.findByText('Failed, last hour')).toBeInTheDocument();
+    expect(screen.getByText('Overhead p95 (all)')).toHaveAttribute('title', expect.stringContaining('since the gateway\'s pods started'));
     expect(screen.getByText('0.5%')).toBeInTheDocument();
     expect(screen.queryByText('12.7%')).not.toBeInTheDocument();
     unmount();
