@@ -126,9 +126,11 @@ type NamespaceCost struct {
 	Workloads             []WorkloadCost `json:"workloads"`
 }
 
-// FreeRoom is what the nodes of a pool cost beyond what their pods hold.
+// FreeRoom is what the nodes of a NodePool, or of a node group without
+// Karpenter, cost beyond what their pods hold.
 type FreeRoom struct {
-	NodePool     string  `json:"nodePool"` // empty for nodes without one
+	NodePool     string  `json:"nodePool"`            // empty for nodes without one
+	NodeGroup    string  `json:"nodeGroup,omitempty"` // the provider's, for nodes without a NodePool
 	Nodes        int     `json:"nodes"`
 	CostPerMonth float64 `json:"costPerMonth"`
 	PoolPerMonth float64 `json:"poolPerMonth"` // what the pool costs in all
@@ -331,7 +333,7 @@ func (b costBook) workload(namespace, name string) *WorkloadCost {
 func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 	r := &CostReport{Nodes: len(nodes), Namespaces: []NamespaceCost{}, FreeRoom: []FreeRoom{}, Notes: []string{}}
 	book := costBook{}
-	pools := map[string]*FreeRoom{}
+	pools := map[[2]string]*FreeRoom{} // by NodePool and node group
 	gpu := &gpuCosts{}
 	for i := range nodes {
 		n := &nodes[i]
@@ -395,10 +397,11 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 				w.GPUNodesPerMonth += cost.CostPerMonth
 			}
 		}
-		pool := pools[n.NodePool]
+		key := [2]string{n.NodePool, n.NodeGroup}
+		pool := pools[key]
 		if pool == nil {
-			pool = &FreeRoom{NodePool: n.NodePool}
-			pools[n.NodePool] = pool
+			pool = &FreeRoom{NodePool: n.NodePool, NodeGroup: n.NodeGroup}
+			pools[key] = pool
 		}
 		pool.Nodes++
 		pool.PoolPerMonth += month
@@ -414,7 +417,10 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		if a.CostPerMonth != b.CostPerMonth {
 			return a.CostPerMonth > b.CostPerMonth
 		}
-		return a.NodePool < b.NodePool
+		if a.NodePool != b.NodePool {
+			return a.NodePool < b.NodePool
+		}
+		return a.NodeGroup < b.NodeGroup
 	})
 
 	unused := map[string]*NamespaceCost{}

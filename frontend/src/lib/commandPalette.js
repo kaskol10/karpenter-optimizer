@@ -24,7 +24,7 @@ export function buildItems({ nodes = [], servingPods = [] } = {}) {
 
   const gpuSeen = new Set();
   nodes.forEach((node) => {
-    const meta = [node.nodePool, node.instanceType, node.zone].filter(Boolean).join(' · ');
+    const meta = [node.nodePool || node.nodeGroup, node.instanceType, node.zone].filter(Boolean).join(' · ');
     items.push({
       id: `node:${node.name}`,
       kind: 'node',

@@ -8,6 +8,7 @@
 
 import { formatCurrency } from './currency';
 import { perMonth } from './capacityWhatIf';
+import { poolLabel } from './nodes';
 import { getServingStatus } from './servingStatus';
 
 export const NO_DATA = 'hsl(220 9% 62%)';
@@ -292,12 +293,12 @@ export function tileSize(node, maxCpu, min = 22, max = 56) {
   return Math.round(min + (max - min) * Math.sqrt(Math.min(cpu / maxCpu, 1)));
 }
 
-// groupNodes groups nodes by NodePool, then zone, both sorted by name:
+// groupNodes groups nodes by NodePool or node group, then zone, both sorted by name:
 //   [{ pool, zones: [{ zone, nodes }], count }]
 export function groupNodes(nodes) {
   const pools = new Map();
   nodes.forEach((n) => {
-    const pool = n.nodePool || '(no NodePool)';
+    const pool = poolLabel(n);
     const zone = n.zone || '(no zone)';
     if (!pools.has(pool)) pools.set(pool, new Map());
     const zones = pools.get(pool);

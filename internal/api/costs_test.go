@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/karpenter-optimizer/internal/config"
+	"github.com/karpenter-optimizer/internal/costhistory"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/usage"
 )
@@ -301,5 +303,32 @@ func TestGPUCosts(t *testing.T) {
 	wantAll(t, text, "How much they work is not measured")
 	if buildCosts(nodes[3:], nil).GPU != nil {
 		t.Error("GPU costs without a GPU node")
+	}
+}
+
+func TestFreeRoomNamesNodeGroups(t *testing.T) {
+	group := func(name string, monthly float64) TopologyNode {
+		n := costNode("", monthly)
+		n.NodeGroup = name
+		return n
+	}
+	r := buildCosts([]TopologyNode{group("gpu", 100), group("general", 10), group("general", 10), costNode("gpu", 10)}, nil)
+	checkCosts(t, r)
+	if len(r.FreeRoom) != 3 || r.FreeRoom[1].NodeGroup != "general" || r.FreeRoom[1].Nodes != 2 {
+		t.Fatalf("free room = %+v", r.FreeRoom)
+	}
+	got := []string{poolText(r.FreeRoom[0]), poolText(r.FreeRoom[2]), poolText(FreeRoom{})}
+	if want := []string{"node group gpu", "gpu", "nodes without a NodePool"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("names = %v, want %v", got, want)
+	}
+	// The history keeps them together, as it did before they had a name.
+	free := map[string]float64{}
+	for _, row := range costRows(r, time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC), hoursPerMonth*time.Hour) {
+		if row.Kind == costhistory.Free {
+			free[row.Name] += row.Cost
+		}
+	}
+	if !near(free[""], 120) || !near(free["gpu"], 10) || len(free) != 2 {
+		t.Errorf("history = %v", free)
 	}
 }

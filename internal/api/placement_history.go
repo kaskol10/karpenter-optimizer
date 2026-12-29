@@ -174,7 +174,7 @@ func snapshotFromTopology(at time.Time, nodes []TopologyNode, reasons map[string
 	}
 	for _, n := range nodes {
 		hn := placementhistory.Node{
-			Name: n.Name, NodePool: n.NodePool, Zone: n.Zone, InstanceType: n.InstanceType,
+			Name: n.Name, NodePool: n.NodePool, NodeGroup: n.NodeGroup, Zone: n.Zone, InstanceType: n.InstanceType,
 			CapacityType: n.CapacityType, Architecture: n.Architecture, CreationTime: n.CreationTime,
 			PodCount: n.PodCount, GPUCapacity: n.GPUCapacity, GPUAllocated: n.GPUAllocated, GPUModel: n.GPUModel,
 			GPUMemTotalMiB: n.GPUMemTotalMiB, GPUMemAllocatedMiB: n.GPUMemAllocatedMiB, GPUPods: n.GPUPods,
@@ -227,7 +227,7 @@ func topologyFromSnapshot(snap *placementhistory.Snapshot) []TopologyNode {
 			pods = []TopologyPod{}
 		}
 		out = append(out, TopologyNode{
-			Name: n.Name, NodePool: n.NodePool, InstanceType: n.InstanceType, CapacityType: n.CapacityType,
+			Name: n.Name, NodePool: n.NodePool, NodeGroup: n.NodeGroup, InstanceType: n.InstanceType, CapacityType: n.CapacityType,
 			Architecture: n.Architecture, Zone: n.Zone, PodCount: n.PodCount, Pods: pods, CreationTime: n.CreationTime,
 			CPUUsage:    &kubernetes.NodeUsage{Used: n.CPUUsed, Capacity: n.CPUCapacity, Allocatable: n.CPUAllocatable, Percent: n.CPUPercent},
 			MemoryUsage: &kubernetes.NodeUsage{Used: n.MemUsed, Capacity: n.MemCapacity, Allocatable: n.MemAllocatable, Percent: n.MemPercent},

@@ -21,6 +21,7 @@ import { TopologyFilters } from './TopologyFilters';
 import { TimeScrubber } from './TimeScrubber';
 import { ChangesPanel } from './ChangesPanel';
 import { isDaemonSetPod } from './podUtils';
+import { poolLabel } from '../../lib/nodes';
 import { shortLabelFor } from '../../lib/gpuFit';
 import { LENSES, LENS_IDS, lensContext } from '../../lib/topologyLenses';
 import { useTopologyZoom } from '../../hooks/useTopologyZoom';
@@ -165,7 +166,7 @@ export default function TopologyView({
   const nodePools = useMemo(() => {
     const s = new Set();
     nodes.forEach((n) => {
-      if (n.nodePool) s.add(n.nodePool);
+      if (n.nodePool || n.nodeGroup) s.add(poolLabel(n));
     });
     return Array.from(s).sort();
   }, [nodes]);
@@ -180,7 +181,7 @@ export default function TopologyView({
 
   const matchesNodeFilters = useCallback(
     (node) => {
-      if (nodePoolFilter && node.nodePool !== nodePoolFilter) return false;
+      if (nodePoolFilter && poolLabel(node) !== nodePoolFilter) return false;
       if (zoneFilter && node.zone !== zoneFilter) return false;
       if (nodeNameFilter && !node.name.toLowerCase().includes(nodeNameFilter.toLowerCase())) return false;
       return true;
@@ -201,7 +202,7 @@ export default function TopologyView({
   const grouped = useMemo(() => {
     const m = new Map();
     filteredNodes.forEach((n) => {
-      const k = n.nodePool || '(unknown)';
+      const k = poolLabel(n);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(n);
     });
@@ -216,15 +217,15 @@ export default function TopologyView({
   // hides a replica's node must not make the workload look concentrated.
   const risks = useMemo(() => workloadSpread(nodes), [nodes]);
   const zoomPoolNodes = useMemo(
-    () => filteredNodes.filter((n) => (n.nodePool || '(no NodePool)') === zoomLoc.at),
+    () => filteredNodes.filter((n) => poolLabel(n) === zoomLoc.at),
     [filteredNodes, zoomLoc.at],
   );
   // Node level: one node when zoomed onto it, else every node in view.
   const atNode = level === 'node' || level === 'gpu' ? nodes.find((n) => n.name === zoomLoc.at) : null;
-  const shownGroups = level === 'node' && atNode && !focus ? [[atNode.nodePool || '(unknown)', [atNode]]] : grouped;
+  const shownGroups = level === 'node' && atNode && !focus ? [[poolLabel(atNode), [atNode]]] : grouped;
 
   const breadcrumb = [{ label: 'Cluster', onClick: () => zoomTo({ zoom: 'cluster' }) }];
-  const crumbPool = level === 'pool' ? zoomLoc.at : atNode ? atNode.nodePool || '(no NodePool)' : null;
+  const crumbPool = level === 'pool' ? zoomLoc.at : atNode ? poolLabel(atNode) : null;
   if (crumbPool) breadcrumb.push({ label: crumbPool, onClick: () => zoomTo({ zoom: 'pool', at: crumbPool }) });
   if (atNode && (level === 'node' || level === 'gpu')) {
     breadcrumb.push({ label: atNode.name, onClick: () => zoomTo({ zoom: 'node', at: atNode.name }) });
@@ -395,7 +396,7 @@ export default function TopologyView({
         zoomPoolNodes.length > 0 ? (
           <PoolMap nodes={zoomPoolNodes} lens={activeLens} ctx={ctx} onSelectNode={selectNode} matches={podMatches} drained={drainSet} />
         ) : (
-          <EmptyState icon={Network} title={`No nodes in ${zoomLoc.at}`} hint="The NodePool has no nodes, or the filters hide them all." />
+          <EmptyState icon={Network} title={`No nodes in ${zoomLoc.at}`} hint="It has no nodes, or the filters hide them all." />
         )
       ) : level === 'gpu' ? (
         <GpuDetail

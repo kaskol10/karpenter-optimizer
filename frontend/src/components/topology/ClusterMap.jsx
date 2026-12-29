@@ -52,7 +52,7 @@ export function ClusterMap({ nodes, lens, ctx, onSelectNode, onSelectPool, match
     <div className={tiles ? 'space-y-6' : 'grid gap-x-8 gap-y-5 lg:grid-cols-2'}>
       {tiles && <StripLegend />}
       {groups.map((group) => (
-        <section key={group.pool} aria-label={`NodePool ${group.pool}`}>
+        <section key={group.pool} aria-label={`Nodes of ${group.pool}`}>
           <button
             type="button"
             onClick={() => onSelectPool(group.pool)}

@@ -20,6 +20,9 @@ describe('costs', () => {
     expect(tilesOf(data, '').map((t) => [t.label, t.value])).toEqual([['shop', 45], ['Free room, general', 30], ['No namespace', 25]]);
     expect(tilesOf(data, 'shop').map((t) => [t.label, t.value])).toEqual([['web', 26], ['db', 14], ['Volumes no pod uses', 5]]);
     expect(tilesOf({ ...data, freeRoom: [{ nodePool: '', costPerMonth: 3 }] }, 'gone').at(-1).label).toBe('Free room, nodes without a NodePool');
+    const groups = tilesOf({ ...data, namespaces: [], freeRoom: [{ nodePool: 'gpu', costPerMonth: 3 }, { nodePool: '', nodeGroup: 'gpu', costPerMonth: 2 }] }, '');
+    expect(groups.map((t) => t.label)).toEqual(['Free room, gpu', 'Free room, node group gpu']);
+    expect(new Set(groups.map((t) => t.id)).size).toBe(2);
   });
 
   test('what is too small to name goes in one tile, with all its parts', () => {

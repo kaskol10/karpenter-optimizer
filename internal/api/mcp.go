@@ -242,9 +242,12 @@ func findNode(nodes []TopologyNode, name string) (*TopologyNode, error) {
 func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, now time.Time, link func(string) string) string {
 	var b strings.Builder
 	facts := []string{n.InstanceType, n.CapacityType, n.Architecture, n.Zone}
-	if n.NodePool != "" {
+	switch {
+	case n.NodePool != "":
 		facts = append(facts, "NodePool "+n.NodePool)
-	} else {
+	case n.NodeGroup != "":
+		facts = append(facts, "node group "+n.NodeGroup+", not from a Karpenter NodePool")
+	default:
 		facts = append(facts, "not from a Karpenter NodePool")
 	}
 	if created, err := time.Parse(time.RFC3339, n.CreationTime); err == nil {

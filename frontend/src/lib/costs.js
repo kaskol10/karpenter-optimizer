@@ -1,7 +1,7 @@
 // Helpers for the Costs page (GET /costs): a month of the cluster, by who
 // holds it and what it pays for.
 import { range } from './costHistory';
-import { busyText } from './nodes';
+import { busyText, poolLabel } from './nodes';
 
 // slices splits the whole month into what it pays for. Only what has an amount.
 export function slices(data) {
@@ -37,7 +37,7 @@ export function tilesOf(data, namespace) {
     ]
     : [
       ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth })),
-      ...data.freeRoom.map((p) => ({ id: `free/${p.nodePool}`, kind: 'free', label: p.label || `Free room, ${p.nodePool || 'nodes without a NodePool'}`, value: p.costPerMonth })),
+      ...data.freeRoom.map((p) => ({ id: `free/${poolLabel(p, '')}`, kind: 'free', label: p.label || `Free room, ${p.nodePool || (p.nodeGroup ? `node group ${p.nodeGroup}` : 'nodes without a NodePool')}`, value: p.costPerMonth })),
     ];
   return tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
 }

@@ -72,22 +72,26 @@ export function matchingPods(node, text) {
 function matches(node, text) {
   const t = text.trim().toLowerCase();
   return !t
-    || [node.name, node.instanceType, node.nodePool, node.zone, node.capacityType, node.architecture].some((v) => (v || '').toLowerCase().includes(t))
+    || [node.name, node.instanceType, node.nodePool, node.nodeGroup, node.zone, node.capacityType, node.architecture].some((v) => (v || '').toLowerCase().includes(t))
     || matchingPods(node, t).length > 0;
 }
 
-// poolsOf groups the nodes that match by NodePool: the pool that costs most
-// first, nodes without a pool under ''.
+// poolLabel names the NodePool of a node or, without Karpenter, the provider's
+// node group. The two can share a name, so a node group always says it is one.
+export const poolLabel = (n, none = '(no NodePool)') => n.nodePool || (n.nodeGroup ? `Node group ${n.nodeGroup}` : none);
+
+// poolsOf groups the nodes that match by poolLabel, the one that costs most
+// first. name is the NodePool; '' for a node group and for nodes without either.
 export function poolsOf(nodes, { text = '', sort = 'cost' } = {}) {
   const { by } = SORTS.find((s) => s.value === sort) || SORTS[0];
   const pools = new Map();
   nodes.filter((n) => matches(n, text)).forEach((n) => {
-    const name = n.nodePool || '';
-    pools.set(name, [...(pools.get(name) || []), n]);
+    const label = poolLabel(n, 'Nodes without a NodePool');
+    pools.set(label, [...(pools.get(label) || []), n]);
   });
   return [...pools]
-    .map(([name, list]) => ({ name, nodes: list.sort((a, b) => by(b) - by(a) || a.name.localeCompare(b.name)), ...costOf(list) }))
-    .sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name));
+    .map(([label, list]) => ({ name: list[0].nodePool || '', label, nodes: list.sort((a, b) => by(b) - by(a) || a.name.localeCompare(b.name)), ...costOf(list) }))
+    .sort((a, b) => b.cost - a.cost || a.label.localeCompare(b.label));
 }
 
 // costOf adds up the nodes that have a price and counts those that do not.

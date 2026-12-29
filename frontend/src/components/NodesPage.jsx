@@ -130,7 +130,7 @@ function Pool({ pool, why, info, whole, money, text, link }) {
     <Card>
       <CardHeader className="pb-4">
         <div className="flex items-baseline justify-between gap-4">
-          <CardTitle className="min-w-0 break-words text-lg">{pool.name || 'Nodes without a NodePool'}</CardTitle>
+          <CardTitle className="min-w-0 break-words text-lg">{pool.label}</CardTitle>
           <p className="shrink-0 text-lg font-semibold tabular-nums">{pool.cost > 0 ? money(pool.cost) : 'No price'}</p>
         </div>
         <MetaLine items={[plural(pool.nodes.length, 'node'), plural(pods, 'pod'), pool.cost > 0 && 'a month at today’s prices', pool.unpriced > 0 && pool.cost > 0 && `${pool.unpriced} without a price`, taints.length > 0 && `Taints: ${taints.join(', ')}`]} />
@@ -146,7 +146,7 @@ function Pool({ pool, why, info, whole, money, text, link }) {
         <div className={cn('hidden gap-x-4 border-b pb-2 text-xs text-muted-foreground lg:grid', COLUMNS)} aria-hidden="true">
           <span>Node</span><span>CPU</span><span>Memory</span><span>Pods</span><span className="text-right">Cost a month</span>
         </div>
-        <ul className="divide-y" aria-label={`Nodes of ${pool.name || 'no NodePool'}`}>
+        <ul className="divide-y" aria-label={pool.name ? `Nodes of ${pool.name}` : pool.label}>
           {pool.nodes.map((n) => <NodeRow key={n.name} node={n} why={why.get(n.name)} money={money} text={text} link={link} />)}
         </ul>
       </CardContent>
@@ -171,7 +171,7 @@ function Named({ nodes, money, link, children }) {
   );
 }
 
-// NodesPage lists the nodes by NodePool: what they cost, how much of them is
+// NodesPage lists the nodes by NodePool or node group: what they cost, how much of them is
 // requested, how much is really used, and which ones are hardly needed.
 export default function NodesPage({ onOpenPath }) {
   const [data, setData] = useState(null);
