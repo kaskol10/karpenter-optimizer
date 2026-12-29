@@ -277,6 +277,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	traffic, trafficLoading, _ := s.traffic.get(time.Now())
 	attachQuiet(r, nodes, traffic)
 	attachKeeps(r, nodes)
+	s.gpuHistory.setPrice(r.GPU)
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Recorded = s.recordedCosts(time.Now())

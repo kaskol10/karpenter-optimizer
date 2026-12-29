@@ -7,6 +7,7 @@ import CostsPage from './CostsPage';
 
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
 vi.mock('./CostChanges', () => ({ default: () => null }));
+vi.mock('./GpuHours', () => ({ default: () => null }));
 
 const w = (name, used, idle, rest = {}) => ({ name, pods: 1, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: 0, costPerMonth: used + idle, nodesPerMonth: used + idle, storagePerMonth: 0, ...rest });
 const data = {

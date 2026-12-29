@@ -1,0 +1,112 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+// gpuWeek is 7 days with two GPUs from hour from to hour to (UTC, past 24 is the
+// next day) that work 40% of the hours in works.
+func gpuWeek(from, to int, works ...int) []usage.GPUHour {
+	var out []usage.GPUHour
+	for day := range 7 {
+		for h := from; h < to; h++ {
+			x := usage.GPUHour{At: time.Date(2030, 1, 7+day, h, 0, 0, 0, time.UTC), GPUs: 2}
+			for _, w := range works {
+				if h == w {
+					x.BusyPercent, x.TopPercent = 40, 80
+				}
+			}
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func TestQuietHours(t *testing.T) {
+	got := quietHours(gpuWeek(3, 12, 6, 7, 9, 10, 11), 3)
+	if len(got) != 1 || got[0].FromHour != 3 || got[0].ToHour != 6 || got[0].Days != 7 || got[0].GPUHours != 42 {
+		t.Fatalf("quiet = %+v", got) // the hour at 8 alone is not worth a stop
+	}
+	if want := 6.0 * 3 * hoursPerMonth / 24; !near(got[0].CostPerMonth, want) {
+		t.Errorf("cost = %v, want %v", got[0].CostPerMonth, want)
+	}
+	if got := quietHours(gpuWeek(0, 24, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20), 0); len(got) != 1 || got[0].FromHour != 21 || got[0].ToHour != 7 || got[0].text() != "from 21:00 to 07:00 UTC" {
+		t.Errorf("over midnight = %+v", got)
+	}
+	if got := quietHours(gpuWeek(0, 24), 1); len(got) != 1 || got[0].text() != "at any hour" || got[0].GPUHours != 7*24*2 {
+		t.Errorf("never = %+v", got)
+	}
+	week := gpuWeek(3, 6)
+	if got := quietHours(week[:4*3], 1); len(got) != 0 {
+		t.Errorf("four days say enough: %+v", got)
+	}
+	week[4].TopPercent = 5 // once, one GPU
+	if got := quietHours(week, 1); len(got) != 0 {
+		t.Errorf("one day of work does not count: %+v", got)
+	}
+}
+
+func TestQuietHoursSaving(t *testing.T) {
+	got := listSavings(savingsInput{gpuQuiet: []QuietHours{{FromHour: 3, ToHour: 6, Days: 6, CostPerMonth: 100}, {FromHour: 20, ToHour: 0, Days: 5, CostPerMonth: 50}}})
+	if len(got) != 1 || got[0].PerMonth != 150 || !got[0].UpTo || got[0].Title != "The GPUs never worked from 03:00 to 06:00 UTC and from 20:00 to 00:00 UTC" || !strings.Contains(got[0].Mind[0], "5 days of the last 7") {
+		t.Errorf("saving = %+v", got)
+	}
+}
+
+type fakeGPUHours struct {
+	hours []usage.GPUHour
+	err   error
+}
+
+func (f fakeGPUHours) GPUHours(context.Context) ([]usage.GPUHour, error) { return f.hours, f.err }
+
+func TestGetGPUHours(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ask := func(h *gpuHistory) (int, GPUHoursReport) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		s := mcpTestServer(t)
+		s.gpuHistory = h
+		s.getGPUHours(c)
+		var r GPUHoursReport
+		_ = json.Unmarshal(w.Body.Bytes(), &r)
+		return w.Code, r
+	}
+	if code, r := ask(nil); code != 200 || r.Loading || r.Hours == nil {
+		t.Errorf("without Prometheus = %d, %+v", code, r)
+	}
+	h := &gpuHistory{reader: fakeGPUHours{hours: gpuWeek(3, 7, 6)}}
+	h.setPrice(&GPUCost{GPUs: 2, CostPerMonth: 2 * hoursPerMonth})
+	if _, r := ask(h); !r.Loading {
+		t.Errorf("before the first reading = %+v", r)
+	}
+	wait := func(h *gpuHistory) {
+		for range 200 {
+			if _, _, loading, _ := h.get(time.Now()); !loading {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("never read")
+	}
+	wait(h)
+	if code, r := ask(h); code != 200 || r.Loading || len(r.Hours) != 28 || r.GPUHours != 56 || r.BusyPercent != 10 || len(r.Quiet) != 1 || !near(r.Quiet[0].CostPerMonth, 6.0*hoursPerMonth/24) {
+		t.Errorf("report = %d, %+v", code, r)
+	}
+	down := &gpuHistory{reader: fakeGPUHours{err: errors.New("down")}}
+	_, _, _, _ = down.get(time.Now())
+	wait(down)
+	if code, _ := ask(down); code != 502 {
+		t.Errorf("Prometheus down = %d", code)
+	}
+}

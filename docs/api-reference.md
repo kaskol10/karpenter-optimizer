@@ -122,7 +122,7 @@ Every way found to pay less, the largest first. Works without Karpenter.
 }
 ```
 
-- `kind`: `idle-gpu`, `quiet-gpu`, `empty-node`, `spare-node`, `cheaper-nodes`, `right-size`, `quiet-workloads` (pods that received at most 10 MB a day on each of the last days and hardly used the CPU), `unused-volumes` or `large-volumes`.
+- `kind`: `idle-gpu`, `quiet-gpu`, `gpu-hours` (hours of the day in which GPUs ran and none ever worked in the last 7 days), `empty-node`, `spare-node`, `cheaper-nodes`, `right-size`, `quiet-workloads` (pods that received at most 10 MB a day on each of the last days and hardly used the CPU), `unused-volumes` or `large-volumes`.
 - `perMonth` is an estimate at today's prices. With `upTo` it is what the thing costs now, and how much of it can go is yours to say.
 - **Do not add them up**: two of them can empty the same node.
 - `pending` names what is still being worked out (ask again), `missing` what could not be.
@@ -133,7 +133,7 @@ Every way found to pay less, the largest first. Works without Karpenter.
 GET /api/v1/savings?refresh=true
 ```
 
-Every NodePool now and as recommended. Worked out at most every 10 minutes; `refresh=true` (optional) does it again. The first run takes up to about 30 seconds. `503` with `code: karpenter_not_found` without Karpenter.
+Every NodePool now and as recommended. Worked out in the background every 25 minutes, and at most every 10 minutes when asked; `refresh=true` (optional) does it again. The first run takes up to about 30 seconds. `503` with `code: karpenter_not_found` without Karpenter.
 
 **Response**: `nodePools` (the objects of [NodePool recommendations](#get-nodepool-recommendations)), `cost` (`current`, `recommended`, `savings` per hour, `costUnknown`, `currency`), `asOf` and `spotMarket`. Recommendations carry three more fields, here and in the other recommendation endpoints:
 
