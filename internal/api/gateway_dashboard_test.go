@@ -55,7 +55,8 @@ func TestGatewayDashboardEndpoint(t *testing.T) {
 	assert.Equal(t, "search", d.Team)
 	assert.Equal(t, "7d", d.Range)
 	require.NotNil(t, d.Summary.Spend)
-	assert.Equal(t, 42.0, *d.Summary.Spend, "six whole days in seven")
+	// The window ends at a step of 5 minutes: right after midnight UTC it is seven whole days.
+	assert.Contains(t, []float64{42, 49}, *d.Summary.Spend, "six whole days in seven, or seven")
 
 	// Another team costs no counter query.
 	calls := stub.calls.Load()
