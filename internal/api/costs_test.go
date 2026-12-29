@@ -332,3 +332,30 @@ func TestFreeRoomNamesNodeGroups(t *testing.T) {
 		t.Errorf("history = %v", free)
 	}
 }
+
+func TestAttachPodCost(t *testing.T) {
+	cpu, memory := &kubernetes.NodeUsage{Allocatable: 4}, &kubernetes.NodeUsage{Allocatable: 16}
+	nodes := []TopologyNode{
+		{CostPerHour: of(1.0), CPUUsage: cpu, MemoryUsage: memory, Pods: []TopologyPod{
+			{Requests: TopologyPodResources{CPUCores: 2, MemoryGiB: 4}},                                                      // (1/2 + 1/4) / 2
+			{Requests: TopologyPodResources{CPUCores: 1, MemoryGiB: 0}, Usage: &usage.PodUsage{CPUCores: 0.1, MemoryGiB: 4}}, // uses more memory than it requests
+		}},
+		{CostPerHour: of(1.0), GPUCapacity: 2, Pods: []TopologyPod{{Requests: TopologyPodResources{GPU: 1}}, {Requests: TopologyPodResources{CPUCores: 1}}}},
+		{CPUUsage: cpu, MemoryUsage: memory, Pods: []TopologyPod{{}}}, // no price
+		{CostPerHour: of(1.0), Pods: []TopologyPod{{}}},               // unknown size
+	}
+	attachPodCost(nodes)
+	for _, c := range []struct {
+		node, pod int
+		want      float64
+	}{{0, 0, 0.375 * 730}, {0, 1, 0.25 * 730}, {1, 0, 365}} {
+		if got := nodes[c.node].Pods[c.pod].CostPerMonth; got == nil || math.Abs(*got-c.want) > 1e-9 {
+			t.Errorf("node %d pod %d: %v, want %v", c.node, c.pod, got, c.want)
+		}
+	}
+	for _, p := range []TopologyPod{nodes[1].Pods[1], nodes[2].Pods[0], nodes[3].Pods[0]} {
+		if p.CostPerMonth != nil {
+			t.Errorf("a cost for a pod without one: %v", *p.CostPerMonth)
+		}
+	}
+}

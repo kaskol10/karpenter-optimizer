@@ -423,6 +423,7 @@ export default function TopologyView({
           cardProps={(node) => ({
             pods: visiblePods(node),
             metric,
+            currency,
             focus,
             showAllPodsInList: showAllPodsInOverview,
             copyPod,

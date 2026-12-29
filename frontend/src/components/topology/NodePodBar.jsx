@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Badge } from '../ui/badge';
 import { cn, shortGpuUuid, formatGPUMem } from '../../lib/utils';
 import { CopyablePodName } from './CopyablePodName';
+import { podCost, podUse } from '../../lib/nodes';
 import { getPodKey, hashToHue, getMetricFields } from './podUtils';
 
 // HATCH is the "requested but not used" pattern drawn over the idle part of
@@ -87,7 +88,7 @@ function PodBarSegment({ pod, node, metric, grow, showLabel, isActive, isFocused
   );
 }
 
-export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideBar, copyPod, copiedKey, focusPodKey }) {
+export function NodePodBar({ node, pods, metric, money, showAllPodsInList, title, hideBar, copyPod, copiedKey, focusPodKey }) {
   const { weight: weightFn, format, label } = getMetricFields(metric, node);
   const [hoveredPod, setHoveredPod] = useState(null);
 
@@ -108,6 +109,12 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
   const remainder = Math.max(0, allocatable - totalRequested);
 
   const podsSorted = [...pods].sort((a, b) => weightFn(b) - weightFn(a));
+  // GPU use is of a card, not of a pod.
+  const field = { cpu: 'cpuCores', memory: 'memoryGiB' }[metric];
+  const listed = [
+    field && pods.some((p) => p.usage) && 'used of requested',
+    pods.some((p) => p.costPerMonth != null) && 'cost a month',
+  ].filter(Boolean).join(', ');
   const showLabelThreshold = 0.001;
 
   return (
@@ -183,7 +190,10 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
 
       {pods.length > 0 && (
         <div className="space-y-1">
-          <p className="text-xs font-semibold">Pods (top by {label} request)</p>
+          <p className="text-xs font-semibold">
+            Pods (top by {label} request)
+            {listed && <span className="font-normal text-muted-foreground">: {listed}</span>}
+          </p>
           <div className="flex flex-col gap-1">
             {(showAllPodsInList
               ? podsSorted
@@ -194,7 +204,7 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
                 <div
                   key={getPodKey(pod)}
                   className={cn(
-                    'flex items-center gap-2 text-xs rounded-md border bg-card/60 px-2 py-1 min-w-0',
+                    'flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs rounded-md border bg-card/60 px-2 py-1 min-w-0',
                     focusPodKey === getPodKey(pod) && 'border-primary ring-1 ring-primary/40',
                   )}
                   title={`${pod.namespace}/${pod.name}`}
@@ -205,7 +215,7 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
                       background: `hsl(${hashToHue(getPodKey(pod))} 70% 50% / 0.55)`,
                     }}
                   />
-                  <CopyablePodName pod={pod} onCopy={copyPod} copiedKey={copiedKey} className="text-xs" />
+                  <CopyablePodName pod={pod} onCopy={copyPod} copiedKey={copiedKey} className="text-xs max-w-[calc(100%-1rem)]" />
                   {(pod.requests?.gpu || 0) > 0 && (
                     <Badge
                       variant="outline"
@@ -225,7 +235,10 @@ export function NodePodBar({ node, pods, metric, showAllPodsInList, title, hideB
                       {d.memoryMiB > 0 && node.gpuMemTotalMiB > 0 ? ` · ${formatGPUMem(d.memoryMiB)}` : ''}
                     </Badge>
                   ))}
-                  <span className="ml-auto text-muted-foreground font-mono shrink-0">{format(w)}</span>
+                  <span className="ml-auto tabular-nums text-muted-foreground shrink-0">
+                    {field ? `${podUse(pod, field)} ${metric === 'cpu' ? 'cores' : 'GiB'}` : format(w)}
+                  </span>
+                  {podCost(pod, money) && <span className="tabular-nums font-medium shrink-0">{podCost(pod, money)}</span>}
                 </div>
               );
             })}
