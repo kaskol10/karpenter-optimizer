@@ -111,13 +111,13 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			b.WriteString(kgText(kg[[2]string{ns.Name}]) + "\n")
 		}
 		if len(r.FreeRoom) > 0 {
-			b.WriteString("Free room, by NodePool:\n")
+			b.WriteString("Free room, by NodePool or node group:\n")
 			for i, p := range r.FreeRoom {
 				if i == mcpMaxLines {
 					fmt.Fprintf(&b, "...and %d more\n", len(r.FreeRoom)-i)
 					break
 				}
-				fmt.Fprintf(&b, "- %s: %s of the %s its %s\n", orText(p.NodePool, "nodes without a NodePool"), money(p.CostPerMonth), money(p.PoolPerMonth), costsVerb(p.Nodes))
+				fmt.Fprintf(&b, "- %s: %s of the %s its %s\n", poolText(p), money(p.CostPerMonth), money(p.PoolPerMonth), costsVerb(p.Nodes))
 			}
 		}
 		changeText(&b, h, money)
@@ -331,4 +331,12 @@ func moneyText(currency string, v float64) string {
 		return fmt.Sprintf("%s%.2f", currency, v)
 	}
 	return fmt.Sprintf("%s%.0f", currency, v)
+}
+
+// poolText names the NodePool or, without Karpenter, the node group.
+func poolText(p FreeRoom) string {
+	if p.NodePool == "" && p.NodeGroup != "" {
+		return "node group " + p.NodeGroup
+	}
+	return orText(p.NodePool, "nodes without a NodePool")
 }

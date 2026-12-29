@@ -48,6 +48,7 @@ func (p Pod) Key() string { return p.Namespace + "/" + p.Name }
 type Node struct {
 	Name               string  `json:"name,omitempty"`
 	NodePool           string  `json:"nodePool,omitempty"`
+	NodeGroup          string  `json:"nodeGroup,omitempty"`
 	Zone               string  `json:"zone,omitempty"`
 	InstanceType       string  `json:"instanceType,omitempty"`
 	CapacityType       string  `json:"capacityType,omitempty"`

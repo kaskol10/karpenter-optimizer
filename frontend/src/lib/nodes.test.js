@@ -41,6 +41,8 @@ describe('nodes', () => {
     expect(poolsOf(nodes, { text: 'shop/db' })).toHaveLength(3);
     expect(poolsOf(nodes, { text: 'zzz' })).toEqual([]);
     ['free', 'pods', 'newest', 'nope'].forEach((sort) => expect(poolsOf(nodes, { sort })).toHaveLength(3));
+    const own = poolsOf([node('w', { nodePool: '', nodeGroup: 'general' }), node('a')], { text: 'general' });
+    expect(own.map((p) => [p.name, p.label])).toEqual([['general', 'general'], ['', 'Node group general']]);
     expect(costOf(nodes).unpriced).toBe(1);
     expect(monthly(nodes[3])).toBeNull();
   });

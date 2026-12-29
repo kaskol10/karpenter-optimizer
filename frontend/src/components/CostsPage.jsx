@@ -11,6 +11,7 @@ import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, tilesOf, totalOf, workloadRows } from '../lib/costs';
+import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
 import { KEEPS_NOTE, gpuText, keepsText } from '../lib/workloads';
 import { withRooms } from '../lib/rightsize';
@@ -314,7 +315,7 @@ export default function CostsPage({ onOpenPath }) {
       {!picked && data.freePerMonth > 0 && (
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-lg">Free room by NodePool</CardTitle>
+            <CardTitle className="text-lg">Free room by {data.freeRoom.some((p) => p.nodeGroup) ? 'NodePool or node group' : 'NodePool'}</CardTitle>
             <p className="text-sm text-muted-foreground">
               Paid for and held by no pod. Some is needed to start pods at once and to replace a node. {link('/optimize/recommendations', 'See what fits better')}
             </p>
@@ -322,9 +323,9 @@ export default function CostsPage({ onOpenPath }) {
           <CardContent>
             <ul className="divide-y" aria-label="Free room by NodePool">
               {data.freeRoom.map((p) => (
-                <li key={p.nodePool} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 text-sm">
+                <li key={poolLabel(p)} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 text-sm">
                   <div className="min-w-0">
-                    <p className="break-words font-medium">{p.nodePool || 'Nodes without a NodePool'}</p>
+                    <p className="break-words font-medium">{poolLabel(p, 'Nodes without a NodePool')}</p>
                     <p className="text-xs text-muted-foreground">{p.nodes} {p.nodes === 1 ? 'node' : 'nodes'}, {money(p.poolPerMonth)} a month</p>
                   </div>
                   <div className="text-right tabular-nums">

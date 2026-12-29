@@ -213,9 +213,18 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 		}
 		add(costhistory.Volumes, ns.Name, "", ns.UnusedVolumesPerMonth, float64(ns.UnusedVolumes))
 	}
+	// One row for all nodes without a NodePool, as the days before node groups
+	// had a name have it: a new name would show as new cost.
+	var other FreeRoom
 	for _, p := range r.FreeRoom {
+		if p.NodePool == "" {
+			other.CostPerMonth += p.CostPerMonth
+			other.Nodes += p.Nodes
+			continue
+		}
 		add(costhistory.Free, "", p.NodePool, p.CostPerMonth, float64(p.Nodes))
 	}
+	add(costhistory.Free, "", "", other.CostPerMonth, float64(other.Nodes))
 	add(costhistory.Unsplit, "", "", r.UnsplitPerMonth, 0)
 	return rows
 }

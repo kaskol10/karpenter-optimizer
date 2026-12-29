@@ -45,7 +45,7 @@ describe('NodesPage', () => {
     expect(await screen.findByText('All on-demand: $219.00 more a month (+150%)')).toBeInTheDocument();
     expect(screen.getByText(/Taints: team=shop:NoSchedule/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Nodes of other' })).toHaveTextContent(/Not ready.*estimated/);
-    expect(screen.getByRole('list', { name: 'Nodes of no NodePool' })).toHaveTextContent('No price');
+    expect(screen.getByRole('list', { name: 'Nodes without a NodePool' })).toHaveTextContent('No price');
 
     await userEvent.click(within(general).getByRole('link', { name: 'a' }));
     expect(onOpenPath).toHaveBeenLastCalledWith('/cluster/topology?node=a.example.internal');

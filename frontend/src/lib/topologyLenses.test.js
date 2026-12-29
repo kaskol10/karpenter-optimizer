@@ -158,13 +158,14 @@ test('groupNodes: NodePool, then zone, sorted', () => {
     { name: 'a', nodePool: 'p', zone: 'z1' },
     { name: 'c', nodePool: 'p', zone: 'z1' },
     { name: 'd' },
+    { name: 'e', nodeGroup: 'p' },
   ]);
-  expect(g.map((x) => x.pool)).toEqual(['(no NodePool)', 'p']);
-  expect(g[1].zones.map((z) => [z.zone, z.nodes.map((n) => n.name)])).toEqual([
+  expect(g.map((x) => x.pool)).toEqual(['(no NodePool)', 'Node group p', 'p']);
+  expect(g[2].zones.map((z) => [z.zone, z.nodes.map((n) => n.name)])).toEqual([
     ['z1', ['a', 'c']],
     ['z2', ['b']],
   ]);
-  expect(g[1].count).toBe(3);
+  expect(g[2].count).toBe(3);
   expect(g[0].zones[0].zone).toBe('(no zone)');
 });
 
