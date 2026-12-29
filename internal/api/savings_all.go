@@ -27,7 +27,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes, quiet-workloads
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes, quiet-workloads
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -67,11 +67,12 @@ type savingsInput struct {
 	attention *AttentionReport
 	pools     []recommender.NodePoolCapacityRecommendation
 	held      []HeldNode
+	gpuQuiet  []QuietHours
 }
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -125,6 +126,15 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 		pending = append(pending, "cheaper nodes")
 	} else if s.hasKarpenter() {
 		missing = append(missing, "cheaper nodes")
+	}
+	// After the costs, which know what a GPU costs. Most clusters have none.
+	switch hours, perHour, loading, err := s.gpuHistory.get(time.Now()); {
+	case loading:
+		pending = append(pending, gpuHoursPart)
+	case err != nil && len(hours) == 0:
+		missing = append(missing, gpuHoursPart)
+	default:
+		in.gpuQuiet = quietHours(hours, perHour)
 	}
 	if costErr != nil {
 		in.costs = nil
@@ -183,6 +193,9 @@ func listSavings(in savingsInput) []Saving {
 			}
 			add(x)
 		}
+	}
+	if len(in.gpuQuiet) > 0 {
+		add(quietHoursSaving(in.gpuQuiet))
 	}
 	for _, r := range in.pools {
 		if !r.HasRecommendation || len(r.RecommendedInstanceTypes) == 0 {

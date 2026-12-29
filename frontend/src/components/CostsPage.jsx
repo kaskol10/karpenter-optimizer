@@ -6,6 +6,7 @@ import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
 import { CostBill, FILL, hatch } from './CostBill';
 import CostChanges from './CostChanges';
+import GpuHours from './GpuHours';
 import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
@@ -278,6 +279,8 @@ export default function CostsPage({ onOpenPath }) {
           )}
         </CardContent>
       </Card>
+
+      {!picked && <GpuHours />}
 
       {!picked && <CostChanges onOpenNamespace={setNamespace} />}
 

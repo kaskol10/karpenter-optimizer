@@ -1,0 +1,220 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/recommender"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+const (
+	gpuHoursTTL     = 30 * time.Minute
+	gpuHoursRetry   = 5 * time.Minute
+	gpuHoursTimeout = 2 * time.Minute
+
+	// quietHourPct: below it no GPU did more in the hour than load a model.
+	quietHourPct = 1.0
+	// An hour of the day counts when GPUs ran in it on this many days, and a
+	// stretch of such hours when it is worth a start or a stop.
+	quietHourDays = 5
+	minQuietHours = 2
+	gpuHoursPart  = "hours without GPU work"
+)
+
+// QuietHours is a stretch of the day in which no GPU worked on any day.
+type QuietHours struct {
+	FromHour int `json:"fromHour"` // UTC
+	ToHour   int `json:"toHour"`   // not in it; smaller than FromHour over midnight
+	Days     int `json:"days"`     // on which GPUs ran then, the fewest of its hours
+	// GPUHours is what ran in it in the last 7 days.
+	GPUHours     float64 `json:"gpuHours"`
+	CostPerMonth float64 `json:"costPerMonth"` // 0 without a price
+}
+
+// GPUHoursReport is how much the GPUs worked in each hour of the last days.
+type GPUHoursReport struct {
+	Hours []usage.GPUHour `json:"hours"` // without those that had no GPU
+	Days  int             `json:"days"`  // looked at
+	// GPUHours is how long GPUs ran, added up, and BusyPercent how much of it
+	// they were running anything.
+	GPUHours    float64      `json:"gpuHours"`
+	BusyPercent float64      `json:"busyPercent"`
+	Quiet       []QuietHours `json:"quiet"`
+	Currency    string       `json:"currency"`
+	Loading     bool         `json:"loading"`
+}
+
+type gpuHoursReader interface {
+	GPUHours(context.Context) ([]usage.GPUHour, error)
+}
+
+// gpuHistory reads the hours of the GPUs in the background.
+type gpuHistory struct {
+	reader gpuHoursReader
+
+	mu      sync.Mutex
+	hours   []usage.GPUHour
+	read    bool
+	next    time.Time
+	running bool
+	err     error
+	// perHour is what a GPU costs an hour, from the last GPU nodes there were:
+	// at night there may be none.
+	perHour float64
+}
+
+// get returns what is known now and starts reading when that is old.
+func (h *gpuHistory) get(now time.Time) (hours []usage.GPUHour, perHour float64, loading bool, err error) {
+	if h == nil {
+		return nil, 0, false, nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.running && !now.Before(h.next) {
+		h.running = true
+		go h.load()
+	}
+	return h.hours, h.perHour, !h.read && h.err == nil, h.err
+}
+
+func (h *gpuHistory) load() {
+	ctx, cancel := context.WithTimeout(context.Background(), gpuHoursTimeout)
+	defer cancel()
+	hours, err := h.reader.GPUHours(ctx)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.running, h.err, h.next = false, err, time.Now().Add(gpuHoursTTL)
+	if err != nil {
+		h.next = time.Now().Add(gpuHoursRetry) // what was read before still holds
+		return
+	}
+	h.hours, h.read = hours, true
+}
+
+func (h *gpuHistory) setPrice(g *GPUCost) {
+	if h == nil || g == nil || g.GPUs <= 0 || g.CostPerMonth <= 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.perHour = g.CostPerMonth / hoursPerMonth / g.GPUs
+}
+
+// getGPUHours godoc
+// @Summary      How much the GPUs worked, by hour
+// @Description  Each hour of the last 7 days in which there were GPU nodes: how many GPUs, and how much of the hour they were running anything (DCGM exporter, Prometheus). quiet is the stretches of the day in which no GPU worked on any day, with what they cost in a month (estimated).
+// @Tags         cluster
+// @Produce      json
+// @Success      200  {object}  GPUHoursReport
+// @Failure      502  {object}  map[string]interface{}  "Prometheus could not be read"
+// @Router       /costs/gpu-hours [get]
+func (s *Server) getGPUHours(c *gin.Context) {
+	hours, perHour, loading, err := s.gpuHistory.get(time.Now())
+	if err != nil && len(hours) == 0 {
+		c.JSON(502, gin.H{"error": err.Error()})
+		return
+	}
+	r := buildGPUHours(hours, perHour)
+	r.Loading = loading
+	r.Currency = recommender.Currency(s.config)
+	c.JSON(200, r)
+}
+
+func buildGPUHours(hours []usage.GPUHour, perHour float64) *GPUHoursReport {
+	r := &GPUHoursReport{Hours: hours, Days: usage.GPUHourDays, Quiet: quietHours(hours, perHour)}
+	if r.Hours == nil {
+		r.Hours = []usage.GPUHour{}
+	}
+	busy := 0.0
+	for _, h := range hours {
+		r.GPUHours += h.GPUs
+		busy += h.GPUs * h.BusyPercent
+	}
+	if r.GPUHours > 0 {
+		r.BusyPercent = busy / r.GPUHours
+	}
+	return r
+}
+
+// quietHours finds the hours of the day in which GPUs ran on most days and
+// worked on none, next to each other.
+func quietHours(hours []usage.GPUHour, perHour float64) []QuietHours {
+	type hourOfDay struct {
+		days   int
+		gpus   float64
+		worked bool
+	}
+	var day [24]hourOfDay
+	for _, h := range hours {
+		d := &day[h.At.UTC().Hour()]
+		d.gpus += h.GPUs
+		d.worked = d.worked || h.TopPercent >= quietHourPct
+		if h.GPUs >= 0.5 {
+			d.days++
+		}
+	}
+	quiet := func(i int) bool { d := day[i%24]; return !d.worked && d.days >= quietHourDays }
+	out := []QuietHours{}
+	start := 0 // after an hour that is not, so that a stretch over midnight is one
+	for start < 24 && quiet(start) {
+		start++
+	}
+	if start == 24 {
+		start = 0
+	}
+	for i := start; i < start+24; i++ {
+		if !quiet(i) {
+			continue
+		}
+		q := QuietHours{FromHour: i % 24, Days: math.MaxInt}
+		length := 0
+		for ; i < start+24 && quiet(i); i++ {
+			q.Days = min(q.Days, day[i%24].days)
+			q.GPUHours += day[i%24].gpus
+			length++
+		}
+		q.ToHour = i % 24
+		if length < minQuietHours {
+			continue
+		}
+		q.CostPerMonth = q.GPUHours / usage.GPUHourDays * hoursPerMonth / 24 * perHour
+		out = append(out, q)
+	}
+	return out
+}
+
+func (q QuietHours) text() string {
+	if q.FromHour == q.ToHour {
+		return "at any hour"
+	}
+	return fmt.Sprintf("from %02d:00 to %02d:00 UTC", q.FromHour, q.ToHour)
+}
+
+// quietHoursSaving is what the GPU nodes cost while no GPU ever works.
+func quietHoursSaving(quiet []QuietHours) Saving {
+	x := Saving{
+		Kind: "gpu-hours", UpTo: true, How: "Start the GPU nodes later or stop them earlier, so that they do not run in those hours.",
+		Action: "See the hours", Path: "/cluster/costs",
+	}
+	var when []string
+	days := math.MaxInt
+	for _, q := range quiet {
+		when = append(when, q.text())
+		x.PerMonth += q.CostPerMonth
+		days = min(days, q.Days)
+	}
+	x.Title = "The GPUs never worked " + strings.Join(when, " and ")
+	x.Mind = []string{
+		fmt.Sprintf("Measured: they ran in those hours on %s of the last %d, and none worked %.0f%% of any of them.", count(days, "day"), usage.GPUHourDays, quietHourPct),
+		"A week of holidays looks the same.",
+		"Models take time to load, and a GPU type that is hard to get may not be there later: some of those hours can be on purpose.",
+	}
+	return x
+}
