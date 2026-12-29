@@ -337,7 +337,11 @@ func NewServer(cfg *config.Config) *Server {
 		server.startCostSampler(rootCtx)
 		server.startUsageDays(rootCtx)
 		// The first reading is the slow one: start it before anybody asks.
-		go server.usage.Get(rootCtx)
+		go func() {
+			server.usage.Get(rootCtx)
+			// After the use: sizes worked out without it are only by requests.
+			server.keepSized(rootCtx, savingsEvery)
+		}()
 		_, _, _ = server.traffic.get(time.Now())
 	}
 	// The provider footprint needs no cluster access: a no-op unless a

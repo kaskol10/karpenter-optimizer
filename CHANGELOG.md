@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Why a node is there, on the Nodes page**: a node that is there for one workload names it ("Could go without shop/big."), and a node whose pods fit on the others says so, with the disruption budget, pod or NodePool setting that keeps Karpenter from removing it. Worked out from requests, by zone and architecture. `GET /costs` has the names: `spare` (nodes that could go already) and `names` in `keeps`.
 
 ### Fixed
+- **The first visit in a while found "cheaper nodes" still being worked out**: NodePools were only sized when somebody opened a page, so Savings and "What needs attention" were short of their largest part until you came back. They are now sized in the background, from the start of the app on.
 - **Each restart lost up to half an hour of the cost history**: after a day with several updates too few hours were recorded, and "It really ran at" on the Costs page did not appear. A sample now counts for the time since the last one, also across a restart (at most an hour), and two replicas no longer count the same time twice.
 - **Nodes that could go were left out of the savings without Prometheus**: they are worked out from requests alone, so they are now listed there too.
 - **A node that could go already was counted as a saving of smaller requests**: while a job ran on it, "Requests that fit what is used" claimed that node. Jobs are now left out there too, as they are for the nodes that a workload keeps.
