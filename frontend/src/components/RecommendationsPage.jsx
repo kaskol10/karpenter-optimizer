@@ -143,14 +143,21 @@ function RecommendationCard({ rec, explanation, focused }) {
   );
 }
 
-function PoolLink({ pool, onOpenPath }) {
-  const path = `/cluster/topology?pool=${encodeURIComponent(pool)}`;
+// failure is what the backend said. A proxy in between can put a page of its
+// own there, which gives no reason: then the status has to do.
+const failure = (err) => (err.response?.data?.error ? err.response.data : { error: err.message });
+
+function PathLink({ path, onOpenPath, children }) {
   const open = (e) => {
     if (!onOpenPath || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
     onOpenPath(path);
   };
-  return <a href={path} onClick={open} className="text-primary hover:underline">See what runs there</a>;
+  return <a href={path} onClick={open} className="text-primary hover:underline">{children}</a>;
+}
+
+function PoolLink({ pool, onOpenPath }) {
+  return <PathLink path={`/cluster/topology?pool=${encodeURIComponent(pool)}`} onOpenPath={onOpenPath}>See what runs there</PathLink>;
 }
 
 // RecommendationsPage lists what each NodePool could run on for less: before
@@ -173,7 +180,7 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
       setError(null);
       setExplanations({});
     } catch (err) {
-      setError(err.response?.data || { error: err.message });
+      setError(failure(err));
     } finally {
       setLoading(false);
     }
@@ -188,14 +195,21 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
       const res = await axios.get(`${API_URL}/api/v1/recommendations`);
       setExplanations(Object.fromEntries((res.data.recommendations || []).map((r) => [r.nodePoolName, r.aiReasoning || ''])));
     } catch (err) {
-      setError(err.response?.data || { error: err.message });
+      setError(failure(err));
     } finally {
       setExplaining(false);
     }
   };
 
   if (error?.code === 'karpenter_not_found') {
-    return <EmptyState title="Recommendations need Karpenter" hint="They compare NodePools, and Karpenter is not installed in this cluster." />;
+    return (
+      <EmptyState title="Recommendations need Karpenter" hint="They compare NodePools, and Karpenter is not installed in this cluster. Two pages work without it:">
+        <p className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+          <PathLink path="/optimize/savings" onOpenPath={onOpenPath}>Other ways to pay less</PathLink>
+          <PathLink path="/optimize/requests" onOpenPath={onOpenPath}>What each workload could request</PathLink>
+        </p>
+      </EmptyState>
+    );
   }
 
   const pools = data?.nodePools || [];
