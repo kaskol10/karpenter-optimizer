@@ -401,8 +401,28 @@ func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
 	if steps := stepsToFree(spare.Names, held); steps != "" {
 		x.How = steps + " Karpenter then removes the " + word + "."
 	}
+	refused := 0
+	for _, h := range held {
+		if slices.Contains(spare.Names, h.Name) && noRoomFound(h) {
+			refused++
+		}
+	}
+	if refused > 0 {
+		x.UpTo = true
+		if refused == spare.Nodes {
+			x.How = "Find out what ties the pods to it, such as affinity, spread, a volume or a taint. By requests alone they fit, but Karpenter looked and found no room for them."
+		}
+	}
 	x.Mind = append(whatKeeps(spare.Names, held, false), spareNote)
 	return x
+}
+
+// noRoomFound says that Karpenter looked at a node, and that its pods need
+// another one in its place: it only writes that it cannot swap a node after it
+// found that it cannot remove it either. A node that something holds is not
+// looked at, so what it wrote there is from before.
+func noRoomFound(n HeldNode) bool {
+	return (n.Why == kubernetes.HoldSpotOff || n.Why == kubernetes.HoldSpotChoice || n.Why == kubernetes.HoldFits) && whatHolds(n) == ""
 }
 
 // stepsToFree is what has to change before Karpenter can remove the nodes;
@@ -460,6 +480,8 @@ func whatKeeps(nodes []string, held []HeldNode, onlyHeld bool) []string {
 		case why != "":
 			out = append(out, node+" stays because of "+why+".")
 		case onlyHeld:
+		case known && noRoomFound(h):
+			out = append(out, node+": Karpenter looked at it in the last hours and found that its pods need a new node in its place.")
 		case known:
 			out = append(out, node+": Karpenter named nothing lately that keeps it, so it may go by itself.")
 		default:

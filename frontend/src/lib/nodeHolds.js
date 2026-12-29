@@ -12,7 +12,7 @@ export const REASONS = [
   { id: 'blocked', title: 'Something else blocks them', text: 'In Karpenter’s own words.' },
   { id: 'restless', title: 'Pods start on them all the time', text: 'Karpenter only looks at a node after a while without a pod that starts or ends: consolidateAfter in the NodePool. A CronJob that runs every minute keeps a node for good. Make that time shorter than the pause between the jobs, or run them less often.' },
   { id: 'policy', title: 'The NodePool has consolidation off', text: 'Karpenter does not look for savings there. It is set under spec.disruption of the NodePool.' },
-  { id: 'spot-off', title: 'Swapping Spot for cheaper Spot is off', text: 'Karpenter can still remove these nodes when their pods fit on others. It does not look for a cheaper Spot type: that is its feature gate SpotToSpotConsolidation.' },
+  { id: 'spot-off', title: 'Swapping Spot for cheaper Spot is off', text: 'Karpenter looked, and their pods need a node in their place. It does not look for a cheaper Spot type: that is its feature gate SpotToSpotConsolidation. When their pods fit on others it still removes them.' },
   { id: 'spot-choice', title: 'Too few cheaper Spot types to choose from', text: 'Karpenter wants many cheaper types before it swaps one Spot node for another. Let the NodePool use more types.' },
   { id: 'other', title: 'Other reasons', text: 'In Karpenter’s own words.' },
   { id: 'fits', title: 'Nothing cheaper would hold their pods', text: 'Karpenter looked, and there is nothing to do.' },
@@ -22,6 +22,10 @@ export const REASONS = [
 const sum = (nodes, field) => nodes.reduce((total, n) => total + (n[field] || 0), 0);
 
 export const isStuck = (node) => STUCK.includes(node.why);
+
+// noRoomFound: Karpenter only writes that it cannot swap a node after it found
+// that it cannot remove it, because its pods need a node in its place.
+export const noRoomFound = (node) => ['spot-off', 'spot-choice', 'fits'].includes(node.why);
 
 // groupByReason puts every node under the reason that weighs most.
 export function groupByReason(nodes) {
