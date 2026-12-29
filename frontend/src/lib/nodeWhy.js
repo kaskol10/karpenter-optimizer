@@ -1,7 +1,7 @@
 // Helpers for "why is this node here" on the Nodes page: which nodes could go
 // (GET /costs) and what keeps Karpenter from removing them
 // (GET /disruptions/holds). Worked out from requests: an estimate.
-import { holdText, isStuck } from './nodeHolds';
+import { holdText, isStuck, noRoomFound } from './nodeHolds';
 
 const NAMED = 2;
 const list = (names, word) => `${names.slice(0, NAMED).join(` ${word} `)}${names.length > NAMED ? ` ${word} ${names.length - NAMED} more` : ''}`;
@@ -24,6 +24,7 @@ const HOLDS = { budget: 'the disruption budget', annotation: 'a pod that asks no
 
 function stays(held) {
   if (!held) return '';
+  if (noRoomFound(held)) return ' That is by requests: Karpenter looked at it in the last hours and found that they need a new node in its place.';
   if (!isStuck(held)) return ' Nothing Karpenter named lately keeps it, so it may go by itself.';
   const what = held.why === 'policy' ? [] : held.holds.filter((h) => h.kind === held.why && h.object).map(holdText);
   return ` It stays because of ${HOLDS[held.why] || 'what Karpenter names under Disruptions'}${what.length > 0 ? ` ${list(what, 'and')}` : ''}.`;

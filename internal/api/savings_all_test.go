@@ -81,7 +81,7 @@ func TestSpareSaving(t *testing.T) {
 	one := 1
 	held := []HeldNode{
 		{Name: "web-1.region.compute.internal", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldBudget, Object: "shop/db", Covers: &one}, {Kind: kubernetes.HoldBudget, Object: "shop/cache"}, {Kind: kubernetes.HoldAnnotation, Object: "ci/job-1"}, {Kind: kubernetes.HoldPolicy}}},
-		{Name: "web-2", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldSpotOff}}},
+		{Name: "web-2", NodePool: "web"},
 		{Name: "web-3", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldBlocked, Message: "why"}}},
 	}
 	in := savingsInput{held: held, requests: &RequestReport{Loading: true, SpareNow: NodesToSpare{Nodes: 4, CostPerMonth: 200, Names: []string{"web-1.region.compute.internal", "web-2", "web-3", "web-4"}}}}
@@ -104,6 +104,18 @@ func TestSpareSaving(t *testing.T) {
 	}
 	if how := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, held).How; how != "Let its pods move: Karpenter then removes the node." {
 		t.Errorf("a node that nothing holds: %q", how)
+	}
+	// Karpenter only writes that it cannot swap a node after it found that it cannot remove it.
+	refused := []HeldNode{{Name: "web-2", NodePool: "web", Why: kubernetes.HoldSpotOff, Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldSpotOff}}}, {Name: "web-3", NodePool: "web"}}
+	alone := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, refused)
+	if !alone.UpTo || !strings.HasPrefix(alone.How, "Find out what ties the pods to it") || alone.Mind[0] != "Node web-2 of NodePool web: Karpenter looked at it in the last hours and found that its pods need a new node in its place." {
+		t.Errorf("a node Karpenter could not remove: %+v", alone)
+	}
+	if x := spareSaving(NodesToSpare{Nodes: 2, Names: []string{"web-2", "web-3"}}, refused); !x.UpTo || !strings.HasPrefix(x.How, "Let their pods move") {
+		t.Errorf("one of two: %+v", x)
+	}
+	if x := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-3"}}, refused); x.UpTo {
+		t.Errorf("not looked at: %+v", x)
 	}
 	busy := []HeldNode{{Name: "web-2", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldRestless, Object: "ci/poll"}, {Kind: kubernetes.HoldRestless, Object: "ci/sync"}}}}
 	restless := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, busy)

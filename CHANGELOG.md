@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Why a node is there, on the Nodes page**: a node that is there for one workload names it ("Could go without shop/big."), and a node whose pods fit on the others says so, with the disruption budget, pod or NodePool setting that keeps Karpenter from removing it. Worked out from requests, by zone and architecture. `GET /costs` has the names: `spare` (nodes that could go already) and `names` in `keeps`.
 
 ### Fixed
+- **A node that Karpenter could not remove was a saving that "may go by itself"**: by requests its pods fit on the others, but Karpenter had looked and found that they need a new node in its place, for example because of affinity, spread or a volume. Savings, Nodes and `find_savings` over MCP now say so, and the amount is "up to".
 - **Old errors and latencies of the gateway looked like those of now**: "60% errors" next to a model that works, and the p95 latencies, count every request since the gateway's pods started. They now say so. On a phone, the buttons above the table no longer leave the card.
 - **Recommendations could fail without a reason**: when a proxy in front of the app replaced the answer with a page of its own, nothing came after "Could not work out the recommendations:". It now says the status. Without Karpenter, the page points to Savings and Requests, which do not need it.
 - **"No node is on its way out" looked like a problem**: it had a warning sign and a "Retry" button.

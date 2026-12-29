@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { spareNodes, whyNodes } from './nodeWhy';
 
 const costs = {
-  spare: { nodes: 6, names: ['a', 'b', 'c', 'd', 'e', 'f'] },
+  spare: { nodes: 7, names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] },
   namespaces: [
     { name: 'shop', workloads: [{ name: 'big', keeps: { nodes: 1, names: ['x', 'y'] } }, { name: 'web' }, { name: 'swap', keeps: { nodes: 1 } }] },
     { name: 'ci', workloads: [{ name: 'one', keeps: { nodes: 1, names: ['y'] } }, { name: 'two', keeps: { nodes: 1, names: ['y'] } }] },
@@ -14,6 +14,7 @@ const holds = {
     { name: 'b', why: 'annotation', holds: [{ kind: 'annotation', object: 'ci/job-1' }] },
     { name: 'c', why: 'policy', holds: [{ kind: 'policy', message: 'x' }] },
     { name: 'f', why: 'restless', holds: [{ kind: 'restless', object: 'ci/poll', message: 'm' }, { kind: 'restless', object: 'ci/sync', message: 'm' }] },
+    { name: 'g', holds: [] },
     { name: 'd', why: 'spot-off', holds: [{ kind: 'spot-off', message: 'off' }] },
   ],
 };
@@ -23,12 +24,13 @@ test('says why each node is there, or that it could go', () => {
   expect(why.get('a')).toBe('Its pods fit on the other nodes. It stays because of the disruption budget shop/db (for 1 pod).');
   expect(why.get('b')).toBe('Its pods fit on the other nodes. It stays because of a pod that asks not to be moved: ci/job-1.');
   expect(why.get('c')).toBe('Its pods fit on the other nodes. It stays because of its NodePool: consolidation is off.');
-  expect(why.get('d')).toBe('Its pods fit on the other nodes. Nothing Karpenter named lately keeps it, so it may go by itself.');
+  expect(why.get('d')).toBe('Its pods fit on the other nodes. That is by requests: Karpenter looked at it in the last hours and found that they need a new node in its place.');
+  expect(why.get('g')).toBe('Its pods fit on the other nodes. Nothing Karpenter named lately keeps it, so it may go by itself.');
   expect(why.get('e')).toBe('Its pods fit on the other nodes.');
   expect(why.get('x')).toBe('Could go without shop/big.');
   expect(why.get('y')).toBe('Could go without shop/big or ci/one or 1 more.');
   expect(why.get('f')).toBe('Its pods fit on the other nodes. It stays because of the pods that start on it all the time: ci/poll and ci/sync.');
-  expect(why.size).toBe(8);
+  expect(why.size).toBe(9);
 });
 
 test('says nothing when it is not known', () => {
