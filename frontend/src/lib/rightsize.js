@@ -16,7 +16,7 @@ export function readFits(data) {
     rooms,
     room: [...rooms.values()].reduce((a, b) => a + b, 0),
     days: data.days,
-    looked: data.nodes > 0, // there are Karpenter nodes that could go
+    looked: data.nodes > 0, // there are nodes of a NodePool or node group
     nodes: Math.max(nodes, 0),
     saved: nodes > 0 ? Math.max(data.spareAfter.costPerMonth - data.spareNow.costPerMonth, 0) : 0,
   };
@@ -47,6 +47,6 @@ export function rightsizeText(fits, money) {
     title: `Right-sized, workloads would give back room worth about ${money(fits.room)} a month`,
     detail: fits.looked
       ? 'No node could go with that alone, so the bill would stay the same: it is room for other pods.'
-      : 'The bill only drops when a node goes. Which ones could is worked out for Karpenter nodes, and there are none here.',
+      : 'The bill only drops when a node goes. Which ones could is worked out by NodePool or node group, and no node here is in one.',
   };
 }

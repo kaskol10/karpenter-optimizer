@@ -29,7 +29,7 @@ describe('right-sizing', () => {
     const fits = readFits({ ...data, spareAfter: data.spareNow });
     expect(fits).toMatchObject({ nodes: 0, saved: 0 });
     expect(rightsizeText(fits, money).detail).toMatch(/the bill would stay the same/);
-    expect(rightsizeText(readFits({ ...data, nodes: 0, spareAfter: data.spareNow }), money).detail).toMatch(/there are none here/);
+    expect(rightsizeText(readFits({ ...data, nodes: 0, spareAfter: data.spareNow }), money).detail).toMatch(/no node here is in one/);
   });
 
   test('withRooms puts the room on the workloads', () => {

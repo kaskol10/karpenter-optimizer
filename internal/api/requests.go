@@ -88,6 +88,17 @@ type NodesToSpare struct {
 	// Names are the nodes that were emptied to count them. Often another one of
 	// the pool could go in its place.
 	Names []string `json:"names,omitempty"`
+	// Groups is the part of the above in node groups that Karpenter does not
+	// manage: somebody, or their autoscaler, has to make those smaller.
+	Groups []GroupToSpare `json:"groups,omitempty"`
+}
+
+// GroupToSpare is the nodes that could go from one node group.
+type GroupToSpare struct {
+	Name         string   `json:"name"`
+	Nodes        int      `json:"nodes"`
+	CostPerMonth float64  `json:"costPerMonth"`
+	Names        []string `json:"names"`
 }
 
 // RequestReport compares what the workloads request with what they use.
@@ -98,11 +109,11 @@ type RequestReport struct {
 	// The sum of the changes, up and down.
 	CPUChange    float64 `json:"cpuChange"`
 	MemoryChange float64 `json:"memoryChange"`
-	// What could go from the Karpenter pools with the requests of today, and
+	// What could go from the NodePools and node groups with the requests of today, and
 	// with the suggested ones.
 	SpareNow   NodesToSpare `json:"spareNow"`
 	SpareAfter NodesToSpare `json:"spareAfter"`
-	Nodes      int          `json:"nodes"` // the pools' nodes that were looked at
+	Nodes      int          `json:"nodes"` // the nodes that were looked at
 	Currency   string       `json:"currency"`
 	Days       int          `json:"days"` // whole days read so far
 	// Since is the oldest reading; empty when it is not known.

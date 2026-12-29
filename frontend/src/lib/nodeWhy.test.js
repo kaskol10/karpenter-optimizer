@@ -35,3 +35,9 @@ test('says nothing when it is not known', () => {
   const blocked = whyNodes({ spare: { names: ['a'] } }, { nodes: [{ name: 'a', why: 'blocked', holds: [{ kind: 'blocked', message: 'x' }] }] });
   expect(blocked.get('a')).toBe('Its pods fit on the other nodes. It stays because of what Karpenter names under Disruptions.');
 });
+
+test('a node of a node group does not go by itself', () => {
+  const why = whyNodes({ spare: { names: ['a', 'w'], groups: [{ name: 'workers', nodes: 1, names: ['w'] }] } }, null);
+  expect(why.get('a')).toBe('Its pods fit on the other nodes.');
+  expect(why.get('w')).toBe('By what they request, its pods fit on the other nodes of node group workers. Look at Requests before you make it smaller.');
+});

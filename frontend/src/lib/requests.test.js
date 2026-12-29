@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, shortfall } from './requests';
+import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, shortfall, spareText } from './requests';
 
 const fit = (request, used, suggested = request) => ({ request, used, suggested });
 const w = (name, cpu, memory, rest = {}) => ({ namespace: 'shop', type: 'deployment', name, pods: 1, lower: cpu.suggested < cpu.request, raise: memory.suggested > memory.request, containers: [{ name: 'app', cpu, memory }], ...rest });
@@ -43,6 +43,11 @@ describe('requests', () => {
     expect(headline(data(1, 1), money)).toBe('2 workloads request much more than they use');
     expect(headline(data(0, 0, [web]), money)).toBe('1 workload requests much more than it uses');
     expect(headline(data(0, 0, [cache]), money)).toBe('Some workloads use more than they request');
+    expect(headline(data(1, 0), money)).toBe('1 node looks spare, but some pods use more than they request');
+    expect(headline(data(3, 1), money)).toBe('3 nodes look spare, but some pods use more than they request');
+    expect(spareText(data(1, 0))).toMatch(/^By what pods request today, 1 node could go. With requests that fit what they used, none could/);
+    expect(spareText(data(3, 1))).toMatch(/only 1 could/);
+    expect(spareText(data(1, 1))).toBe('');
     expect(headline(data(0, 0, []), money)).toBe('Requests fit what the workloads use');
   });
 });

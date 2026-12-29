@@ -199,8 +199,35 @@ func listSavings(in savingsInput) []Saving {
 		})
 	}
 	// Does not need the days of use: it is about the requests of today.
-	if r := in.requests; r != nil && r.SpareNow.Nodes > 0 {
-		add(spareSaving(r.SpareNow, in.held))
+	// Without readings /costs has the same.
+	var spare NodesToSpare
+	if in.requests != nil {
+		spare = in.requests.SpareNow
+	} else if in.costs != nil && in.costs.Spare != nil {
+		spare = *in.costs.Spare
+	}
+	pools, groups := splitSpare(spare)
+	known := in.requests != nil && !in.requests.Loading && in.requests.Days > 0
+	if pools.Nodes > 0 {
+		x := spareSaving(pools, in.held)
+		if known {
+			if fit, _ := splitSpare(in.requests.SpareAfter); fit.Nodes < pools.Nodes {
+				x.Mind = append(x.Mind, "Some pods use more than they request: with requests that fit, "+goText(fit.Nodes)+". See Requests.")
+			}
+		}
+		add(x)
+	}
+	// Karpenter goes by requests, but making a node group smaller is somebody's
+	// decision: only what also fits with the use that was measured is a saving.
+	switch {
+	case known:
+		for _, g := range alsoFits(groups, in.requests.SpareAfter.Groups) {
+			add(groupSaving(g, true))
+		}
+	case in.requests == nil || !in.requests.Loading: // else wait for the use
+		for _, g := range groups {
+			add(groupSaving(g, false))
+		}
 	}
 	if r := in.requests; r != nil && !r.Loading && r.Days > 0 && r.SpareAfter.Nodes > r.SpareNow.Nodes {
 		nodes := r.SpareAfter.Nodes - r.SpareNow.Nodes
@@ -213,6 +240,11 @@ func listSavings(in savingsInput) []Saving {
 			}
 		}
 		mind = append(mind, whatKeeps(more, in.held, true)...)
+		for _, g := range r.SpareAfter.Groups {
+			if slices.ContainsFunc(g.Names, func(n string) bool { return slices.Contains(more, n) }) {
+				mind = append(mind, "Node group "+g.Name+" is not Karpenter's: its size has to be lowered, by hand or by its autoscaler.")
+			}
+		}
 		add(Saving{
 			Kind: "right-size", Title: "Requests that fit what is used", PerMonth: r.SpareAfter.CostPerMonth - r.SpareNow.CostPerMonth,
 			How:  fmt.Sprintf("Lower what workloads request and do not use, raise what is too low: %s could go.", count(nodes, "node")),
@@ -252,6 +284,83 @@ func listSavings(in savingsInput) []Saving {
 	return out
 }
 
+const spareNote = "Worked out from requests, by zone and architecture. Affinity, spread and the limit of pods per node are not looked at."
+
+// splitSpare takes the nodes of node groups out, so what is left is Karpenter's.
+func splitSpare(all NodesToSpare) (pools NodesToSpare, groups []GroupToSpare) {
+	pools = NodesToSpare{Nodes: all.Nodes, CostPerMonth: all.CostPerMonth}
+	inGroup := map[string]bool{}
+	for _, g := range all.Groups {
+		pools.Nodes -= g.Nodes
+		pools.CostPerMonth -= g.CostPerMonth
+		for _, n := range g.Names {
+			inGroup[n] = true
+		}
+	}
+	for _, n := range all.Names {
+		if !inGroup[n] {
+			pools.Names = append(pools.Names, n)
+		}
+	}
+	return pools, all.Groups
+}
+
+// alsoFits is, for each group, what could go both with the requests of today and
+// with the ones that fit the use.
+func alsoFits(now, fit []GroupToSpare) []GroupToSpare {
+	var out []GroupToSpare
+	for _, g := range now {
+		i := slices.IndexFunc(fit, func(f GroupToSpare) bool { return f.Name == g.Name })
+		if i < 0 {
+			continue
+		}
+		if fit[i].Nodes < g.Nodes {
+			g = fit[i]
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+func goText(nodes int) string {
+	if nodes == 0 {
+		return "no node could go"
+	}
+	return "only " + count(nodes, "node") + " could go"
+}
+
+// groupSaving is the nodes that could go from a node group without Karpenter,
+// where nothing happens until its size is lowered. measured says that it also
+// fits with what pods really use.
+func groupSaving(g GroupToSpare, measured bool) Saving {
+	x := Saving{
+		Kind: "spare-node", PerMonth: g.CostPerMonth,
+		Title:  "Node group " + g.Name + " could be 1 node smaller",
+		Action: "See the nodes", Path: "/cluster/nodes",
+	}
+	its := "Its pods"
+	if g.Nodes > 1 {
+		x.Title = fmt.Sprintf("Node group %s could be %d nodes smaller", g.Name, g.Nodes)
+		its = "Their pods"
+	}
+	x.How = its + " fit on the other nodes of the group. Lower its size, or the minimum of its autoscaler if that is what keeps it."
+	named := make([]string, len(g.Names))
+	for i, n := range g.Names {
+		named[i] = shortNode(n)
+	}
+	use := "It also fits with requests raised to what pods really used."
+	if !measured {
+		use = "What pods really use is not known here. Look at it first: it can be more than they request."
+	}
+	x.Mind = []string{
+		"Counted without " + names(named) + ". The provider may remove another node of the group: drain the one you want to go first.",
+		use,
+		"One node per zone stays. A node less also means less room when another one fails.",
+		spareNote,
+	}
+	return x
+}
+
 // spareSaving is the nodes that could go without any change of requests, with
 // what keeps Karpenter from removing them.
 func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
@@ -265,7 +374,7 @@ func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
 		x.Title = fmt.Sprintf("The pods of %d nodes fit on the other nodes of their NodePools", spare.Nodes)
 		x.How = "Let their pods move: Karpenter then removes the nodes."
 	}
-	x.Mind = append(whatKeeps(spare.Names, held, false), "Worked out from requests, by zone and architecture. Affinity, spread and the limit of pods per node are not looked at.")
+	x.Mind = append(whatKeeps(spare.Names, held, false), spareNote)
 	return x
 }
 

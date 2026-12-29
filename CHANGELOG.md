@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Node groups without Karpenter that could be smaller**: "The pods of 1 node fit on the others" was only worked out for NodePools, while the Savings page said it had looked. It now covers the node groups of EKS, GKE, AKS and Scaleway too, as a saving of its own that says to lower the size of the group, because no Karpenter removes that node. It is only a saving when what pods really used fits too; when it does not, the Requests page and `right_size` over MCP say that requests are too low to make the cluster smaller.
 - **The footprint of each namespace, on the Costs page**: with an estimated footprint, "Who holds it" can show CO₂e instead of money, by namespace and by the workloads of one. Boxes too small to name are now one box, "49 smaller ones", which opens: on a phone most of them had no name.
 - **Days of use are kept**: right-sizing on the Requests page, in the savings and over MCP was empty for minutes after each start, and never knew more days than Prometheus keeps. With a database (`COST_HISTORY_DSN`, by default the gateway history database) each day that is over is now read once and kept, so a restart shows them at once and up to 7 days build up behind a Prometheus that keeps fewer. Prometheus is asked for one day every 6 hours instead of seven. Days are now UTC days, plus today so far.
 - **`right_size` over MCP**: an assistant can say which workloads ask for more or less than they really used, and the CPU and memory request that would fit each container, for the cluster, a namespace or one workload.
@@ -15,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Why a node is there, on the Nodes page**: a node that is there for one workload names it ("Could go without shop/big."), and a node whose pods fit on the others says so, with the disruption budget, pod or NodePool setting that keeps Karpenter from removing it. Worked out from requests, by zone and architecture. `GET /costs` has the names: `spare` (nodes that could go already) and `names` in `keeps`.
 
 ### Fixed
+- **Nodes that could go were left out of the savings without Prometheus**: they are worked out from requests alone, so they are now listed there too.
 - **A node that could go already was counted as a saving of smaller requests**: while a job ran on it, "Requests that fit what is used" claimed that node. Jobs are now left out there too, as they are for the nodes that a workload keeps.
 - **The Nodes page said that Prometheus was missing for a minute after each start**: it now says that the use of the pods is still being read.
 - **Why a container keeps restarting was often left out**: a kubelet writes only a few events per pod, so the last failures of a probe before a restart can be missing, and the item then only said "without an error". The event of the restart itself ("failed liveness probe, will be restarted") is now read too. How often a probe failed is shown as "at least", for the same reason.

@@ -63,7 +63,16 @@ export function headline(data, money) {
     const cost = data.spareAfter.costPerMonth - data.spareNow.costPerMonth;
     return `Requests that fit could free ${nodes(more)}${cost > 0 ? `, ${money(cost)} a month` : ''}`;
   }
+  if (more < 0) return `${nodes(data.spareNow.nodes)} ${data.spareNow.nodes === 1 ? 'looks' : 'look'} spare, but some pods use more than they request`;
   const lower = data.workloads.filter((w) => w.lower).length;
   if (lower > 0) return `${lower} ${lower === 1 ? 'workload requests' : 'workloads request'} much more than ${lower === 1 ? 'it uses' : 'they use'}`;
   return data.workloads.length > 0 ? 'Some workloads use more than they request' : 'Requests fit what the workloads use';
+}
+
+// spareText warns when nodes look spare only because requests are too low.
+export function spareText(data) {
+  const now = data.spareNow.nodes;
+  const fit = data.spareAfter.nodes;
+  if (fit >= now) return '';
+  return `By what pods request today, ${nodes(now)} could go. With requests that fit what they used, ${fit === 0 ? 'none' : `only ${fit}`} could: raise the ones that are too low before you make the cluster smaller.`;
 }

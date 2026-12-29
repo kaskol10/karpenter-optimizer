@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { VIEWS, changed, cpuText, gauge, headline, memoryText, requestsYaml, rowsOf, workloadKey } from '../lib/requests';
+import { VIEWS, changed, cpuText, gauge, headline, memoryText, requestsYaml, rowsOf, workloadKey, spareText } from '../lib/requests';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -156,7 +156,7 @@ export default function RequestsPage() {
         <CardHeader>
           <CardTitle>{headline(data, money)}</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Karpenter sizes nodes by what pods request, not by what they use. With every change below, pods would request {cpuText(cpu)} {data.cpuChange <= 0 ? 'less' : 'more'} CPU
+            Nodes fill up by what pods request, not by what they use. With every change below, pods would request {cpuText(cpu)} {data.cpuChange <= 0 ? 'less' : 'more'} CPU
             and {memoryText(memory)} {data.memoryChange <= 0 ? 'less' : 'more'} memory.
           </p>
         </CardHeader>
@@ -166,6 +166,7 @@ export default function RequestsPage() {
             Based on {data.days > 0 ? days(data.days) : 'less than a day'} of use{data.since ? `, since ${sinceText(data.since)}` : ''}. A peak that did not happen in that time is not seen: check what runs once a month or only on demand
             before you lower it{data.days < 7 && ', and wait if these were quiet days, such as a holiday'}.
           </p>
+          {spareText(data) && <p className="font-medium">{spareText(data)}</p>}
           {data.notes.map((n) => <p key={n} className="text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">How this is worked out</summary>
@@ -175,7 +176,7 @@ export default function RequestsPage() {
                 Differences under 20% are left alone. A container that was stopped for lack of memory is not lowered.
               </p>
               <p>
-                The nodes are an estimate. It moves pods to other nodes of the same NodePool, zone and architecture, by CPU and memory, on {data.nodes} {data.nodes === 1 ? 'node' : 'nodes'}. It does not look at affinity,
+                The nodes are an estimate. It moves pods to other nodes of the same NodePool or node group, zone and architecture, by CPU and memory, on {data.nodes} {data.nodes === 1 ? 'node' : 'nodes'}. It does not look at affinity,
                 disruption budgets or the limit of pods per node, and does not count smaller node types.
               </p>
               <p>An autoscaler that follows CPU use as a share of the request adds pods sooner when the request goes down: change its target too.</p>

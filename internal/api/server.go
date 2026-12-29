@@ -1660,6 +1660,7 @@ type TopologyPod struct {
 type TopologyNode struct {
 	Name               string                `json:"name"`
 	NodePool           string                `json:"nodePool"`
+	NodeGroup          string                `json:"nodeGroup,omitempty"` // the provider's, for nodes without a NodePool
 	InstanceType       string                `json:"instanceType"`
 	CapacityType       string                `json:"capacityType"`
 	Architecture       string                `json:"architecture"`
@@ -1829,6 +1830,7 @@ func (s *Server) buildTopologyNodes(ctx context.Context, maxPodsPerNode int) ([]
 		out = append(out, TopologyNode{
 			Name:               node.Name,
 			NodePool:           node.NodePool,
+			NodeGroup:          node.NodeGroup,
 			InstanceType:       node.InstanceType,
 			CapacityType:       node.CapacityType,
 			Architecture:       node.Architecture,

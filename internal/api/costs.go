@@ -176,7 +176,7 @@ type CostReport struct {
 	carbonErr error
 	// quietKeeps is the same for all the quiet workloads together.
 	quietKeeps *NodesToSpare
-	keepsKnown bool // there are Karpenter nodes to work it out for
+	keepsKnown bool // there are nodes of a NodePool or node group to work it out for
 	complete   bool // nodes and volumes could be read and priced
 }
 

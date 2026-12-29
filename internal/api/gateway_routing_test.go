@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,21 +39,21 @@ router_settings:
 
 // fallbackProm answers the two fallback queries.
 type fallbackProm struct {
-	err error
+	err       error
+	fallbacks atomic.Bool
+	requests  atomic.Bool
 }
 
-func (p *fallbackProm) Query(_ context.Context, q string, at time.Time) ([]gatewaydash.Sample, error) {
+func (p *fallbackProm) Query(_ context.Context, q string, _ time.Time) ([]gatewaydash.Sample, error) {
 	if p.err != nil {
 		return nil, p.err
 	}
-	if at.Equal(at.Truncate(24 * time.Hour)) {
-		return nil, nil // all of it was today
-	}
-	if strings.Contains(q, "successful_fallbacks") {
+	// The window is one or two UTC days, by the time of day: all of it was in the one asked first.
+	if strings.Contains(q, "successful_fallbacks") && p.fallbacks.CompareAndSwap(false, true) {
 		return []gatewaydash.Sample{{Metric: map[string]string{"requested_model": "acme/small", "fallback_model": "together/small",
 			"exception_class": "Hosted_vllm.InternalServerError", "exception_status": "500"}, Value: 12}}, nil
 	}
-	if strings.Contains(q, "litellm_proxy_total_requests_metric") {
+	if strings.Contains(q, "litellm_proxy_total_requests_metric") && p.requests.CompareAndSwap(false, true) {
 		return []gatewaydash.Sample{{Metric: map[string]string{"requested_model": "acme/small"}, Value: 240}}, nil
 	}
 	return nil, nil
