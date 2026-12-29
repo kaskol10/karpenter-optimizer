@@ -35,9 +35,12 @@ type Row struct {
 	Units     float64
 }
 
-// Store keeps rows by day. Add adds to what a day already has.
+// Store keeps rows by day.
 type Store interface {
-	Add(rows []Row) error
+	// Add adds rows to what their days already have. at is until when they count.
+	Add(at time.Time, rows []Row) error
+	// Last is the newest at of Add; zero when there is none.
+	Last() (time.Time, error)
 	// Rows returns the days from and to, both included, by day.
 	Rows(from, to string) ([]Row, error)
 	Close() error
@@ -49,6 +52,7 @@ type rowKey struct{ day, kind, namespace, name string }
 type MemStore struct {
 	mu        sync.Mutex
 	rows      map[rowKey]Row
+	last      time.Time
 	retention time.Duration
 	now       func() time.Time
 }
@@ -59,9 +63,12 @@ func NewMemStore(retention time.Duration) *MemStore {
 }
 
 // Add implements Store.
-func (m *MemStore) Add(rows []Row) error {
+func (m *MemStore) Add(at time.Time, rows []Row) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if at.After(m.last) {
+		m.last = at
+	}
 	for _, r := range rows {
 		k := rowKey{r.Day, r.Kind, r.Namespace, r.Name}
 		have := m.rows[k]
@@ -76,6 +83,13 @@ func (m *MemStore) Add(rows []Row) error {
 		}
 	}
 	return nil
+}
+
+// Last implements Store.
+func (m *MemStore) Last() (time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.last, nil
 }
 
 // Rows implements Store.

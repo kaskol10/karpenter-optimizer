@@ -91,11 +91,75 @@ func TestSampleCostsSkipsIncomplete(t *testing.T) {
 	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
 	store := costhistory.NewMemStore(costhistory.DefaultRetention)
 	s.costHistory = store
-	if err := s.sampleCosts(context.Background()); err == nil { // no node has a price
+	if err := s.sampleCosts(context.Background(), time.Now().Add(-time.Hour)); err == nil { // no node has a price
 		t.Error("does not say that prices are missing")
 	}
 	if rows, _ := store.Rows("2000-01-01", "2100-01-01"); len(rows) != 0 {
 		t.Errorf("recorded %+v", rows)
+	}
+}
+
+// A restart must not lose the time since the last sample.
+func TestUncounted(t *testing.T) {
+	now := time.Date(2030, 1, 10, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	for name, c := range map[string]struct {
+		last, started time.Time
+		want          time.Duration
+	}{
+		"half an hour":         {ago(30 * time.Minute), ago(5 * time.Hour), 30 * time.Minute},
+		"across a restart":     {ago(50 * time.Minute), ago(2 * time.Minute), 50 * time.Minute},
+		"long gone":            {ago(9 * time.Hour), ago(2 * time.Minute), costSampleMax},
+		"the first":            {time.Time{}, ago(20 * time.Minute), 20 * time.Minute},
+		"a clock that is fast": {now.Add(time.Minute), ago(time.Hour), 0},
+	} {
+		if got := uncounted(c.last, c.started, now); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+
+	s := &Server{costHistory: costhistory.NewMemStore(costhistory.DefaultRetention)}
+	if got := s.firstCostSample(now); got != costSampleInterval {
+		t.Errorf("first ever: %v", got)
+	}
+	for since, want := range map[time.Duration]time.Duration{10 * time.Minute: 20 * time.Minute, 3 * time.Hour: costSampleSoon} {
+		s.costHistory = costhistory.NewMemStore(costhistory.DefaultRetention)
+		if err := s.costHistory.Add(ago(since), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.firstCostSample(now); got != want {
+			t.Errorf("%v after the last sample: %v, want %v", since, got, want)
+		}
+	}
+}
+
+func TestSplitCostRows(t *testing.T) {
+	r := buildCosts([]TopologyNode{costNode("general", 730, costPod("shop", "web", 5, 50, nil))}, testStorage())
+	midnight := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		now  time.Time
+		want map[string]float64
+	}{
+		"within a day":    {midnight.Add(time.Hour), map[string]float64{"2030-01-10": 0.5}},
+		"over midnight":   {midnight.Add(6 * time.Minute), map[string]float64{"2030-01-09": 0.4, "2030-01-10": 0.1}},
+		"at midnight":     {midnight, map[string]float64{"2030-01-09": 0.5}},
+		"a day in itself": {midnight.Add(30 * time.Minute), map[string]float64{"2030-01-10": 0.5}},
+	} {
+		hours, sum := map[string]float64{}, 0.0
+		for _, row := range splitCostRows(r, c.now, 30*time.Minute) {
+			sum += row.Cost
+			if row.Kind == costhistory.Hours {
+				hours[row.Day] += row.Units
+			}
+		}
+		if len(hours) != len(c.want) || !near(sum, r.CostPerMonth/hoursPerMonth/2) {
+			t.Errorf("%s: hours %v, cost %v", name, hours, sum)
+		}
+		for day, want := range c.want {
+			if !near(hours[day], want) {
+				t.Errorf("%s: hours %v, want %v", name, hours, c.want)
+			}
+		}
 	}
 }
 
@@ -144,7 +208,7 @@ func TestRecordedCostsLeavesTodayAndOldDaysOut(t *testing.T) {
 	now := time.Date(2030, 1, 20, 23, 0, 0, 0, time.UTC)
 	store := costhistory.NewMemStore(costhistory.DefaultRetention)
 	for day, cost := range map[string]float64{"2030-01-12": 9000, "2030-01-13": 100, "2030-01-19": 300, "2030-01-20": 9000} {
-		if err := store.Add([]costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: 24}, {Day: day, Kind: costhistory.Free, Cost: cost / hoursPerMonth * 24}}); err != nil {
+		if err := store.Add(now, []costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: 24}, {Day: day, Kind: costhistory.Free, Cost: cost / hoursPerMonth * 24}}); err != nil {
 			t.Fatal(err)
 		}
 	}
