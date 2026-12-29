@@ -105,3 +105,16 @@ func TestCostsTextPace(t *testing.T) {
 		t.Errorf("names a difference that is too small:\n%s", text)
 	}
 }
+
+// Volumes are paid for while the pods that use them wait for a node.
+func TestCostsTextWithoutPods(t *testing.T) {
+	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 5, 50, nil))}, nil)
+	model := WorkloadCost{Name: "model"}
+	model.CostPerMonth = 8
+	r.Namespaces = append(r.Namespaces, NamespaceCost{Name: "ai", Workloads: []WorkloadCost{model, {Name: "free"}}})
+	text, err := costsText(r, nil, "", "$", noLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, text, "1 workload is without a pod on a node now, but $8.00 a month goes to the volumes: ai/model.\n")
+}

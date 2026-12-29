@@ -54,6 +54,22 @@ describe('WorkloadsPage', () => {
     expect(screen.getByText('No workload matches.')).toBeInTheDocument();
   });
 
+  test('those without a pod on a node, and what their volumes cost', async () => {
+    const stopped = (name) => w(name, '', 8, { pods: 0, measuredPods: 0, cpuRequested: 0, memoryRequested: 0, volumes: 1, volumeGiB: 60 });
+    axios.get.mockResolvedValue({ data: { ...data, namespaces: [{ name: 'shop', workloads: [w('web', 'deployment', 30), stopped('model-a'), stopped('model-b')] }] } });
+    render(<WorkloadsPage />);
+    expect(await screen.findByText(/2 workloads have no pod on a node and still cost \$16.00 a month/)).toBeInTheDocument();
+    expect(items()[1]).toHaveTextContent('No pod on a node');
+    expect(items()[1]).not.toHaveTextContent('0 cores');
+    await userEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(window.location.search).toBe('?show=idle');
+    expect(items()).toHaveLength(2);
+    expect(screen.getByText(/ask before you delete one/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Together' })).toHaveTextContent('No pod on a node');
+    await userEvent.click(screen.getByRole('button', { name: 'No pod on a node 2' }));
+    expect(items()).toHaveLength(3);
+  });
+
   test('those that hardly get any traffic, from the savings', async () => {
     const quiet = { ...data, namespaces: [{ name: 'shop', workloads: [w('web', 'deployment', 30), w('tool', 'deployment', 5, { quiet: { days: 4, mbPerDay: 5.2 } }), w('spare', 'deployment', 4, { quiet: { days: 4, mbPerDay: 0 } })] }] };
     axios.get.mockResolvedValue({ data: quiet });
