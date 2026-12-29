@@ -144,7 +144,7 @@ export function ServingCard({ pod, peers, history, placement, onOpenTopology, hi
       id={servingCardId(pod)}
       className={cn(
         'scroll-mt-24 transition-shadow',
-        !pod.online && 'border-dashed border-red-300',
+        !pod.online && (status.tone === 'red' ? 'border-dashed border-red-300' : 'border-dashed border-amber-300'),
         highlighted && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
       )}
     >
@@ -213,7 +213,9 @@ export function ServingCard({ pod, peers, history, placement, onOpenTopology, hi
         </div>
       </CardHeader>
       <CardContent>
-        {!pod.online ? (
+        {!pod.online && status.tone !== 'red' ? (
+          <DiagnosisPanel status={status} />
+        ) : !pod.online ? (
           <div className="space-y-1">
             <AlertTriangle className="h-4 w-4 text-red-500" />
             <p className="text-xs text-red-600">{pod.error || 'unreachable'}</p>

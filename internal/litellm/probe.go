@@ -79,6 +79,9 @@ type GatewayHealth struct {
 	// down, and nothing else is known about it.
 	MetricsOff string `json:"metricsOff,omitempty"`
 	Error      string `json:"error,omitempty"` // all replicas unreachable, etc.
+	// KubernetesReady is filled server-side when no replica answered this app
+	// and the readiness probe of each of them passes.
+	KubernetesReady bool `json:"kubernetesReady,omitempty"`
 
 	InFlightRequests    int      `json:"inFlightRequests"`
 	AdmissionQueued     int      `json:"admissionQueued"`

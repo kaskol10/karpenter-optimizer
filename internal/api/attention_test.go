@@ -220,6 +220,43 @@ func TestGatewayWithoutMetricsIsNotDown(t *testing.T) {
 	}
 }
 
+func TestServingStartingOrOutOfReach(t *testing.T) {
+	ready := func(name string) llmhealth.PodHealth {
+		return llmhealth.PodHealth{Namespace: "llm", Name: name, Error: "unreachable", KubernetesReady: true}
+	}
+	loading := llmhealth.PodHealth{Namespace: "llm", Name: "loading", Error: "unreachable", StartingSince: "2026-01-02T03:00:00Z"}
+	down := llmhealth.PodHealth{Namespace: "llm", Name: "down", Error: "unreachable"}
+	up := llmhealth.PodHealth{Namespace: "llm", Name: "up", Online: true}
+	for name, c := range map[string]struct {
+		pods []llmhealth.PodHealth
+		want string
+	}{
+		"all ready, none reached": {[]llmhealth.PodHealth{ready("a"), ready("b"), loading}, "serving-unreachable serving-starting"},
+		// Others answer, or one is really down: then it is about the server.
+		"one is reached": {[]llmhealth.PodHealth{ready("a"), up}, "serving-offline/llm/a"},
+		"one is down":    {[]llmhealth.PodHealth{ready("a"), down}, "serving-offline/llm/a serving-offline/llm/down"},
+		"only loading":   {[]llmhealth.PodHealth{loading, up}, "serving-starting"},
+	} {
+		items := buildAttention(attentionInput{now: attentionNow, serving: c.pods, firing: []alerts.FiringAlert{{ID: alerts.CondServingOffline, Title: "Serving pod offline"}}})
+		if got := strings.Join(ids(items), " "); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		for _, i := range items {
+			if critical := i.Kind == "serving-offline"; critical != (i.Severity == severityCritical) {
+				t.Errorf("%s: %s is %s", name, i.ID, i.Severity)
+			}
+		}
+	}
+	items := servingItems(attentionInput{serving: []llmhealth.PodHealth{ready("a"), ready("b"), loading}})
+	if items[0].Title != "This app cannot reach any of the 2 model servers that are ready" || items[1].Title != "1 model server is still starting" || items[1].Since != loading.StartingSince {
+		t.Errorf("items = %+v", items)
+	}
+	items = gatewayItems(attentionInput{gateway: &litellm.GatewayHealth{Pods: 1, Error: "no LiteLLM replica reachable", KubernetesReady: true}})
+	if len(items) != 1 || items[0].Severity != severityWarning || !strings.Contains(items[0].Title, "which is ready") {
+		t.Errorf("gateway = %+v", items)
+	}
+}
+
 func TestBuildAttentionEmpty(t *testing.T) {
 	items := buildAttention(attentionInput{now: attentionNow, gateway: &litellm.GatewayHealth{AuthError: "401"}})
 	if items == nil || len(items) != 0 {
