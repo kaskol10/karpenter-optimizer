@@ -5,7 +5,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { groupByReason, holdText, totals } from '../lib/nodeHolds';
+import { groupByReason, holdLines, totals } from '../lib/nodeHolds';
 import { shortName } from '../lib/nodes';
 import { usePolling } from '../hooks/usePolling';
 
@@ -17,7 +17,7 @@ function HeldNode({ node, money, onOpenPath }) {
   const open = (e) => {
     if (onOpenPath && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); }
   };
-  const holds = node.holds.map(holdText).filter(Boolean);
+  const holds = holdLines(node.holds);
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 py-3 text-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_9rem]">
       <div className="min-w-0">

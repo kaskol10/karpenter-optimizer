@@ -37,13 +37,13 @@ type NodeHoldsReport struct {
 
 // holdWeight puts first what stops Karpenter from touching the node at all.
 var holdWeight = map[string]int{
-	kubernetes.HoldBudget: 1, kubernetes.HoldAnnotation: 2, kubernetes.HoldBlocked: 3, kubernetes.HoldPolicy: 4,
-	kubernetes.HoldSpotOff: 5, kubernetes.HoldSpotChoice: 6, kubernetes.HoldOther: 7, kubernetes.HoldFits: 8,
+	kubernetes.HoldBudget: 1, kubernetes.HoldAnnotation: 2, kubernetes.HoldBlocked: 3, kubernetes.HoldRestless: 4, kubernetes.HoldPolicy: 5,
+	kubernetes.HoldSpotOff: 6, kubernetes.HoldSpotChoice: 7, kubernetes.HoldOther: 8, kubernetes.HoldFits: 9,
 }
 
 // getNodeHolds godoc
 // @Summary      What keeps Karpenter from removing or replacing nodes
-// @Description  Every Karpenter node with the reasons Karpenter gave in its events of the last hour or so (disruption budgets, do-not-disrupt pods, Spot consolidation off, nothing cheaper), its cost a month and the part of it that no pod requests.
+// @Description  Every Karpenter node with the reasons Karpenter gave in its events of the last hour or so (disruption budgets, do-not-disrupt pods, Spot consolidation off, nothing cheaper), or because pods start on it more often than consolidateAfter of its NodePool, its cost a month and the part of it that no pod requests.
 // @Tags         nodes
 // @Produce      json
 // @Success      200  {object}  NodeHoldsReport
@@ -82,7 +82,26 @@ func (s *Server) nodeHolds(ctx context.Context) ([]HeldNode, error) {
 	usageCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	attachTopologyUsage(nodes, s.usage.Get(usageCtx))
+	s.addRestless(ctx, nodes, holds)
 	return heldNodes(nodes, holds), nil
+}
+
+// addRestless adds the nodes that never go long enough without a new pod for
+// Karpenter to look at them. It is extra: without it the rest still holds.
+func (s *Server) addRestless(ctx context.Context, nodes []TopologyNode, holds map[string][]kubernetes.NodeHold) {
+	waits, err := s.k8sClient.ConsolidateAfter(ctx)
+	if err != nil || len(waits) == 0 {
+		return
+	}
+	starts, err := s.k8sClient.PodStarts(ctx)
+	if err != nil {
+		return
+	}
+	for _, n := range nodes {
+		if wait := waits[n.NodePool]; wait > 0 {
+			holds[n.Name] = append(holds[n.Name], kubernetes.RestlessHolds(starts[n.Name], wait, time.Now())...)
+		}
+	}
 }
 
 // heldNodes joins the nodes of Karpenter with their holds, the most expensive

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { spareNodes, whyNodes } from './nodeWhy';
 
 const costs = {
-  spare: { nodes: 5, names: ['a', 'b', 'c', 'd', 'e'] },
+  spare: { nodes: 6, names: ['a', 'b', 'c', 'd', 'e', 'f'] },
   namespaces: [
     { name: 'shop', workloads: [{ name: 'big', keeps: { nodes: 1, names: ['x', 'y'] } }, { name: 'web' }, { name: 'swap', keeps: { nodes: 1 } }] },
     { name: 'ci', workloads: [{ name: 'one', keeps: { nodes: 1, names: ['y'] } }, { name: 'two', keeps: { nodes: 1, names: ['y'] } }] },
@@ -13,6 +13,7 @@ const holds = {
     { name: 'a', why: 'budget', holds: [{ kind: 'budget', object: 'shop/db', covers: 1 }, { kind: 'spot-off', message: 'off' }] },
     { name: 'b', why: 'annotation', holds: [{ kind: 'annotation', object: 'ci/job-1' }] },
     { name: 'c', why: 'policy', holds: [{ kind: 'policy', message: 'x' }] },
+    { name: 'f', why: 'restless', holds: [{ kind: 'restless', object: 'ci/poll', message: 'm' }, { kind: 'restless', object: 'ci/sync', message: 'm' }] },
     { name: 'd', why: 'spot-off', holds: [{ kind: 'spot-off', message: 'off' }] },
   ],
 };
@@ -26,7 +27,8 @@ test('says why each node is there, or that it could go', () => {
   expect(why.get('e')).toBe('Its pods fit on the other nodes.');
   expect(why.get('x')).toBe('Could go without shop/big.');
   expect(why.get('y')).toBe('Could go without shop/big or ci/one or 1 more.');
-  expect(why.size).toBe(7);
+  expect(why.get('f')).toBe('Its pods fit on the other nodes. It stays because of the pods that start on it all the time: ci/poll and ci/sync.');
+  expect(why.size).toBe(8);
 });
 
 test('says nothing when it is not known', () => {
