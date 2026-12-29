@@ -36,11 +36,25 @@ export function withFootprint(workloads, footprint) {
   return workloads.map((w) => ({ ...w, kgPerMonth: kg.get(key(w)) || 0 }));
 }
 
-export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost', quiet = false } = {}) {
+// isIdle is a workload that only its volumes cost something for: no pod of it is
+// on a node.
+export const isIdle = (w) => w.pods === 0;
+
+// idleText says what those cost, together.
+export function idleText(workloads, money) {
+  const idle = workloads.filter(isIdle);
+  const cost = idle.reduce((sum, w) => sum + w.costPerMonth, 0);
+  if (cost <= 0) return '';
+  return idle.length === 1
+    ? `1 workload has no pod on a node and still costs ${money(cost)} a month: its volumes are paid for all the same.`
+    : `${idle.length} workloads have no pod on a node and still cost ${money(cost)} a month: their volumes are paid for all the same.`;
+}
+
+export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost', show = 'all' } = {}) {
   const t = text.trim().toLowerCase();
   const { by } = SORTS.find((s) => s.value === sort) || SORTS[0];
   return workloads
-    .filter((w) => (!quiet || w.quiet) && (type === 'all' || typeId(w.type) === type) && (!t || key(w).toLowerCase().includes(t)))
+    .filter((w) => (show === 'all' || (show === 'quiet' ? w.quiet : isIdle(w))) && (type === 'all' || typeId(w.type) === type) && (!t || key(w).toLowerCase().includes(t)))
     .sort((a, b) => by(b) - by(a) || key(a).localeCompare(key(b)));
 }
 

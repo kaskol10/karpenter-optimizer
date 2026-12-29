@@ -88,6 +88,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 				fmt.Fprintf(&b, "- %s (%s) %s\n", money(part.value), sharePercent(part.value, r.CostPerMonth), part.what)
 			}
 		}
+		idleText(&b, r, money)
 		b.WriteString("Who holds it, by namespace:\n")
 		var list []NamespaceCost
 		for _, ns := range r.Namespaces {
@@ -140,6 +141,25 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		fmt.Fprintf(&b, "Ask for one namespace to see its workloads. See it: %s\n", link("/cluster/costs"))
 	}
 	return b.String(), nil
+}
+
+// idleText says what workloads without a pod on a node cost: their volumes are
+// paid for all the same.
+func idleText(b *strings.Builder, r *CostReport, money func(float64) string) {
+	n, cost := 0, 0.0
+	var list []string
+	for _, ns := range r.Namespaces {
+		for _, w := range ns.Workloads {
+			if w.Pods == 0 && w.CostPerMonth > 0 {
+				n++
+				cost += w.CostPerMonth
+				list = append(list, ns.Name+"/"+w.Name)
+			}
+		}
+	}
+	if n > 0 {
+		fmt.Fprintf(b, "%s without a pod on a node now, but %s a month goes to the volumes: %s.\n", isAreCount(n, "workload"), money(cost), names(list))
+	}
 }
 
 func findNamespace(r *CostReport, name string) (*NamespaceCost, error) {

@@ -11,7 +11,7 @@ import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
-import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
+import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, idleText, isIdle, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
@@ -43,6 +43,10 @@ function Meter({ m }) {
   );
 }
 
+const PodMeters = ({ w, cpu, memory }) => (isIdle(w)
+  ? <p className="text-xs text-muted-foreground sm:col-span-2">No pod on a node</p>
+  : <><Meter m={cpu} /><Meter m={memory} /></>);
+
 function Row({ w, money, link }) {
   const all = meters(w);
   const [cpu, memory, volumes] = all;
@@ -67,8 +71,7 @@ function Row({ w, money, link }) {
         </div>
         <Cost w={w} money={money} className="lg:hidden" />
       </div>
-      <Meter m={cpu} />
-      <Meter m={memory} />
+      <PodMeters w={w} cpu={cpu} memory={memory} />
       {volumes ? <Meter m={volumes} /> : <span className="hidden text-xs text-muted-foreground lg:block">No volumes</span>}
       <Cost w={w} money={money} className="hidden lg:block" />
     </li>
@@ -96,7 +99,7 @@ export default function WorkloadsPage({ onOpenPath }) {
   const [type, setType] = useUrlParam('type', 'all');
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.value));
   const [text, setText] = useUrlParam('find');
-  const [show, setShow] = useUrlParam('show', 'all', ['all', 'quiet']);
+  const [show, setShow] = useUrlParam('show', 'all', ['all', 'quiet', 'idle']);
   const [showAll, setShowAll] = useState(false);
 
   const load = useCallback(async () => {
@@ -115,7 +118,7 @@ export default function WorkloadsPage({ onOpenPath }) {
   const missing = [!footprint && 'footprint', !fits && 'room'];
   const order = missing.includes(sort) ? 'cost' : sort;
   const workloads = useMemo(() => (data ? withFootprint(allWorkloads(withRooms(data, fits)), footprint) : []), [data, footprint, fits]);
-  const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order, quiet: show === 'quiet' }), [workloads, type, text, order, show]);
+  const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order, show }), [workloads, type, text, order, show]);
 
   if (!data) {
     return error
@@ -126,9 +129,14 @@ export default function WorkloadsPage({ onOpenPath }) {
     return <EmptyState icon={Boxes} title="Nothing runs in this cluster" hint="Workloads show here once they have a pod on a node." onRetry={load} />;
   }
 
-  const quiet = workloads.filter((w) => w.quiet).length;
+  const filters = [
+    { id: 'quiet', label: 'Hardly any traffic', count: workloads.filter((w) => w.quiet).length },
+    { id: 'idle', label: 'No pod on a node', count: workloads.filter(isIdle).length },
+  ].filter((f) => f.count > 0 || show === f.id);
   const money = (v) => formatCurrency(v, data.currency);
   const sum = totals(rows);
+  const together = meters(sum);
+  const idle = idleText(workloads, money);
   const sorts = SORTS.filter((s) => !missing.includes(s.value));
   const narrowed = rows.length < workloads.length;
   const link = (path, label) => (
@@ -144,7 +152,13 @@ export default function WorkloadsPage({ onOpenPath }) {
         {show === 'quiet' && (
           <p className="text-sm">Each pod received at most 10 MB a day, about what health checks alone make, and hardly used the CPU. A tool opened now and then, a standby or a webhook looks the same: ask who needs it before you stop it.</p>
         )}
-        <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />
+        {show === 'idle' && (
+          <p className="text-sm">Their pods wait for a node, for example one that only runs in working hours. The volumes may hold data that nothing else has, or only a copy that saves time at the next start: ask before you delete one.</p>
+        )}
+        {show !== 'idle' && idle && (
+          <p className="text-sm">{idle} <button type="button" className="text-primary hover:underline" onClick={() => setShow('idle')}>Show them</button></p>
+        )}
+        {show !== 'idle' && <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />}
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         <div className="flex flex-wrap items-center gap-2 pt-2">
           <div className="flex flex-wrap gap-1" role="group" aria-label="Type">
@@ -155,12 +169,12 @@ export default function WorkloadsPage({ onOpenPath }) {
               </button>
             ))}
           </div>
-          {(quiet > 0 || show === 'quiet') && (
-            <button type="button" aria-pressed={show === 'quiet'} onClick={() => setShow(show === 'quiet' ? 'all' : 'quiet')}
-              className={cn('rounded-md border px-3 py-1.5 text-sm', show === 'quiet' ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
-              Hardly any traffic {quiet}
+          {filters.map((f) => (
+            <button key={f.id} type="button" aria-pressed={show === f.id} onClick={() => setShow(show === f.id ? 'all' : f.id)}
+              className={cn('rounded-md border px-3 py-1.5 text-sm', show === f.id ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+              {f.label} {f.count}
             </button>
-          )}
+          ))}
           <SimpleSelect value={order} onValueChange={setSort} options={sorts} ariaLabel="Order" className="h-9 w-[200px]" />
           <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace"
             placeholder="Workload or namespace" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
@@ -175,7 +189,8 @@ export default function WorkloadsPage({ onOpenPath }) {
             </div>
             <div className={cn('grid grid-cols-2 gap-x-4 gap-y-2 border-b py-3 text-sm sm:grid-cols-3', COLUMNS)} role="group" aria-label="Together">
               <p className="col-span-2 font-medium sm:col-span-3 lg:col-span-1">Together</p>
-              {meters(sum).map((m) => <Meter key={m.id} m={m} />)}
+              <PodMeters w={sum} cpu={together[0]} memory={together[1]} />
+              {together[2] && <Meter m={together[2]} />}
               {(sum.costPerMonth > 0 || sum.kgPerMonth > 0) && (
                 <div className="hidden text-right font-medium tabular-nums lg:col-start-5 lg:block">
                   {sum.costPerMonth > 0 && <p>{money(sum.costPerMonth)}</p>}
@@ -196,7 +211,7 @@ export default function WorkloadsPage({ onOpenPath }) {
           Costs are estimated from today&apos;s prices.
           {rows.some((w) => w.keeps) && ` ${KEEPS_NOTE}`}
           {footprint && ` The footprint is an estimate for the nodes at today's size, not for volumes, split like their cost${footprint.notEstimated > 0 ? `; ${footprint.notEstimated} of ${footprint.nodes} nodes have none yet` : ''}.`}
-          {data.costPerMonth > 0 && <> The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}.</>} Workloads without a pod on a node are not listed.
+          {data.costPerMonth > 0 && <> The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}.</>} Workloads without a pod on a node are only listed when one of their pods has a volume.
         </p>
       </CardContent>
     </Card>
