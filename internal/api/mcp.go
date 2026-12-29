@@ -581,7 +581,8 @@ func (s *Server) mcpInferenceStatus(ctx context.Context, in inferenceStatusArgs)
 
 func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, model, currency string, link func(string) string) (string, error) {
 	var b strings.Builder
-	shown, down := 0, 0
+	shown, down, starting := 0, 0, 0
+	away := outOfReach(pods)
 	for _, p := range pods {
 		if model != "" && !strings.Contains(strings.ToLower(p.Model+" "+p.Namespace+"/"+p.Name), strings.ToLower(model)) {
 			continue
@@ -590,6 +591,15 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 		name := p.Namespace + "/" + p.Name
 		if !p.Online {
 			down++
+			if p.StartingSince != "" {
+				starting++
+				fmt.Fprintf(&b, "- %s: still starting, since %s\n", name, utc(p.StartingSince))
+				continue
+			}
+			if away {
+				fmt.Fprintf(&b, "- %s: this app cannot reach it, but its readiness probe passes, so it answers Kubernetes\n", name)
+				continue
+			}
 			fmt.Fprintf(&b, "- %s: does not answer. %s\n", name, p.Error)
 			continue
 		}
@@ -619,7 +629,11 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 	}
 	head := "No vLLM or SGLang servers found in the cluster.\n"
 	if shown > 0 {
-		head = fmt.Sprintf("%s, %d not answering.\n", count(shown, "LLM server"), down)
+		head = fmt.Sprintf("%s, %d not answering", count(shown, "LLM server"), down)
+		if starting > 0 {
+			head += fmt.Sprintf(", %d of them still starting", starting)
+		}
+		head += ".\n"
 	}
 	switch {
 	case gateway == nil:
@@ -627,6 +641,8 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 		b.WriteString("Gateway: its metrics need a key this app does not have.\n")
 	case gateway.MetricsOff != "":
 		fmt.Fprintf(&b, "Gateway: %s\n", gateway.MetricsOff)
+	case !gateway.Online && gateway.KubernetesReady:
+		b.WriteString("Gateway: this app cannot reach it, but its readiness probes pass, so it answers Kubernetes.\n")
 	case !gateway.Online:
 		fmt.Fprintf(&b, "Gateway: does not answer. %s\n", gateway.Error)
 	default:

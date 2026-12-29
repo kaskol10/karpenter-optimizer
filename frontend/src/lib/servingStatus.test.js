@@ -15,6 +15,13 @@ describe('getServingStatus', () => {
     expect(getServingStatus({ ...base, online: false }, [], noisy).label).toBe('offline');
   });
 
+  test('a server that loads, or that only this app cannot reach, is not an outage', () => {
+    const down = { ...base, online: false, error: 'unreachable' };
+    expect(getServingStatus({ ...down, startingSince: '2026-01-02T03:00:00Z' }, [])).toMatchObject({ label: 'starting', tone: 'amber' });
+    expect(getServingStatus({ ...down, kubernetesReady: true }, [])).toMatchObject({ label: 'out of reach', tone: 'amber' });
+    expect(getServingStatus({ ...down, kubernetesReady: true }, [{ ...base, name: 'other', online: true }]).label).toBe('offline');
+  });
+
   test('queued requests mark the server busy', () => {
     const s = getServingStatus({ ...base, waiting: 3, e2eP95Seconds: 1 }, []);
     expect(s.label).toBe('Busy');

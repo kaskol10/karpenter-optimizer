@@ -90,4 +90,10 @@ describe('ServingCard', () => {
     expect(screen.getByText('connection refused')).toBeInTheDocument();
     expect(screen.queryByText('KV cache')).not.toBeInTheDocument();
   });
+
+  test('a replica that loads says so, not that it is unreachable', () => {
+    renderCard({ ...servingPods.offline, startingSince: '2026-01-02T03:00:00Z' }, { withPlacement: false });
+    expect(screen.getByText('starting')).toBeInTheDocument();
+    expect(screen.queryByText('connection refused')).not.toBeInTheDocument();
+  });
 });

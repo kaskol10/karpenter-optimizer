@@ -19,7 +19,7 @@ export const SLOW_TTFT_FLOOR_SEC = 3; // no-peer fallback: first token > 3s
 // short list of concrete things to try.
 // SEVERITY orders statuses from most to least urgent (lower = worse), for
 // the needs-attention sort and anything else that ranks servers by health.
-export const SEVERITY = { offline: 0, pressure: 1, busy: 2, slow: 3, ok: 4 };
+export const SEVERITY = { offline: 0, pressure: 1, unreachable: 2, busy: 3, starting: 4, slow: 5, ok: 6 };
 
 export const STATUS_FIXES = {
   pressure: [
@@ -41,6 +41,28 @@ export const STATUS_FIXES = {
 };
 
 export function getServingStatus(pod, peers, placement) {
+  if (!pod.online && pod.startingSince) {
+    return {
+      label: 'starting',
+      severity: SEVERITY.starting,
+      tone: 'amber',
+      reasons: ['Not ready yet since its pod started'],
+      meaning: 'It answers nobody until its model is loaded, which can take many minutes.',
+      fixes: ['Wait, or follow its logs to see how far it is'],
+    };
+  }
+  // Mirrors outOfReach in internal/api/attention.go: when another server answers,
+  // or one is really down, it is about this server and not about the way to it.
+  if (!pod.online && pod.kubernetesReady && peers.every((p) => !p.online && (p.kubernetesReady || p.startingSince))) {
+    return {
+      label: 'out of reach',
+      severity: SEVERITY.unreachable,
+      tone: 'amber',
+      reasons: ['This app cannot reach it, but its readiness probe passes, so it answers Kubernetes'],
+      meaning: 'The server looks fine. Its load, speed and errors are not known here.',
+      fixes: ['Check that network policies let this app reach the pod', 'Run this app inside the cluster: pod IPs are often not reachable from outside'],
+    };
+  }
   if (!pod.online) {
     return {
       label: 'offline',

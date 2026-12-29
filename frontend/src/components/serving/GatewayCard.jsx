@@ -45,9 +45,14 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
 
   // Nothing to show (no reachable replica, no key, no metrics): a single slim banner.
   if (!gateway.online) {
-    const msg = gateway.authError || gateway.metricsOff || gateway.error;
+    const msg =
+      gateway.authError ||
+      gateway.metricsOff ||
+      (gateway.kubernetesReady
+        ? 'This app cannot reach it, but its readiness probes pass, so it answers Kubernetes. Check network policies, and that this app runs inside the cluster.'
+        : gateway.error);
     if (!msg) return null;
-    const isSetup = Boolean(gateway.authError || gateway.metricsOff);
+    const isSetup = Boolean(gateway.authError || gateway.metricsOff || gateway.kubernetesReady);
     return (
       <div
         className={cn(

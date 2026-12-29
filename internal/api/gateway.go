@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/litellm"
 )
 
@@ -70,6 +72,9 @@ func (s *Server) gatewayHealth(ctx context.Context) (*litellm.GatewayHealth, err
 		refs = append(refs, litellm.PodRef{IP: p.IP, Port: p.Port})
 	}
 	health := litellmProber.ProbeAll(ctx, refs)
+	if !health.Online && health.Error != "" {
+		health.KubernetesReady = !slices.ContainsFunc(pods, func(p kubernetes.LiteLLMPodInfo) bool { return !p.Ready })
+	}
 	storeGatewayCache(health)
 	return &health, nil
 }

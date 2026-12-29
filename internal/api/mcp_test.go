@@ -282,6 +282,10 @@ func TestInferenceText(t *testing.T) {
 	if strings.Contains(text, "small-0") {
 		t.Error("the model filter let another server through")
 	}
+	text, _ = inferenceText([]llmhealth.PodHealth{
+		{Namespace: "llm", Name: "loading", StartingSince: "2026-01-02T03:00:00Z"}, {Namespace: "llm", Name: "away", KubernetesReady: true},
+	}, &litellm.GatewayHealth{Error: "timeout", KubernetesReady: true}, "", "$", noLink)
+	wantAll(t, text, "2 LLM servers, 2 not answering, 1 of them still starting.", "llm/loading: still starting, since 2026-01-02T03:00:00Z", "llm/away: this app cannot reach it", "Gateway: this app cannot reach it")
 	if _, err := inferenceText(pods, nil, "nope", "$", noLink); err == nil {
 		t.Error("an unknown model must be an error")
 	}

@@ -2649,6 +2649,7 @@ type LLMPodInfo struct {
 	// GPURequested is the number of nvidia.com/gpu the pod asks for (limits,
 	// else requests, summed over containers). Under HAMi it counts vGPUs.
 	GPURequested int `json:"gpuRequested,omitempty"`
+	Readiness    `json:"-"`
 }
 
 // llmImageMarkers are substrings matched against a container image or command
@@ -2686,6 +2687,7 @@ func (c *Client) FindLLMPods(ctx context.Context) ([]LLMPodInfo, error) {
 			NodeName:     pod.Spec.NodeName,
 			GPUDevices:   parseHamiVGPUDevices(pod.Annotations[hamiVGPUDevicesAnnotation]),
 			GPURequested: podGPURequest(&pod),
+			Readiness:    readinessOf(&pod, image, time.Now()),
 		})
 	}
 	return out, nil
@@ -2757,6 +2759,7 @@ type LiteLLMPodInfo struct {
 	Port      int32  `json:"port"`
 	Image     string `json:"image"`
 	NodeName  string `json:"nodeName"`
+	Readiness `json:"-"`
 }
 
 // FindLiteLLMPods lists, across all namespaces, running pods that look like a
@@ -2788,6 +2791,7 @@ func (c *Client) FindLiteLLMPods(ctx context.Context) ([]LiteLLMPodInfo, error) 
 			Port:      port,
 			Image:     image,
 			NodeName:  pod.Spec.NodeName,
+			Readiness: readinessOf(&pod, image, time.Now()),
 		})
 	}
 	return out, nil

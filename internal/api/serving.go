@@ -68,11 +68,26 @@ func (s *Server) probeServingPods(ctx context.Context) ([]llmhealth.PodHealth, e
 		return nil, err
 	}
 
+	// Side by side: a server that does not answer takes its full timeouts, and
+	// must not hold up the others.
+	probed := make([]llmhealth.PodHealth, len(pods))
+	var wg sync.WaitGroup
+	for i, p := range pods {
+		wg.Go(func() { probed[i] = servingProber.Probe(ctx, p.Namespace, p.Name, p.IP, p.Port) })
+	}
+	wg.Wait()
+
 	var health []llmhealth.PodHealth
-	for _, p := range pods {
-		h := servingProber.Probe(ctx, p.Namespace, p.Name, p.IP, p.Port)
+	for i, p := range pods {
+		h := probed[i]
 		h.Node = p.NodeName
 		h.GPURequested = p.GPURequested
+		if !h.Online {
+			h.KubernetesReady = p.Ready
+			if !p.StartingSince.IsZero() {
+				h.StartingSince = p.StartingSince.UTC().Format(time.RFC3339)
+			}
+		}
 		// Surface the physical GPU cards (HAMi/KAI annotation) so the UI can
 		// show which specific card(s) each model occupies.
 		if len(p.GPUDevices) > 0 {

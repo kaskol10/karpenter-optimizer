@@ -444,9 +444,70 @@ func blockedItems(in attentionInput, dead map[string]bool) []AttentionItem {
 	return items
 }
 
+// outOfReach says that the servers run and this app cannot get to them: none
+// of them answers it, and Kubernetes finds each one ready. Those that are still
+// starting tell nothing.
+func outOfReach(pods []llmhealth.PodHealth) bool {
+	ready := 0
+	for _, p := range pods {
+		switch {
+		case p.Online:
+			return false
+		case p.KubernetesReady:
+			ready++
+		case p.StartingSince == "":
+			return false
+		}
+	}
+	return ready > 0
+}
+
+const outOfReachHow = "A network policy can keep this app away from them, and so can running it outside the cluster. Load, speed and errors are not known until then."
+
 func servingItems(in attentionInput) []AttentionItem {
 	var items []AttentionItem
+	var starting, away []string
+	since := ""
+	unreachable := outOfReach(in.serving)
 	for _, p := range in.serving {
+		if p.Online {
+			continue
+		}
+		if name := p.Namespace + "/" + p.Name; p.StartingSince != "" {
+			starting = append(starting, name)
+			if since == "" || p.StartingSince < since {
+				since = p.StartingSince
+			}
+		} else if unreachable {
+			away = append(away, name)
+		}
+	}
+	if len(away) > 0 {
+		title := "This app cannot reach the model server, which is ready"
+		if len(away) > 1 {
+			title = fmt.Sprintf("This app cannot reach any of the %d model servers that are ready", len(away))
+		}
+		items = append(items, AttentionItem{
+			ID: "serving-unreachable", Kind: "serving-unreachable", Severity: severityWarning, Basis: basisMeasured, Title: title,
+			Evidence: []string{names(away) + ".", "Their readiness probes pass, so they answer Kubernetes.", outOfReachHow},
+			Action:   "Open the servers", Path: "/inference/serving",
+		})
+	}
+	if len(starting) > 0 {
+		title := "1 model server is still starting"
+		if len(starting) > 1 {
+			title = fmt.Sprintf("%d model servers are still starting", len(starting))
+		}
+		items = append(items, AttentionItem{
+			ID: "serving-starting", Kind: "serving-starting", Severity: severityWarning, Basis: basisMeasured, Since: since, Title: title,
+			Evidence: []string{names(starting) + ".", "They answer nobody until their model is loaded, which can take many minutes."},
+			Action:   "Open the servers", Path: "/inference/serving",
+		})
+	}
+	for _, p := range in.serving {
+		if !p.Online && (p.StartingSince != "" || unreachable) {
+			continue
+		}
 		name := p.Namespace + "/" + p.Name
 		item := AttentionItem{Basis: basisMeasured, Action: "Open the server", Path: pathTo("/inference/serving", "pod", name)}
 		label := name
@@ -492,6 +553,11 @@ func gatewayItems(in attentionInput) []AttentionItem {
 		item.Title = "The LLM gateway does not answer this app"
 		if g.Error != "" {
 			item.Evidence = []string{sentence(g.Error)}
+		}
+		if g.KubernetesReady {
+			item.Severity = severityWarning
+			item.Title = "This app cannot reach the LLM gateway, which is ready"
+			item.Evidence = []string{"The readiness probe of each replica passes, so they answer Kubernetes.", outOfReachHow}
 		}
 	case gatewayFailing(g):
 		r := *g.Recent
@@ -561,7 +627,7 @@ func withoutModel(r litellm.RecentTraffic, m litellm.RecentModel) litellm.Recent
 var alertKinds = map[string][]string{
 	alerts.CondDisruptionBlocked: {"drain-blocked", "node-down"},
 	alerts.CondServingPressure:   {"serving-pressure"},
-	alerts.CondServingOffline:    {"serving-offline"},
+	alerts.CondServingOffline:    {"serving-offline", "serving-unreachable", "serving-starting"},
 	alerts.CondGateway:           {"gateway"},
 }
 

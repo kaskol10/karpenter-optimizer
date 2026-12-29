@@ -39,6 +39,11 @@ type PodHealth struct {
 	Online    bool   `json:"online"`
 	Model     string `json:"model,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// What Kubernetes says about a server that did not answer this app, filled
+	// server-side: KubernetesReady when its own readiness probe passes, and
+	// StartingSince (RFC 3339) while it loads for the first time.
+	KubernetesReady bool   `json:"kubernetesReady,omitempty"`
+	StartingSince   string `json:"startingSince,omitempty"`
 
 	KVCachePercent *float64 `json:"kvCachePercent,omitempty"` // 0-100, nil when unknown
 	// PrefixCacheHitPercent is the share (0-100) of prompt tokens vLLM found
