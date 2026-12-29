@@ -1662,6 +1662,9 @@ type TopologyPod struct {
 	// Usage is what the pod actually uses (Prometheus p95 over 24h, else
 	// live metrics-server), when a usage source is available. Display only.
 	Usage *usage.PodUsage `json:"usage,omitempty"`
+	// CostPerMonth is the pod's part of the price of its node, as on the
+	// Costs page. nil without a price, and without a GPU on a GPU node.
+	CostPerMonth *float64 `json:"costPerMonth,omitempty"`
 }
 
 // TopologyNode is a node with its pods for the topology view.
@@ -1924,6 +1927,7 @@ func (s *Server) getTopology(c *gin.Context) {
 	snap := s.usage.Get(usageCtx)
 	cancelUsage()
 	attachTopologyUsage(out, snap)
+	attachPodCost(out)
 	debugLog(s.config.Debug, "[topology] returning topology response with %d nodes\n", len(out))
 
 	c.JSON(200, gin.H{

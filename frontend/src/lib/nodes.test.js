@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ageText, costOf, fullness, matchingPods, monthly, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from './nodes';
+import { ageText, costOf, fullness, matchingPods, monthly, nodeMoney, podAmounts, podCost, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from './nodes';
 
 const NOW = new Date('2030-01-10T12:00:00Z').getTime();
 const pod = (name, cpu, memory, usage, extra = {}) => ({ namespace: 'shop', name, workloadType: 'deployment', requests: { cpuCores: cpu, memoryGiB: memory }, usage, ...extra });
@@ -10,6 +10,20 @@ const node = (name, extra = {}) => ({
 });
 
 describe('nodes', () => {
+  test('what a node costs, what its pods hold of it, and each pod', () => {
+    const money = (v) => `$${v.toFixed(2)}`;
+    const [a, b] = node('a').pods;
+    expect([podAmounts(a), podAmounts(b)]).toEqual(['0.2 of 0.5 CPU, 0.5 of 1 GiB', '1.5 CPU, 5 GiB']);
+    expect([10, 0, 0.001, undefined].map((costPerMonth) => podCost({ costPerMonth }, money))).toEqual(['$10.00', '$0.00', '<$0.01', '']);
+    const pods = [{ ...a, costPerMonth: 13 }, { ...b, costPerMonth: 30 }];
+    expect(nodeMoney(node('a', { pods }), money)).toEqual({ cost: '$73.00 a month', rest: 'Pods hold $43.00 of it by what they request, or use when that is more. $30.00 is free room.' });
+    expect(nodeMoney(node('a', { pods, gpuCapacity: 1 }), money).rest).toBe('Pods with a GPU hold $43.00 of it, $30.00 is for GPU room nobody asked for.');
+    // Not all its pods are listed, or none has a part: only the price.
+    expect(nodeMoney(node('a', { pods, podCount: 3 }), money).rest).toBe('');
+    expect(nodeMoney(node('a'), money).rest).toBe('');
+    expect(nodeMoney(node('a', { costPerHour: undefined }), money)).toEqual({ cost: 'No price', rest: '' });
+  });
+
   test('used, requested and allocatable, added up', () => {
     const [cpu, memory] = rooms([node('a'), node('b')]);
     expect(cpu).toMatchObject({ total: 8, requested: 4, used: 0.4, unit: 'cores' });

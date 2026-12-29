@@ -588,6 +588,28 @@ func podShares(n *TopologyNode) (shares []podShare, ok bool) {
 	return shares, true
 }
 
+// attachPodCost sets what each pod holds of the price of its node. It needs the
+// prices and the use of the pods, so it goes after both.
+func attachPodCost(nodes []TopologyNode) {
+	for i := range nodes {
+		n := &nodes[i]
+		if n.CostPerHour == nil {
+			continue
+		}
+		shares, ok := podShares(n)
+		if !ok {
+			continue
+		}
+		for j, s := range shares {
+			if n.GPUCapacity > 0 && s.held == 0 {
+				continue
+			}
+			cost := *n.CostPerHour * hoursPerMonth * s.held
+			n.Pods[j].CostPerMonth = &cost
+		}
+	}
+}
+
 func gpuShare(n *TopologyNode, p TopologyPod) float64 {
 	if n.GPUMemTotalMiB > 0 && p.Requests.GPUMemMiB > 0 {
 		return p.Requests.GPUMemMiB / n.GPUMemTotalMiB

@@ -190,6 +190,7 @@ func (s *Server) mcpExplainNode(ctx context.Context, in explainNodeArgs) (string
 	}
 	s.attachTopologyInterruption(one)
 	attachTopologyUsage(one, s.usage.Get(ctx))
+	attachPodCost(one)
 
 	// Why it cannot be removed is in the attention list already.
 	var problems []AttentionItem
@@ -280,7 +281,7 @@ func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, 
 		b.WriteString(".\n")
 	}
 	if n.CostPerHour != nil {
-		fmt.Fprintf(&b, "Cost: %s%.3f an hour (%s).\n", currency, *n.CostPerHour, priceBasis(n.CostSource))
+		fmt.Fprintf(&b, "Cost: %s%.3f an hour, about %s%.0f a month (%s).\n", currency, *n.CostPerHour, currency, *n.CostPerHour*hoursPerMonth, priceBasis(n.CostSource))
 	} else {
 		b.WriteString("Cost: not known.\n")
 	}
@@ -318,6 +319,9 @@ func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, 
 			fmt.Fprintf(&b, ", %.0f GiB of GPU memory", p.Requests.GPUMemMiB/1024)
 		} else if p.Requests.GPU > 0 {
 			fmt.Fprintf(&b, ", %.0f GPU", p.Requests.GPU)
+		}
+		if p.CostPerMonth != nil {
+			fmt.Fprintf(&b, ", holds about %s%.2f a month", currency, *p.CostPerMonth)
 		}
 		b.WriteString("\n")
 	}

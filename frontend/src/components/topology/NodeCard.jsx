@@ -9,8 +9,10 @@ import { GPUTanks } from './GPUTanks';
 import { NodeActions } from './NodeActions';
 import { BlastRadiusNote } from './BlastRadius';
 import { NodePodBar } from './NodePodBar';
-import { GpuSummaryBadge, LeavingBadge, MetaLine, NotReadyBadge } from '../NodeBits';
+import { GpuSummaryBadge, LeavingBadge, MetaLine, NotReadyBadge, livePrice } from '../NodeBits';
 import { getPodKey, formatNodeAge, hashToHue, isDaemonSetPod } from './podUtils';
+import { formatCurrency } from '../../lib/currency';
+import { nodeMoney, podAmounts, podCost } from '../../lib/nodes';
 import { nodeGpus } from '../../lib/gpuFit';
 import { interruptionText } from '../../lib/topologyLenses';
 
@@ -21,6 +23,7 @@ export function NodeCard({
   node,
   pods,
   metric,
+  currency,
   focus,
   expanded,
   onToggleExpand,
@@ -41,6 +44,8 @@ export function NodeCard({
   planned = [],
 }) {
   const nodePods = node.pods || [];
+  const money = (v) => formatCurrency(v, currency);
+  const price = nodeMoney({ ...node, pods: nodePods }, money);
   const isFocusNode = !!focus && focus.node === node.name;
   const focusPodKey = isFocusNode ? focus.pod : null;
 
@@ -71,6 +76,11 @@ export function NodeCard({
             `${nodePods.length} pods`,
           ]}
         />
+        <p className="text-xs text-muted-foreground">
+          <span className="text-sm font-semibold tabular-nums text-foreground">{price.cost}</span>
+          {node.costPerHour != null && !livePrice(node.costSource) && ' (estimated)'}
+          {price.rest && `. ${price.rest}`}
+        </p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <Button size="sm" variant="outline" onClick={onToggleExpand}>
             {expanded ? 'Hide node details' : 'Drill into node'}
@@ -91,6 +101,7 @@ export function NodeCard({
           node={node}
           pods={pods}
           metric={metric}
+          money={money}
           showAllPodsInList={showAllPodsInList}
           copyPod={copyPod}
           copiedKey={copiedKey}
@@ -124,6 +135,7 @@ export function NodeCard({
                   node={node}
                   pods={gpuPods}
                   metric="gpu"
+                  money={money}
                   title="GPU requests"
                   showAllPodsInList={showAllPodsInList}
                   copyPod={copyPod}
@@ -136,6 +148,7 @@ export function NodeCard({
                   node={node}
                   pods={gpuPods}
                   metric="gpu"
+                  money={money}
                   hideBar
                   showAllPodsInList={showAllPodsInList}
                   copyPod={copyPod}
@@ -197,7 +210,7 @@ export function NodeCard({
                       .map((pod) => (
                         <div
                           key={`detail-${getPodKey(pod)}`}
-                          className="flex items-center gap-2 text-xs rounded-md border bg-card/60 px-2 py-1 min-w-0"
+                          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs rounded-md border bg-card/60 px-2 py-1 min-w-0"
                           title={`${pod.namespace}/${pod.name}`}
                         >
                           <span
@@ -210,19 +223,15 @@ export function NodeCard({
                             pod={pod}
                             onCopy={copyPod}
                             copiedKey={copiedKey}
-                            className="text-xs"
+                            className="text-xs max-w-[calc(100%-1rem)]"
                           />
                           {pod.workloadType && (
                             <Badge variant="secondary" className="text-[11px]">
                               {pod.workloadType}
                             </Badge>
                           )}
-                          <span className="ml-auto font-mono text-muted-foreground shrink-0">
-                            CPU {(pod.requests?.cpuCores || 0).toFixed(3)}
-                          </span>
-                          <span className="font-mono text-muted-foreground shrink-0">
-                            MEM {(pod.requests?.memoryGiB || 0).toFixed(2)}Gi
-                          </span>
+                          <span className="ml-auto tabular-nums text-muted-foreground shrink-0">{podAmounts(pod)}</span>
+                          {podCost(pod, money) && <span className="tabular-nums font-medium shrink-0">{podCost(pod, money)}</span>}
                           {(pod.requests?.gpu || 0) > 0 && (
                             <Badge
                               variant="outline"

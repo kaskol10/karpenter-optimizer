@@ -10,9 +10,8 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { perMonth, whatIfOptions } from '../lib/capacityWhatIf';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, ageText, costOf, matchingPods, monthly, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from '../lib/nodes';
+import { SORTS, ageText, costOf, matchingPods, monthly, podAmounts, podCost, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from '../lib/nodes';
 import { WHY_NOTE, spareNodes, whyNodes } from '../lib/nodeWhy';
-import { amount } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
@@ -51,17 +50,18 @@ function Legend() {
   );
 }
 
-function Pods({ node, id }) {
+function Pods({ node, id, money }) {
   const [all, setAll] = useState(false);
   const pods = podsByRequest(node);
   return (
     <div id={id} className="col-span-2 rounded-md bg-muted/50 p-3 lg:col-span-5">
       <ul className="grid gap-x-8 gap-y-1.5 text-xs lg:grid-cols-2" aria-label={`Pods on ${shortName(node.name)}`}>
         {(all ? pods : pods.slice(0, LIST)).map((p) => (
-          <li key={`${p.namespace}/${p.name}`} className="flex items-baseline justify-between gap-3">
+          <li key={`${p.namespace}/${p.name}`} className="flex flex-wrap items-baseline justify-between gap-x-3 sm:flex-nowrap">
             <span className="min-w-0 break-all">{p.namespace}/{p.name}</span>
-            <span className="shrink-0 text-right tabular-nums text-muted-foreground">
-              {p.usage && `${amount(p.usage.cpuCores)} of `}{amount(p.requests.cpuCores)} CPU, {p.usage && `${amount(p.usage.memoryGiB)} of `}{amount(p.requests.memoryGiB)} GiB
+            <span className="ml-auto shrink-0 text-right tabular-nums text-muted-foreground">
+              {podAmounts(p)}
+              {podCost(p, money) && <span className="ml-2 font-medium text-foreground sm:ml-0 sm:block">{podCost(p, money)}<span className="sr-only sm:not-sr-only"> a month</span></span>}
             </span>
           </li>
         ))}
@@ -109,7 +109,7 @@ function NodeRow({ node, why, money, text, link }) {
         {plural(node.podCount, 'pod')}<ChevronDown className={cn('h-3.5 w-3.5', open && 'rotate-180')} aria-hidden="true" />
       </button>
       <p className="hidden text-right tabular-nums lg:block">{price}</p>
-      {open && <Pods node={node} id={id} />}
+      {open && <Pods node={node} id={id} money={money} />}
     </li>
   );
 }

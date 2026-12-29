@@ -70,6 +70,25 @@ describe('Topology usage, blast radius and node actions', () => {
     expect(await screen.findByText(/Usage: live from metrics-server/)).toBeInTheDocument();
   });
 
+  test('a node says what it costs, and each pod its use and its part of the cost', async () => {
+    topology = {
+      ...topology,
+      nodes: withUsage.map((n) => (n.name !== 'ip-10-0-4-12' ? n : {
+        ...n, costPerHour: 1, costSource: 'spot-estimate', gpuCapacity: 0, gpuPods: 0, podCount: 1,
+        pods: [{ namespace: 'prod', name: 'api-a', requests: { cpuCores: 1, memoryGiB: 2 }, usage: { cpuCores: 0.25, memoryGiB: 1 }, costPerMonth: 400 }],
+      })),
+    };
+    setUrl('?tab=topology&zoom=node&at=ip-10-0-4-12');
+    render(<TopologyView />);
+    expect(await screen.findByText('$730.00 a month')).toBeInTheDocument();
+    expect(screen.getByText(/\(estimated\)\. Pods hold \$400\.00 of it .* \$330\.00 is free room\./)).toBeInTheDocument();
+    expect(screen.getByText(': used of requested, cost a month')).toBeInTheDocument();
+    expect(screen.getByText('0.25 of 1 cores')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Drill into node' }));
+    expect(screen.getByText('0.25 of 1 CPU, 1 of 2 GiB')).toBeInTheDocument();
+    expect(screen.getAllByText('$400.00')).toHaveLength(2);
+  });
+
   test('blast radius: counted at the Cluster level, named on the node', async () => {
     render(<TopologyView />);
     const summary = await screen.findByText('1 workload has every replica in one place');

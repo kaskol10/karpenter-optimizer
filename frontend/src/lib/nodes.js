@@ -107,5 +107,34 @@ export function podsByRequest(node) {
   return [...node.pods].sort((a, b) => share(b) - share(a) || podKey(a).localeCompare(podKey(b)));
 }
 
+// podUse is one resource of a pod: what it really uses, when measured, of what
+// it requests.
+export const podUse = (pod, field) => `${pod.usage ? `${amount(pod.usage[field] || 0)} of ` : ''}${amount(pod.requests?.[field] || 0)}`;
+
+export const podAmounts = (pod) => `${podUse(pod, 'cpuCores')} CPU, ${podUse(pod, 'memoryGiB')} GiB`;
+
+// podCost is the part of its node's price that a pod holds in a month, '' when
+// there is none.
+export function podCost(pod, money) {
+  if (pod.costPerMonth == null) return '';
+  return pod.costPerMonth > 0 && pod.costPerMonth < 0.01 ? `<${money(0.01)}` : money(pod.costPerMonth);
+}
+
+// nodeMoney is the price of a node in a month, and how much of it no pod holds.
+export function nodeMoney(node, money) {
+  const cost = monthly(node);
+  if (cost === null) return { cost: 'No price', rest: '' };
+  const priced = node.pods.filter((p) => p.costPerMonth != null);
+  if (priced.length === 0 || node.podCount > node.pods.length) return { cost: `${money(cost)} a month`, rest: '' };
+  const held = priced.reduce((sum, p) => sum + p.costPerMonth, 0);
+  const free = money(Math.max(cost - held, 0));
+  return {
+    cost: `${money(cost)} a month`,
+    rest: node.gpuCapacity > 0
+      ? `Pods with a GPU hold ${money(held)} of it, ${free} is for GPU room nobody asked for.`
+      : `Pods hold ${money(held)} of it by what they request, or use when that is more. ${free} is free room.`,
+  };
+}
+
 // busyText is how much of a day the GPUs of a node were working.
 export const busyText = (percentage) => (percentage < 1 ? 'less than 1%' : `${Math.round(percentage)}%`);

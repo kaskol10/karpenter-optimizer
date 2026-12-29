@@ -203,11 +203,11 @@ func TestExplainNodeText(t *testing.T) {
 		GPUCapacity: 1, GPUModel: "A10G", GPUPods: 1, GPUMemTotalMiB: 24 * 1024, GPUMemAllocatedMiB: 12 * 1024,
 		CostPerHour: of(0.5), CostSource: string(recommender.PricingSourceSpotMarket), Interruption: &NodeInterruption{Label: ">20%"},
 		Taints: []kubernetes.Taint{{Key: "gpu", Effect: "NoSchedule"}},
-		Pods:   []TopologyPod{{Namespace: "ml", Name: "llm-0", Requests: TopologyPodResources{CPUCores: 2, MemoryGiB: 8, GPU: 1}}, {Name: "agent", WorkloadType: "daemonset"}},
+		Pods:   []TopologyPod{{Namespace: "ml", Name: "llm-0", Requests: TopologyPodResources{CPUCores: 2, MemoryGiB: 8, GPU: 1}, CostPerMonth: of(182.5)}, {Name: "agent", WorkloadType: "daemonset"}},
 	}
 	wantAll(t, explainNodeText(n, []AttentionItem{{Severity: "warning", Title: "Cannot be removed", Evidence: []string{"A budget blocks it."}}}, "$", now, noLink),
 		"NodePool gpu, up for 9 days", "[warning] Cannot be removed. A budget blocks it.", "cordoned", "1 x A10G, used by 1 pod, 12 of 24 GiB",
-		"$0.500 an hour (current Spot market price)", ">20%", "Taints: gpu:NoSchedule", "Pods: 1, plus 1 from DaemonSets", "ml/llm-0: 2.00 cores, 8.0 GiB, 1 GPU")
+		"$0.500 an hour, about $365 a month (current Spot market price)", ">20%", "Taints: gpu:NoSchedule", "Pods: 1, plus 1 from DaemonSets", "ml/llm-0: 2.00 cores, 8.0 GiB, 1 GPU, holds about $182.50 a month")
 }
 
 func TestSavingsText(t *testing.T) {
