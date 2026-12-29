@@ -66,7 +66,7 @@ describe('ModelRow', () => {
       gateway: { model: 'meta-llama/llama-3.3-70b-instruct', teams: 2, apps: 1, requestsPerSec: 4.25, errorRatePct: 0.3 },
       onOpenGateway,
     });
-    expect(screen.getByText(/· 2 teams · 1 app · 4.3 req\/s · 0.3% errors/)).toBeInTheDocument();
+    expect(screen.getByText(/· 2 teams · 1 app · 4.3 req\/s · 0.3% errors since the gateway started/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open gateway' }));
     expect(onOpenGateway).toHaveBeenCalled();
   });

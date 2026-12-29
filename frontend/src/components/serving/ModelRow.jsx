@@ -65,7 +65,7 @@ function GatewayLine({ gateway, onOpenGateway }) {
   if (gateway.teams > 0) parts.push(plural(gateway.teams, 'team'));
   if (gateway.apps > 0) parts.push(plural(gateway.apps, 'app'));
   if (gateway.requestsPerSec != null) parts.push(`${gateway.requestsPerSec.toFixed(1)} req/s`);
-  if (gateway.errorRatePct != null) parts.push(`${gateway.errorRatePct.toFixed(1)}% errors`);
+  if (gateway.errorRatePct != null) parts.push(`${gateway.errorRatePct.toFixed(1)}% errors since the gateway started`);
   return (
     <div className="flex flex-wrap items-center gap-x-2 border-t px-3 py-1.5 text-xs text-muted-foreground">
       <Waypoints className="h-3.5 w-3.5" aria-hidden="true" />

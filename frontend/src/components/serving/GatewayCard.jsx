@@ -21,6 +21,9 @@ export const SPLIT_DIMS = [
 
 const splitDimFor = (key) => SPLIT_DIMS.find((d) => d.key === key) || SPLIT_DIMS[0];
 
+// The latencies come from counters that never forget.
+const SINCE_START = "Over all requests since the gateway's pods started, not only the last ones.";
+
 // errorTile is the share of requests that failed lately. The counters of the
 // gateway go back to the start of its pods, which says little about now.
 function errorTile({ recent }) {
@@ -66,8 +69,8 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
     { label: 'Queued', tip: 'Requests held in the gateway admission queue, waiting to be forwarded to a backend. Consistently > 0 means backends can\'t keep up.', value: gateway.admissionQueued, num: true, warn: (gateway.admissionQueued ?? 0) > 0 },
     { label: '503 rejections', tip: 'Requests rejected with HTTP 503 by the gateway admission control (rate/limit exceeded).', value: gateway.admissionRejected, num: true, warn: (gateway.admissionRejected ?? 0) > 0 },
     errorTile(gateway),
-    { label: 'E2E p95', tip: '95th-percentile end-to-end request latency (model inference + gateway). Worst case across replicas.', value: gateway.e2eP95Seconds != null ? `${gateway.e2eP95Seconds.toFixed(2)}s` : 'n/a' },
-    { label: 'Overhead p95', tip: '95th-percentile time the gateway itself spent processing a request (routing/auth/billing), excluding model inference. High values point at the gateway, not the model.', value: gateway.overheadP95Seconds != null ? `${gateway.overheadP95Seconds.toFixed(3)}s` : 'n/a' },
+    { label: 'E2E p95 (all)', tip: `95th-percentile end-to-end request latency (model inference + gateway). Worst case across replicas. ${SINCE_START}`, value: gateway.e2eP95Seconds != null ? `${gateway.e2eP95Seconds.toFixed(2)}s` : 'n/a' },
+    { label: 'Overhead p95 (all)', tip: `95th-percentile time the gateway itself spent processing a request (routing/auth/billing), excluding model inference. High values point at the gateway, not the model. ${SINCE_START}`, value: gateway.overheadP95Seconds != null ? `${gateway.overheadP95Seconds.toFixed(3)}s` : 'n/a' },
     { label: 'Requests/s', tip: 'Gateway-wide request rate, derived from counter diffs between probes.', value: gateway.requestsPerSec != null ? gateway.requestsPerSec.toFixed(1) : 'n/a' },
   ];
 
@@ -107,7 +110,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
 
       {hasBreakdown && (
         <>
-          <div className="mb-2 flex items-center gap-3">
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
             <div className="flex items-center gap-1">
               {(['apps', 'models', 'flow']).map((v) => (
                 <button
@@ -158,8 +161,8 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
                       <th className="py-1 pr-2 text-right">Req/s</th>
                       <th className="py-1 pr-2 text-right">Req total</th>
                       <th className="py-1 pr-2 text-right" title="Failed requests as a share of all since the gateway's pods started">Err % (all)</th>
-                      <th className="py-1 pr-2 text-right" title="p95 end-to-end latency (model + gateway)">E2E p95</th>
-                      <th className="py-1 pr-2 text-right" title="p95 time to first token">TTFT p95</th>
+                      <th className="py-1 pr-2 text-right" title={`p95 end-to-end latency (model + gateway). ${SINCE_START}`}>E2E p95 (all)</th>
+                      <th className="py-1 pr-2 text-right" title={`p95 time to first token. ${SINCE_START}`}>TTFT p95 (all)</th>
                       <th className="py-1 pr-2 text-right">Tokens/s</th>
                       <th className="py-1 text-right" title="Cumulative spend (USD)">Spend</th>
                     </tr>
