@@ -18,6 +18,12 @@ import (
 
 const (
 	costSampleInterval = 30 * time.Minute
+	// A sample counts for the time since the one before, so that a restart
+	// loses nothing. After a longer gap nobody knows what was there.
+	costSampleMax = time.Hour
+	// costSampleSoon is how long after a start an overdue sample waits: what it
+	// needs is still being read.
+	costSampleSoon = 2 * time.Minute
 	// A sample asks for the prices of volumes and the usage if nobody did
 	// lately. Both can take minutes, so an incomplete one is tried again.
 	costSampleTries = 6
@@ -93,25 +99,46 @@ func newCostHistory(cfg *config.Config) (store costhistory.Store, durable bool) 
 }
 
 // startCostSampler records what everything costs every half hour until ctx
-// ends. Each sample stands for the half hour before it.
+// ends. Each sample stands for the time since the one before, also when another
+// process took that one.
 func (s *Server) startCostSampler(ctx context.Context) {
 	if s.k8sClient == nil || s.costHistory == nil {
 		return
 	}
 	go func() {
-		ticker := time.NewTicker(costSampleInterval)
-		defer ticker.Stop()
+		started := time.Now()
+		wait := s.firstCostSample(started)
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
-				if err := retry(ctx, costSampleTries, costSampleRetry, func() error { return s.sampleCosts(ctx) }); err != nil && ctx.Err() == nil {
-					log.Printf("cost history: this half hour is not recorded: %v", err)
-				}
+			case <-time.After(wait):
 			}
+			if err := retry(ctx, costSampleTries, costSampleRetry, func() error { return s.sampleCosts(ctx, started) }); err != nil && ctx.Err() == nil {
+				log.Printf("cost history: this half hour is not recorded yet: %v", err)
+			}
+			wait = costSampleInterval
 		}
 	}()
+}
+
+// firstCostSample is how long to wait after a start: until half an hour after
+// the last sample.
+func (s *Server) firstCostSample(now time.Time) time.Duration {
+	last, err := s.costHistory.Last()
+	if err != nil || last.IsZero() {
+		return costSampleInterval
+	}
+	return min(max(last.Add(costSampleInterval).Sub(now), costSampleSoon), costSampleInterval)
+}
+
+// uncounted is the time before now that no sample stands for yet: since the
+// last one, or since started when there is none, up to costSampleMax.
+func uncounted(last, started, now time.Time) time.Duration {
+	if last.IsZero() {
+		last = started
+	}
+	return min(max(now.Sub(last), 0), costSampleMax)
 }
 
 // retry calls do until it works, at most tries times, and returns its last
@@ -132,8 +159,8 @@ func retry(ctx context.Context, tries int, wait time.Duration, do func() error) 
 }
 
 // sampleCosts records one sample, or says why it cannot. An incomplete report
-// would look like a change of the cost later.
-func (s *Server) sampleCosts(ctx context.Context) error {
+// would look like a change of the cost later. started is when this process did.
+func (s *Server) sampleCosts(ctx context.Context, started time.Time) error {
 	report, err := s.costReport(ctx)
 	if err != nil {
 		return err
@@ -144,7 +171,30 @@ func (s *Server) sampleCosts(ctx context.Context) error {
 	if report.UsageSource == "" && s.config.PrometheusURL != "" {
 		return errors.New(noUsageNote(s.config))
 	}
-	return s.costHistory.Add(costRows(report, time.Now(), costSampleInterval))
+	last, err := s.costHistory.Last()
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	d := uncounted(last, started, now)
+	if d < time.Minute { // another replica was just here
+		return nil
+	}
+	return s.costHistory.Add(now, splitCostRows(report, now, d))
+}
+
+// splitCostRows is costRows for the d before now, each day with its part.
+func splitCostRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
+	midnight := now.UTC().Truncate(24 * time.Hour)
+	today := now.Sub(midnight)
+	if today >= d {
+		return costRows(r, now, d)
+	}
+	rows := costRows(r, midnight.Add(-time.Second), d-today)
+	if today > 0 {
+		rows = append(rows, costRows(r, now, today)...)
+	}
+	return rows
 }
 
 // costRows is what a report costs over d, on the day of now.

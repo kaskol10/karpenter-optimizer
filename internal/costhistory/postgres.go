@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS cost_daily (
     units     DOUBLE PRECISION NOT NULL DEFAULT 0,
     PRIMARY KEY (day, kind, namespace, name)
 );
+ALTER TABLE cost_daily ADD COLUMN IF NOT EXISTS counted_until TIMESTAMPTZ;
 `
 
 // NewPostgres connects to the DSN and ensures the schema exists. It returns
@@ -44,18 +45,19 @@ func NewPostgres(ctx context.Context, dsn string, retention time.Duration) (*Pos
 }
 
 // Add implements Store, all rows or none.
-func (p *PostgresStore) Add(rows []Row) error {
+func (p *PostgresStore) Add(at time.Time, rows []Row) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	batch := &pgx.Batch{}
 	for _, r := range rows {
 		batch.Queue(`
-            INSERT INTO cost_daily (day, kind, namespace, name, cost, units)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO cost_daily (day, kind, namespace, name, cost, units, counted_until)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT (day, kind, namespace, name) DO UPDATE SET
                 cost = cost_daily.cost + excluded.cost,
-                units = cost_daily.units + excluded.units`,
-			r.Day, r.Kind, r.Namespace, r.Name, r.Cost, r.Units)
+                units = cost_daily.units + excluded.units,
+                counted_until = GREATEST(cost_daily.counted_until, excluded.counted_until)`,
+			r.Day, r.Kind, r.Namespace, r.Name, r.Cost, r.Units, at)
 	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -72,6 +74,17 @@ func (p *PostgresStore) Add(rows []Row) error {
 	cutoff := p.now().UTC().Add(-p.retention).Format(DayLayout)
 	_, _ = p.pool.Exec(ctx, `DELETE FROM cost_daily WHERE day < $1`, cutoff)
 	return nil
+}
+
+// Last implements Store.
+func (p *PostgresStore) Last() (time.Time, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var at *time.Time
+	if err := p.pool.QueryRow(ctx, `SELECT max(counted_until) FROM cost_daily`).Scan(&at); err != nil || at == nil {
+		return time.Time{}, err
+	}
+	return *at, nil
 }
 
 // Rows implements Store.
