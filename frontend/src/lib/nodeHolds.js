@@ -3,13 +3,14 @@
 
 // Karpenter does not touch a node held by one of these, not even an almost
 // empty one. The others only rule out swapping it for something cheaper.
-const STUCK = ['budget', 'annotation', 'blocked', 'policy'];
+const STUCK = ['budget', 'annotation', 'blocked', 'restless', 'policy'];
 
 // The order is the order of the page: what somebody can change comes first.
 export const REASONS = [
   { id: 'budget', title: 'A disruption budget allows no evictions', text: 'Karpenter does not move a pod when its PodDisruptionBudget allows none. A budget for a single pod often never does. If a short restart is fine, loosen it.' },
   { id: 'annotation', title: 'A pod asks not to be moved', text: 'It carries karpenter.sh/do-not-disrupt. Right for a job that must finish, but a pod that never ends keeps its node for good.' },
   { id: 'blocked', title: 'Something else blocks them', text: 'In Karpenter’s own words.' },
+  { id: 'restless', title: 'Pods start on them all the time', text: 'Karpenter only looks at a node after a while without a pod that starts or ends: consolidateAfter in the NodePool. A CronJob that runs every minute keeps a node for good. Make that time shorter than the pause between the jobs, or run them less often.' },
   { id: 'policy', title: 'The NodePool has consolidation off', text: 'Karpenter does not look for savings there. It is set under spec.disruption of the NodePool.' },
   { id: 'spot-off', title: 'Swapping Spot for cheaper Spot is off', text: 'Karpenter can still remove these nodes when their pods fit on others. It does not look for a cheaper Spot type: that is its feature gate SpotToSpotConsolidation.' },
   { id: 'spot-choice', title: 'Too few cheaper Spot types to choose from', text: 'Karpenter wants many cheaper types before it swaps one Spot node for another. Let the NodePool use more types.' },
@@ -35,6 +36,14 @@ export function groupByReason(nodes) {
 export function totals(nodes) {
   const stuck = nodes.filter(isStuck);
   return { nodes: nodes.length, stuck: stuck.length, cost: sum(nodes, 'costPerMonth'), stuckCost: sum(stuck, 'costPerMonth'), stuckFree: sum(stuck, 'freePerMonth') };
+}
+
+// holdLines is what holds a node, a line each. Workloads that start all the
+// time share one line, after what was counted.
+export function holdLines(holds) {
+  const restless = holds.filter((h) => h.kind === 'restless');
+  const lines = holds.filter((h) => h.kind !== 'restless').map(holdText).filter(Boolean);
+  return restless.length > 0 ? [...lines, restless[0].message, `Most often: ${restless.map(holdText).join(', ')}`] : lines;
 }
 
 // holdText names what holds a node: the budget or pod, else what Karpenter

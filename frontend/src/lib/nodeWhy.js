@@ -20,7 +20,7 @@ function keptBy(costs) {
   return out;
 }
 
-const HOLDS = { budget: 'the disruption budget', annotation: 'a pod that asks not to be moved:', policy: 'its NodePool: consolidation is off' };
+const HOLDS = { budget: 'the disruption budget', annotation: 'a pod that asks not to be moved:', policy: 'its NodePool: consolidation is off', restless: 'the pods that start on it all the time:' };
 
 function stays(held) {
   if (!held) return '';

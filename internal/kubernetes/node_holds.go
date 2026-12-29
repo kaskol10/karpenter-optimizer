@@ -16,6 +16,7 @@ const (
 	HoldBudget     = "budget"      // a PodDisruptionBudget allows no eviction
 	HoldAnnotation = "annotation"  // karpenter.sh/do-not-disrupt
 	HoldBlocked    = "blocked"     // any other DisruptionBlocked
+	HoldRestless   = "restless"    // pods start on it all the time (RestlessHolds)
 	HoldPolicy     = "policy"      // the NodePool turns consolidation off
 	HoldSpotOff    = "spot-off"    // swapping Spot for cheaper Spot is off
 	HoldSpotChoice = "spot-choice" // too few cheaper Spot types to choose from
@@ -30,13 +31,13 @@ const holdMaxAge = 2 * time.Hour
 // NodeHold is one reason Karpenter gave for not removing or replacing a node.
 type NodeHold struct {
 	Kind string `json:"kind"`
-	// Object is the PodDisruptionBudget or pod that holds the node
+	// Object is the PodDisruptionBudget, pod or CronJob that holds the node
 	// (namespace/name), empty for reasons about the node itself.
 	Object string `json:"object,omitempty"`
 	// Covers is how many pods the budget is for. A budget for one pod that
 	// must stay up can never allow an eviction.
 	Covers   *int   `json:"covers,omitempty"`
-	Message  string `json:"message"` // as Karpenter wrote it
+	Message  string `json:"message"` // as Karpenter wrote it, except for HoldRestless
 	LastSeen string `json:"lastSeen"`
 }
 

@@ -408,7 +408,7 @@ func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
 // stepsToFree is what has to change before Karpenter can remove the nodes;
 // empty when nothing known holds them.
 func stepsToFree(nodes []string, held []HeldNode) string {
-	budgets, annotated, pools := map[string]bool{}, false, map[string]bool{}
+	budgets, annotated, pools, restless := map[string]bool{}, false, map[string]bool{}, map[string]bool{}
 	for _, n := range held {
 		if !slices.Contains(nodes, n.Name) {
 			continue
@@ -421,6 +421,8 @@ func stepsToFree(nodes []string, held []HeldNode) string {
 				annotated = true
 			case h.Kind == kubernetes.HoldPolicy:
 				pools[n.NodePool] = true
+			case h.Kind == kubernetes.HoldRestless:
+				restless[n.NodePool] = true
 			}
 		}
 	}
@@ -433,6 +435,9 @@ func stepsToFree(nodes []string, held []HeldNode) string {
 	}
 	if len(pools) > 0 {
 		steps = append(steps, "Turn on consolidation in NodePool "+names(sortedKeysOf(pools))+".")
+	}
+	if len(restless) > 0 {
+		steps = append(steps, "Shorten consolidateAfter in NodePool "+names(sortedKeysOf(restless))+" to less than the time between the pods that start there, or start them less often.")
 	}
 	return strings.Join(steps, " ")
 }
@@ -470,7 +475,7 @@ func whatKeeps(nodes []string, held []HeldNode, onlyHeld bool) []string {
 // whatHolds says what keeps Karpenter from touching a node at all; empty when
 // nothing does.
 func whatHolds(n HeldNode) string {
-	var budgets, pods []string
+	var budgets, pods, restless []string
 	policy, blocked := false, false
 	for _, h := range n.Holds {
 		switch {
@@ -484,6 +489,8 @@ func whatHolds(n HeldNode) string {
 			pods = append(pods, h.Object)
 		case h.Kind == kubernetes.HoldPolicy:
 			policy = true
+		case h.Kind == kubernetes.HoldRestless:
+			restless = append(restless, h.Object)
 		case h.Kind == kubernetes.HoldBudget || h.Kind == kubernetes.HoldAnnotation || h.Kind == kubernetes.HoldBlocked:
 			blocked = true
 		}
@@ -501,6 +508,9 @@ func whatHolds(n HeldNode) string {
 	}
 	if policy {
 		why = append(why, "its NodePool, which has consolidation off")
+	}
+	if len(restless) > 0 {
+		why = append(why, "the pods that start on it all the time ("+names(restless)+"), as Karpenter first waits for a while without a change")
 	}
 	if len(why) == 0 && blocked {
 		why = append(why, "something that blocks its disruption")

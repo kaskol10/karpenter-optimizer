@@ -105,6 +105,11 @@ func TestSpareSaving(t *testing.T) {
 	if how := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, held).How; how != "Let its pods move: Karpenter then removes the node." {
 		t.Errorf("a node that nothing holds: %q", how)
 	}
+	busy := []HeldNode{{Name: "web-2", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldRestless, Object: "ci/poll"}, {Kind: kubernetes.HoldRestless, Object: "ci/sync"}}}}
+	restless := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, busy)
+	if !strings.HasPrefix(restless.How, "Shorten consolidateAfter in NodePool web to less than") || restless.Mind[0] != "Node web-2 of NodePool web stays because of the pods that start on it all the time (ci/poll, ci/sync), as Karpenter first waits for a while without a change." {
+		t.Errorf("a node with a job every minute: %+v", restless)
+	}
 	// Right-sizing alone does not free a node that is held.
 	in.requests = &RequestReport{Days: 5, SpareNow: NodesToSpare{Nodes: 1, Names: []string{"web-3"}}, SpareAfter: NodesToSpare{Nodes: 3, CostPerMonth: 150, Names: []string{"web-1.region.compute.internal", "web-2", "web-3"}}}
 	if got := listSavings(in); len(got) != 1 || got[0].Kind != "right-size" || len(got[0].Mind) != 2 || !strings.HasPrefix(got[0].Mind[1], "Node web-1 of NodePool web stays because of ") {

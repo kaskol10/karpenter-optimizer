@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { groupByReason, holdText, isStuck, totals } from './nodeHolds';
+import { groupByReason, holdLines, holdText, isStuck, totals } from './nodeHolds';
 
 const nodes = [
   { name: 'a', why: 'fits', costPerMonth: 50, freePerMonth: 5, holds: [] },
@@ -29,4 +29,13 @@ test('what holds a node', () => {
   expect(holdText({ kind: 'annotation', object: 'ops/job-1' })).toBe('ops/job-1');
   expect(holdText({ kind: 'other', message: 'Something new' })).toBe('Something new');
   expect(holdText({ kind: 'spot-off', message: 'SpotToSpotConsolidation is disabled' })).toBe('');
+});
+
+test('jobs that start all the time share a line', () => {
+  const message = '120 pods started on it';
+  expect(holdLines([
+    { kind: 'restless', object: 'ci/poll', message }, { kind: 'budget', object: 'shop/db', covers: 1 }, { kind: 'spot-off', message: 'off' }, { kind: 'restless', object: 'ci/sync', message },
+  ])).toEqual(['shop/db (for 1 pod)', message, 'Most often: ci/poll, ci/sync']);
+  expect(holdLines([])).toEqual([]);
+  expect(isStuck({ why: 'restless' })).toBe(true);
 });
