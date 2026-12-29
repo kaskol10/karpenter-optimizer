@@ -167,6 +167,8 @@ type Server struct {
 	requests     requestsCache
 	// traffic is what pods received over days; nil without PROMETHEUS_URL.
 	traffic *trafficHistory
+	// gpuHistory is how much the GPUs worked by hour; nil without PROMETHEUS_URL.
+	gpuHistory *gpuHistory
 }
 
 // learningAgent returns the process-wide LearningAgent, constructing it (once)
@@ -299,6 +301,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.volumeUsage = prom
 		server.usageHistory = &usageHistory{reader: prom, store: newUsageDayStore(cfg)}
 		server.traffic = &trafficHistory{reader: prom}
+		server.gpuHistory = &gpuHistory{reader: prom}
 	}
 	if k8sClient != nil && server.placementWindow > 0 {
 		server.placementHistory = placementhistory.New(server.placementWindow, placementKeyEvery)
@@ -562,6 +565,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/storage", s.getStorage)
 		protected.GET("/costs", s.getCosts)
 		protected.GET("/costs/history", s.getCostHistory)
+		protected.GET("/costs/gpu-hours", s.getGPUHours)
 		protected.GET("/requests", s.getRequests)
 		protected.GET("/history", s.getHistory)
 		protected.GET("/footprint", s.getFootprint)
