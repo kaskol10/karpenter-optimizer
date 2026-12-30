@@ -65,10 +65,13 @@ func (s *Server) buildAlertSnapshot(ctx context.Context, disruptions []kubernete
 	// Serving: KV-cache max + longest offline, from the serving history store.
 	if s.servingHistoryStore != nil {
 		window := historyWindowFromEnv()
+		// A pod without a sample for a few intervals is gone. The store keeps
+		// its last ones for hours, and they say nothing about now.
+		stale := now.Add(-max(3*historyIntervalFromEnv(), 3*time.Minute)).Unix()
 		for _, key := range s.servingHistoryStore.Pods() {
 			ns, name := splitPodKey(key)
 			series := s.servingHistoryStore.Series(ns, name, window)
-			if len(series) == 0 {
+			if len(series) == 0 || series[len(series)-1].Unix < stale {
 				continue
 			}
 			snap.HasServingPods = true
@@ -76,11 +79,11 @@ func (s *Server) buildAlertSnapshot(ctx context.Context, disruptions []kubernete
 			if latest.KVCachePercent != nil && *latest.KVCachePercent > snap.ServingKVCacheMax {
 				snap.ServingKVCacheMax = *latest.KVCachePercent
 			}
-			if !latest.Online {
+			if !latest.Online && !latest.NoOutage {
 				// Walk the trailing offline run to size the offline duration.
 				cutoff := series[len(series)-1].Unix
 				for i := len(series) - 1; i >= 0; i-- {
-					if series[i].Online {
+					if series[i].Online || series[i].NoOutage {
 						break
 					}
 					cutoff = series[i].Unix
