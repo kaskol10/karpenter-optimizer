@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/karpenter-optimizer/internal/awspricing"
+	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/litellm"
 	"github.com/karpenter-optimizer/internal/llmhealth"
 	"github.com/karpenter-optimizer/internal/placementhistory"
@@ -579,6 +580,8 @@ func (s *Server) mcpInferenceStatus(ctx context.Context, in inferenceStatusArgs)
 	currency := recommender.CurrencySymbol(s.config)
 	text, err := inferenceText(pods, gateway, in.Model, currency, s.link)
 	if err == nil {
+		waiting, _ := s.k8sClient.WaitingLLMPods(ctx)
+		text = waitingText(waiting, in.Model) + text
 		models, loading := s.modelUsage(pods)
 		text += modelUsageText(models, currency, in.Model)
 		if loading {
@@ -589,6 +592,29 @@ func (s *Server) mcpInferenceStatus(ctx context.Context, in inferenceStatusArgs)
 		text += "The gateway could not be checked: " + gatewayErr.Error() + "\n"
 	}
 	return text, err
+}
+
+// waitingText names the LLM servers that do not run yet.
+func waitingText(waiting []kubernetes.WaitingLLMPod, model string) string {
+	var noNode, starting []string
+	for _, p := range waiting {
+		name := p.Namespace + "/" + p.Name
+		switch {
+		case !strings.Contains(strings.ToLower(name), strings.ToLower(model)):
+		case p.NoNode:
+			noNode = append(noNode, name)
+		default:
+			starting = append(starting, name)
+		}
+	}
+	text := ""
+	if len(noNode) > 0 {
+		text += fmt.Sprintf("Waiting for a node: %s. That is normal while GPU nodes are stopped on purpose, such as at night.\n", names(noNode))
+	}
+	if len(starting) > 0 {
+		text += fmt.Sprintf("Being started on their node: %s.\n", names(starting))
+	}
+	return text
 }
 
 func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, model, currency string, link func(string) string) (string, error) {
@@ -642,7 +668,7 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 	if model != "" && shown == 0 {
 		return "", fmt.Errorf("no LLM server matches %q; there are %d in the cluster", model, len(pods))
 	}
-	head := "No vLLM or SGLang servers found in the cluster.\n"
+	head := "No vLLM or SGLang server runs in the cluster now.\n"
 	if shown > 0 {
 		head = fmt.Sprintf("%s, %d not answering", count(shown, "LLM server"), down)
 		if starting > 0 {

@@ -14,6 +14,7 @@ import (
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/costhistory"
 	"github.com/karpenter-optimizer/internal/recommender"
+	"github.com/karpenter-optimizer/internal/usage"
 )
 
 const (
@@ -226,7 +227,36 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 	}
 	add(costhistory.Free, "", "", other.CostPerMonth, float64(other.Nodes))
 	add(costhistory.Unsplit, "", "", r.UnsplitPerMonth, 0)
+	if g := r.GPU; g != nil && g.GPUs > 0 && g.CostPerMonth > 0 {
+		rows = append(rows,
+			costhistory.Row{Day: day, Kind: costhistory.GPU, Name: costhistory.GPUMoney, Units: g.CostPerMonth / hoursPerMonth * hours},
+			costhistory.Row{Day: day, Kind: costhistory.GPU, Name: costhistory.GPUHours, Units: g.GPUs * hours})
+	}
 	return rows
+}
+
+// recordedGPUPrice is what a GPU cost an hour in the last days, 0 when none
+// was recorded. After a restart at night there is no GPU node to price.
+func (s *Server) recordedGPUPrice() float64 {
+	if s.costHistory == nil {
+		return 0
+	}
+	now := time.Now().UTC()
+	rows, err := s.costHistory.Rows(now.AddDate(0, 0, -usage.GPUHourDays).Format(costhistory.DayLayout), now.Format(costhistory.DayLayout))
+	if err != nil {
+		log.Printf("cost history: the price of the GPUs could not be read: %v", err)
+		return 0
+	}
+	sum := map[string]float64{}
+	for _, r := range rows {
+		if r.Kind == costhistory.GPU {
+			sum[r.Name] += r.Units
+		}
+	}
+	if sum[costhistory.GPUHours] <= 0 {
+		return 0
+	}
+	return sum[costhistory.GPUMoney] / sum[costhistory.GPUHours]
 }
 
 // getCostHistory godoc
@@ -384,7 +414,7 @@ func costPeriod(rows []costhistory.Row, hours map[string]float64, days []string)
 	}
 	by := map[moveKey][2]float64{}
 	for _, r := range rows {
-		if !in[r.Day] || r.Kind == costhistory.Hours {
+		if !in[r.Day] || r.Kind == costhistory.Hours || r.Kind == costhistory.GPU {
 			continue
 		}
 		perMonth := r.Cost / sampled * hoursPerMonth

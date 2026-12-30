@@ -458,9 +458,12 @@ Discovers in-cluster LLM serving pods (vLLM/sglang, matched by image or command)
       "cost": 168.5, "costPerMTok": 0.4, "currency": "USD"
     }
   ],
-  "modelsLoading": false
+  "modelsLoading": false,
+  "waiting": [{ "namespace": "prod", "name": "llama-70b-0", "noNode": true }]
 }
 ```
+
+`waiting` are the LLM servers that do not run yet. `noNode` is true while no node has taken the pod, which is normal when GPU nodes only run in working hours; otherwise it is being started on its node.
 
 `models` is what each model that runs now did in the last 7 days, from the counters of its servers in Prometheus (`PROMETHEUS_URL`, with vLLM or SGLang scraped; empty without). Tokens, requests and hours are measured. `cost` is estimated: the price of its replicas now for the hours they ran; it is left out when a replica has no price, and `costPerMTok` also without tokens. `inputTokens` include `cachedTokens`, those found in the prefix cache. It is read every 30 minutes; `modelsLoading` is true until the first time.
 

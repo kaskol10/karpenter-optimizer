@@ -35,6 +35,7 @@ const podKeyOf = (p) => `${p.namespace}/${p.name}`;
 // (expanding into its replica cards), or the flat replica grid (?view=replicas).
 function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) {
   const [pods, setPods] = useState(null);
+  const [waiting, setWaiting] = useState([]); // servers that do not run yet
   const [weeks, setWeeks] = useState({ models: [], loading: false }); // what each model did in the last 7 days
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -55,6 +56,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
     try {
       const response = await axios.get(`${API_URL}/api/v1/serving`);
       setPods(response.data.pods || []);
+      setWaiting(response.data.waiting || []);
       setWeeks({ models: response.data.models || [], loading: Boolean(response.data.modelsLoading) });
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Failed to fetch serving health');
@@ -276,6 +278,10 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
                 <p className="text-sm text-muted-foreground">Probing LLM servers...</p>
                 <SkeletonRows className="mt-6 w-full max-w-md" rows={3} />
               </div>
+            ) : pods.length === 0 && waiting.length > 0 ? (
+              <EmptyState icon={Server} title="No LLM server runs now">
+                <WaitingServers waiting={waiting} />
+              </EmptyState>
             ) : pods.length === 0 ? (
               <EmptyState
                 icon={Server}
@@ -284,6 +290,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
               />
             ) : (
               <>
+                {waiting.length > 0 && <WaitingServers waiting={waiting} />}
                 <TriageList
                   items={triage}
                   onOpenTopology={onOpenTopology}
@@ -321,6 +328,28 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// WaitingServers names the servers that do not run yet. Without it a cluster
+// whose GPU nodes stop at night looks like one without any LLM server.
+function WaitingServers({ waiting }) {
+  const list = (pods) => pods.map((p) => `${p.namespace}/${p.name}`).join(', ');
+  const noNode = waiting.filter((p) => p.noNode);
+  const starting = waiting.filter((p) => !p.noNode);
+  return (
+    <div className="mt-1 max-w-2xl space-y-1 break-words text-xs text-muted-foreground">
+      {noNode.length > 0 && (
+        <p>
+          <span className="font-medium text-foreground">{noNode.length === 1 ? '1 waits' : `${noNode.length} wait`} for a node:</span> {list(noNode)}. That is normal while GPU nodes are stopped on purpose, such as at night.
+        </p>
+      )}
+      {starting.length > 0 && (
+        <p>
+          <span className="font-medium text-foreground">{starting.length === 1 ? '1 is' : `${starting.length} are`} being started:</span> {list(starting)}.
+        </p>
+      )}
+    </div>
   );
 }
 

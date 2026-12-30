@@ -303,7 +303,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.volumeUsage = prom
 		server.usageHistory = &usageHistory{reader: prom, store: newUsageDayStore(cfg)}
 		server.traffic = &trafficHistory{reader: prom}
-		server.gpuHistory = &gpuHistory{reader: prom}
+		server.gpuHistory = &gpuHistory{reader: prom, recorded: server.recordedGPUPrice}
 		server.modelTokens = &modelTokenHistory{reader: prom}
 	}
 	if k8sClient != nil && server.placementWindow > 0 {

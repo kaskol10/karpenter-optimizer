@@ -158,7 +158,7 @@ func TestMCPTools(t *testing.T) {
 	text, _ = ask(t, session, "explain_storage", nil)
 	wantAll(t, text, "needs Prometheus", "no volumes with a disk", "/cluster/storage")
 	text, _ = ask(t, session, "inference_status", nil)
-	wantAll(t, text, "No vLLM or SGLang servers")
+	wantAll(t, text, "No vLLM or SGLang server runs")
 	// Without Karpenter there are still other savings to look for.
 	text, _ = ask(t, session, "find_savings", nil)
 	wantAll(t, text, "No saving found.", "NodePools were not compared")
