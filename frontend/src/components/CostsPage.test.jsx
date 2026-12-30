@@ -145,6 +145,28 @@ describe('CostsPage', () => {
     expect(screen.getAllByText('use not measured')).toHaveLength(3);
   });
 
+  test('who held it on the recorded days comes first when now is far from them', async () => {
+    const holders = [{ kind: 'workload', namespace: 'llm', name: 'big', costPerMonth: 700 }, { kind: 'free', costPerMonth: 200 }, { kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 60 }, { kind: 'volumes', namespace: 'shop', costPerMonth: 5 }, { kind: 'unsplit', costPerMonth: 35 }];
+    const recorded = { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 1000, holders };
+    axios.get.mockResolvedValue({ data: { ...data, recorded } });
+    const { unmount } = render(<CostsPage />);
+    const map = await screen.findByRole('group', { name: 'What the boxes show' });
+    expect(within(map).getByRole('button', { name: 'Jan 1 to Jan 7' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/What the cluster really ran at, \$1000\.00 a month/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Free room, nodes without a NodePool, $200.00 a month' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'llm, $700.00 a month' })); // gone now
+    expect(screen.getByText('llm: $700.00 a month')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'big, $700.00 a month' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All namespaces' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Now' }));
+    expect(screen.getByRole('button', { name: 'shop, $105.00 a month, 29% really used' })).toBeInTheDocument();
+    unmount();
+    window.history.replaceState(null, '', '/cluster/costs');
+    axios.get.mockResolvedValue({ data: { ...data, recorded: { ...recorded, costPerMonth: 220 } } });
+    render(<CostsPage />);
+    expect(await screen.findByRole('button', { name: 'Now' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('shows GPUs that did nothing apart', async () => {
     const llm = w('llm', 10, 0, { gpuIdlePerMonth: 990, costPerMonth: 1000, nodesPerMonth: 1000, gpuNodesPerMonth: 1000 });
     axios.get.mockResolvedValue({ data: { ...data, costPerMonth: 1200, usedPerMonth: 60, gpuIdlePerMonth: 990, namespaces: [...data.namespaces, { ...llm, name: 'models', unusedVolumes: 0, unusedVolumesPerMonth: 0, workloads: [llm] }] } });

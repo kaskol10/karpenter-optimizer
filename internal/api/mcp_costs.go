@@ -90,7 +90,8 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			}
 		}
 		idleText(&b, r, money)
-		b.WriteString("Who holds it, by namespace:\n")
+		heldText(&b, r.Recorded, money)
+		b.WriteString("Who holds it now, by namespace:\n")
 		var list []NamespaceCost
 		for _, ns := range r.Namespaces {
 			if ns.CostPerMonth+ns.UnusedVolumesPerMonth > 0 {
@@ -244,11 +245,35 @@ func gpuText(b *strings.Builder, g *GPUCost, money func(float64) string) {
 	b.WriteString("\n")
 }
 
+// ranOtherwise is when the last days really cost something else than the
+// cluster of now, because nodes come and go.
+func (r *CostReport) ranOtherwise() bool {
+	return r.Recorded != nil && math.Abs(r.Recorded.CostPerMonth-r.CostPerMonth) >= r.CostPerMonth*minPaceShare
+}
+
+// heldText names who held most of what the last days really cost. At night,
+// without the GPU nodes, those of now can be a small part of it.
+func heldText(b *strings.Builder, p *CostPeriod, money func(float64) string) {
+	if p == nil || len(p.Holders) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "Who held it on the %s recorded from %s to %s, at %s a month in all, the hours each was not there counted as free:\n", count(p.Days, "whole day"), p.From, p.To, money(p.CostPerMonth))
+	for _, h := range p.Holders[:min(len(p.Holders), maxHeld)] {
+		fmt.Fprintf(b, "- %s: %s (%s)\n", moveName(CostMove{Kind: h.Kind, Namespace: h.Namespace, Name: h.Name}), money(h.CostPerMonth), sharePercent(h.CostPerMonth, p.CostPerMonth))
+	}
+	if n := len(p.Holders) - maxHeld; n > 0 {
+		fmt.Fprintf(b, "- and %d more\n", n)
+	}
+}
+
+// maxHeld is how many of them it names.
+const maxHeld = 8
+
 // paceText says when the month at its current size is not what the cluster
 // really costs, because nodes come and go.
 func paceText(b *strings.Builder, r *CostReport, money func(float64) string) {
 	// The hours of a week of the GPU nodes say more than fewer days of all.
-	if p := r.Recorded; p != nil && (r.GPUPace == nil || p.Days >= costPeriodDays) && math.Abs(p.CostPerMonth-r.CostPerMonth) >= r.CostPerMonth*minPaceShare {
+	if p := r.Recorded; p != nil && (r.GPUPace == nil || p.Days >= costPeriodDays) && r.ranOtherwise() {
 		fmt.Fprintf(b, "It really ran at %s a month over the %s recorded from %s to %s, with the nodes that came and went.\n", money(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
 	}
 	if r.Recorded != nil && r.Recorded.Days >= costPeriodDays {

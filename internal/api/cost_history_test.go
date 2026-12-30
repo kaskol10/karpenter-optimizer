@@ -202,6 +202,11 @@ func TestRecordedPeriod(t *testing.T) {
 	if p == nil || p.Days != 2 || p.From != "2030-01-01" || p.To != "2030-01-02" || !near(p.CostPerMonth, 200) {
 		t.Errorf("recorded = %+v", p)
 	}
+	free := costhistory.Row{Day: "2030-01-02", Kind: costhistory.Free, Name: "general", Cost: 400.0 / hoursPerMonth * 24}
+	gpu := costhistory.Row{Day: "2030-01-02", Kind: costhistory.GPU, Name: costhistory.GPUMoney, Units: 99}
+	if p := recordedPeriod(append(rows, free, gpu)); len(p.Holders) != 2 || p.Holders[0].Name != "general" || !near(p.Holders[0].CostPerMonth, 200) || p.Holders[1] != (CostHolder{Kind: "workload", Namespace: "shop", Name: "web", CostPerMonth: p.Holders[1].CostPerMonth}) || !near(p.Holders[1].CostPerMonth, 200) {
+		t.Errorf("holders = %+v", p.Holders)
+	}
 }
 
 func TestRecordedCostsLeavesTodayAndOldDaysOut(t *testing.T) {

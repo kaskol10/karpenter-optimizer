@@ -335,6 +335,9 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	r.Currency = recommender.Currency(s.config)
 	r.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Recorded = s.recordedCosts(time.Now())
+	if r.Recorded != nil && !r.ranOtherwise() {
+		r.Recorded.Holders = nil // those of now say it, with how much is used
+	}
 	if r.carbon, r.carbonErr = s.carbonReport(nodes, time.Now()); r.carbon != nil {
 		r.carbon.CheckedAt = r.CheckedAt
 		if snap != nil {

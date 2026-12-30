@@ -22,9 +22,9 @@ export const totalOf = (ns) => ns.costPerMonth + ns.unusedVolumesPerMonth;
 export const notUsed = (c) => c.idlePerMonth + (c.gpuIdlePerMonth || 0);
 
 // PARTS is what a tile is filled with, from the bottom up.
-export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'orphan', 'free'];
+export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'held', 'orphan', 'free'];
 
-const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth });
+const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth, held: c.heldPerMonth });
 
 // sharedStarts is, by name, the start that another name has too, up to a dash:
 // "team-" of team-red and team-blue. Cut at the end they would all read "team-…".
@@ -139,6 +139,34 @@ export function workloadRows(data, { namespace = '', text = '', sort = 'cost' } 
     .filter((w) => by(w) > 0 && (!t || `${w.namespace}/${w.name}`.toLowerCase().includes(t)))
     .sort((a, b) => by(b) - by(a) || `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`));
 }
+
+// recordedCosts is who held what the last days really cost, in the shape of
+// /costs, for the map. null when the cluster of now says it well enough.
+export function recordedCosts({ recorded: r }) {
+  if (!r?.holders?.length) return null;
+  const byName = new Map();
+  const freeRoom = [];
+  r.holders.forEach((h) => {
+    if (h.kind === 'free') freeRoom.push({ nodePool: h.name || '', costPerMonth: h.costPerMonth });
+    else if (h.kind === 'unsplit') freeRoom.push({ nodePool: '', label: 'Nodes of unknown size', costPerMonth: h.costPerMonth });
+    else {
+      const name = h.namespace || '';
+      const ns = byName.get(name) || { name, workloads: [], costPerMonth: 0, heldPerMonth: 0, unusedVolumes: 0, unusedVolumesPerMonth: 0 };
+      if (h.kind === 'volumes') ns.unusedVolumesPerMonth += h.costPerMonth;
+      else {
+        ns.workloads.push({ name: h.name, costPerMonth: h.costPerMonth, heldPerMonth: h.costPerMonth });
+        ns.costPerMonth += h.costPerMonth;
+        ns.heldPerMonth += h.costPerMonth;
+      }
+      byName.set(name, ns);
+    }
+  });
+  return { costPerMonth: r.costPerMonth, namespaces: [...byName.values()], freeRoom };
+}
+
+// The map starts with the recorded days when now is this far from them.
+const FAR_FROM_NOW = 0.25;
+export const farFromNow = (data) => Math.abs(data.recorded.costPerMonth - data.costPerMonth) >= FAR_FROM_NOW * data.recorded.costPerMonth;
 
 // outOf100 says what part of the month is really used, null when too little of
 // what is held is measured to say.

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +128,13 @@ func TestCostsTextPace(t *testing.T) {
 	if strings.Contains(text, "started in the last 24 hours") {
 		t.Errorf("a recorded week already says it:\n%s", text)
 	}
-	r.Recorded.CostPerMonth = 980
+	for i := range 10 {
+		r.Recorded.Holders = append(r.Recorded.Holders, CostHolder{Kind: "workload", Namespace: "ai", Name: fmt.Sprintf("model-%d", i), CostPerMonth: 40})
+	}
+	r.Recorded.Holders[1] = CostHolder{Kind: "free", CostPerMonth: 100}
+	text, _ = costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "at $400 a month in all", "- ai/model-0: $40 (10%)\n- free room, nodes without a NodePool: $100 (25%)", "- and 2 more\n", "Who holds it now, by namespace")
+	r.Recorded.CostPerMonth, r.Recorded.Holders = 980, nil
 	text, _ = costsText(r, nil, "", "$", noLink)
 	if strings.Contains(text, "really ran") {
 		t.Errorf("names a difference that is too small:\n%s", text)
