@@ -93,6 +93,17 @@ describe('GatewayPage', () => {
     expect(await screen.findByText('search')).toBeInTheDocument();
   });
 
+  test('opens on the split that has names, and an empty one says what would fill it', async () => {
+    route({ ...gateway, apps: [{ name: '(unattributed)', requestsTotal: 1000, tokensTotal: 5800, spend: 12.5 }] });
+    render(<GatewayPage />);
+    expect(await screen.findByText('search')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    await userEvent.click(screen.getByRole('button', { name: 'App' }));
+    expect(window.location.search).toBe('?split=app');
+    expect(screen.getByText('(unattributed)')).toBeInTheDocument();
+    expect(screen.getByText(/does not say which app a request is from/)).toBeInTheDocument();
+  });
+
   test('the Flow view shows who sends what to which model', async () => {
     route(gateway);
     render(<GatewayPage />);

@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils';
 import { GatewayCostHistory } from './GatewayCostHistory';
 import { GatewayFlow } from './GatewayFlow';
 import { whenOf } from '../../lib/gatewayOperator';
+import { allUnattributed } from '../../lib/gatewayHistory';
 import { formatTokens } from './shared';
 
 // GatewayCard renders aggregated LiteLLM AI-gateway health: a row of stat
@@ -19,6 +20,13 @@ export const SPLIT_DIMS = [
   { key: 'apikey', top: 'apiKeys', model: 'apiKeys', label: 'API key' },
   { key: 'team', top: 'teams', model: 'teams', label: 'Team' },
 ];
+
+// Why a split has no name in it, and what would give it one.
+const NO_NAMES = {
+  app: 'LiteLLM does not say which app a request is from. Apps can send trace_name in the metadata of a request, and LiteLLM reports it with "metadata.trace_name" in custom_prometheus_metadata_labels.',
+  apikey: 'No API key in use has an alias. Give the keys one in LiteLLM.',
+  team: 'No API key in use belongs to a team. Teams are set in LiteLLM.',
+};
 
 const splitDimFor = (key) => SPLIT_DIMS.find((d) => d.key === key) || SPLIT_DIMS[0];
 
@@ -169,6 +177,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
             </div>
           </div>
 
+          {allUnattributed(topRows) && <p className="mb-2 text-xs text-muted-foreground">{NO_NAMES[dim.key]}</p>}
           {view === 'flow' ? (
             <GatewayFlow gateway={gateway} dimField={dim.model} dimLabel={colLabel} />
           ) : view === 'models' ? (
@@ -303,7 +312,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
       )}
 
       {/* Per-day cost & token history, grouped by the selected Split-by dim. */}
-      <GatewayCostHistory split={split} />
+      <GatewayCostHistory split={split} splitLabel={colLabel} />
     </div>
   );
 }
