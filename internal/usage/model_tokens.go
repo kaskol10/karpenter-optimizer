@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -21,6 +22,11 @@ type ModelTokens struct {
 	CachedTokens float64 `json:"cachedTokens"`
 	OutputTokens float64 `json:"outputTokens"`
 	Requests     float64 `json:"requests"`
+	// Pods are its servers, those that are gone too.
+	Pods []string `json:"-"`
+	// Counted says that its servers counted requests on every day they ran:
+	// without the counter no requests means nothing.
+	Counted bool `json:"-"`
 }
 
 // ModelTokens reads the counters of the model servers over the last days, a
@@ -29,28 +35,26 @@ func (p *Prometheus) ModelTokens(ctx context.Context) ([]ModelTokens, error) {
 	increase := func(names string) string {
 		return `sum by (namespace, model_name) (increase({__name__=~"` + names + `"}[1d]%s))`
 	}
+	type key struct{ namespace, model string }
+	models := map[key]*ModelTokens{}
+	ran, counted := map[key]map[int]bool{}, map[key]int{} // days
 	queries := []struct {
 		query string
 		add   func(*ModelTokens, float64)
 	}{
 		// A server has one series per engine and stage: it counts once.
-		{`sum by (namespace, model_name) (count_over_time((max by (namespace, pod, model_name) ({__name__=~"(vllm|sglang):prompt_tokens_total"}))[1d:5m]%s)) / 12`, func(m *ModelTokens, v float64) {
-			m.ReplicaHours += v
-			m.Days++
-		}},
+		{`count_over_time((max by (namespace, pod, model_name) ({__name__=~"(vllm|sglang):prompt_tokens_total"}))[1d:5m]%s) / 12`, func(m *ModelTokens, v float64) { m.ReplicaHours += v }},
 		{increase("(vllm|sglang):prompt_tokens_total"), func(m *ModelTokens, v float64) { m.InputTokens += v }},
 		{increase("vllm:prompt_tokens_cached_total|sglang:cached_tokens_total"), func(m *ModelTokens, v float64) { m.CachedTokens += v }},
 		{increase("(vllm|sglang):generation_tokens_total"), func(m *ModelTokens, v float64) { m.OutputTokens += v }},
 		{increase("vllm:request_success_total|sglang:num_requests_total"), func(m *ModelTokens, v float64) { m.Requests += v }},
 	}
-	type key struct{ namespace, model string }
-	models := map[key]*ModelTokens{}
 	for ago := range ModelTokenDays {
 		offset := ""
 		if ago > 0 {
 			offset = fmt.Sprintf(" offset %dd", ago)
 		}
-		for _, q := range queries {
+		for i, q := range queries {
 			samples, err := p.query(ctx, fmt.Sprintf(q.query, offset))
 			if err != nil {
 				return nil, err
@@ -62,13 +66,29 @@ func (p *Prometheus) ModelTokens(ctx context.Context) ([]ModelTokens, error) {
 				}
 				if models[k] == nil {
 					models[k] = &ModelTokens{Namespace: k.namespace, Model: k.model}
+					ran[k] = map[int]bool{}
 				}
-				q.add(models[k], s.Value)
+				m := models[k]
+				q.add(m, s.Value)
+				switch i {
+				case 0:
+					ran[k][ago] = true
+					if pod := s.Metric["pod"]; pod != "" && !slices.Contains(m.Pods, pod) {
+						m.Pods = append(m.Pods, pod)
+					}
+				case len(queries) - 1:
+					if ran[k][ago] {
+						counted[k]++
+					}
+				}
 			}
 		}
 	}
 	out := make([]ModelTokens, 0, len(models))
-	for _, m := range models {
+	for k, m := range models {
+		m.Days = len(ran[k])
+		m.Counted = m.Days > 0 && counted[k] == m.Days
+		sort.Strings(m.Pods)
 		out = append(out, *m)
 	}
 	sort.Slice(out, func(i, j int) bool {

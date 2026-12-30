@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -25,9 +26,13 @@ func TestPrometheusModelTokens(t *testing.T) {
 			value = "1000" // input tokens
 		}
 		series := func(model, v string) string {
-			return fmt.Sprintf(`{"metric":{"namespace":"llm","model_name":%q},"value":[1,%q]}`, model, v)
+			return fmt.Sprintf(`{"metric":{"namespace":"llm","model_name":%q,"pod":%q},"value":[1,%q]}`, model, model+"-1", v)
 		}
-		result := series("small", value) + "," + series("big", value) + "," + series("", value)
+		small := series("small", value)
+		if strings.Contains(q, "request_success") {
+			small = series("other", value) // small has no such counter
+		}
+		result := small + "," + series("big", value) + "," + series("", value)
 		switch {
 		case strings.Contains(q, "offset 1d"): // only one of them ran the day before
 			result = series("big", value)
@@ -38,14 +43,17 @@ func TestPrometheusModelTokens(t *testing.T) {
 	}))
 	defer srv.Close()
 	got, err := NewPrometheus(srv.URL).ModelTokens(context.Background())
-	if err != nil || len(got) != 2 || asked != 5*ModelTokenDays {
+	if err != nil || len(got) != 3 || asked != 5*ModelTokenDays {
 		t.Fatalf("ModelTokens() = %+v, %v after %d queries", got, err, asked)
 	}
-	if want := (ModelTokens{Namespace: "llm", Model: "big", Days: 2, ReplicaHours: 20, InputTokens: 2000, CachedTokens: 1200, OutputTokens: 100, Requests: 8}); got[0] != want {
+	if want := (ModelTokens{Namespace: "llm", Model: "big", Days: 2, ReplicaHours: 20, InputTokens: 2000, CachedTokens: 1200, OutputTokens: 100, Requests: 8, Pods: []string{"big-1"}, Counted: true}); !reflect.DeepEqual(got[0], want) {
 		t.Errorf("big = %+v, want %+v", got[0], want)
 	}
-	if got[1].Days != 1 || got[1].InputTokens != 1000 {
-		t.Errorf("small = %+v", got[1])
+	if got[1].Counted || got[1].Days != 0 {
+		t.Errorf("a model whose servers never ran = %+v", got[1])
+	}
+	if got[2].Days != 1 || got[2].InputTokens != 1000 || got[2].Counted {
+		t.Errorf("small = %+v", got[2])
 	}
 	srv.Close()
 	if _, err := NewPrometheus(srv.URL).ModelTokens(context.Background()); err == nil {

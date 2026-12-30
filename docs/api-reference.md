@@ -123,7 +123,7 @@ Every way found to pay less, the largest first. Works without Karpenter.
 }
 ```
 
-- `kind`: `idle-gpu`, `quiet-gpu` (GPUs that worked under 5% of the last 24 hours or, for nodes that do not run all day, of the hours they ran in the last 7 days), `gpu-hours` (hours of the day in which GPUs ran and none ever worked in the last 7 days), `empty-node`, `spare-node`, `cheaper-nodes`, `right-size`, `quiet-workloads` (pods that received at most 10 MB a day on each of the last days and hardly used the CPU), `unused-volumes` or `large-volumes`.
+- `kind`: `idle-gpu`, `quiet-gpu` (GPUs that worked under 5% of the last 24 hours or, for nodes that do not run all day, of the hours they ran in the last 7 days), `gpu-hours` (hours of the day in which GPUs ran and none ever worked in the last 7 days), `empty-node`, `spare-node`, `cheaper-nodes`, `right-size`, `quiet-workloads` (pods that received at most 10 MB a day on each of the last days and hardly used the CPU), `unasked-model` (a model whose servers ran on at least three of the last 7 days and counted no request), `unused-volumes` or `large-volumes`.
 - `costPerMonth` is the cluster of now. `recorded` (`from`, `to`, `days`, `costPerMonth`) is only there when the last whole days really cost something else, because nodes come and go.
 - `perMonth` is an estimate at today's prices. With `upTo` it is what the thing costs now, and how much of it can go is yours to say.
 - **Do not add them up**: two of them can empty the same node.

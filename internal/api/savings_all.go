@@ -13,6 +13,7 @@ import (
 
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/recommender"
+	"github.com/karpenter-optimizer/internal/usage"
 )
 
 const (
@@ -29,7 +30,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes, quiet-workloads
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes, quiet-workloads, unasked-model
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -74,11 +75,13 @@ type savingsInput struct {
 	held      []HeldNode
 	gpuQuiet  []QuietHours
 	gpuWeek   *Saving // GPUs that hardly worked in the last days
+	models    []usage.ModelTokens
+	servers   []string // namespace/pod of the model servers that run or wait
 }
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, models nobody asks, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -113,6 +116,17 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 		pending = append(pending, quietPart)
 	case len(traffic) == 0:
 		missing = append(missing, quietPart)
+	}
+	in.servers = s.modelServers(ctx)
+	if len(in.servers) > 0 { // else Prometheus is not asked
+		var loading bool
+		in.models, loading = s.modelTokens.get(time.Now())
+		switch {
+		case loading:
+			pending = append(pending, unaskedPart)
+		case in.models == nil:
+			missing = append(missing, unaskedPart)
+		}
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { in.costs, costErr = s.costReport(ctx) })
@@ -288,6 +302,9 @@ func listSavings(in savingsInput) []Saving {
 	}
 	if in.costs != nil {
 		add(quietSaving(in.costs, in.symbol))
+		for _, x := range unaskedSavings(in.models, in.servers, in.costs, in.symbol) {
+			add(x)
+		}
 		volumes := 0
 		for _, n := range in.costs.Namespaces {
 			volumes += n.UnusedVolumes
