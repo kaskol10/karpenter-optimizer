@@ -7,7 +7,7 @@
 // current one. Traffic is assumed to spread evenly over replicas, so the
 // model's headroom is its tightest replica's.
 
-import { KV_PRESSURE_PCT } from './servingStatus';
+import { KV_PRESSURE_PCT, isQueueing } from './servingStatus';
 
 export const MIN_HISTORY_SEC = 30 * 60; // plan: hidden until 30 minutes of history
 export const MIN_POINTS = 10;
@@ -47,7 +47,8 @@ export function replicaHeadroom(points, threshold = KV_PRESSURE_PCT) {
     return { pct: null, reason: 'short-history' };
   }
   const last = usable.at(-1);
-  if ((last.waiting || 0) > 0 || last.kvCachePercent >= threshold) {
+  // One sample with a request waiting is normal, two in a row a queue.
+  if ((last.waiting > 0 && usable.at(-2).waiting > 0) || last.kvCachePercent >= threshold) {
     return { pct: 0, reason: 'at-limit' };
   }
   const currentRps = last.requestsPerSec;
@@ -74,7 +75,7 @@ export function replicaHeadroom(points, threshold = KV_PRESSURE_PCT) {
 // estimate; the reason of the first replica explains why.
 export function modelHeadroom(replicas, history = {}) {
   const atLimitNow = replicas.find(
-    (p) => p.online && ((p.waiting || 0) > 0 || (p.kvCachePercent ?? 0) >= KV_PRESSURE_PCT),
+    (p) => p.online && (isQueueing(p) || (p.kvCachePercent ?? 0) >= KV_PRESSURE_PCT),
   );
   const estimates = replicas.map((p) => ({
     key: `${p.namespace}/${p.name}`,

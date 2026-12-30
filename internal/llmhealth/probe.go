@@ -54,11 +54,15 @@ type PodHealth struct {
 	PromptTokensCached    *int64   `json:"promptTokensCached,omitempty"`
 	Running               int      `json:"running"`
 	Waiting               int      `json:"waiting"`
-	TTFTSeconds           *float64 `json:"ttftSeconds,omitempty"`    // mean time-to-first-token
-	TTFTP95Seconds        *float64 `json:"ttftP95Seconds,omitempty"` // p95 from histogram
-	E2ESeconds            *float64 `json:"e2eSeconds,omitempty"`     // mean end-to-end request latency
-	E2EP95Seconds         *float64 `json:"e2eP95Seconds,omitempty"`  // p95 end-to-end request latency
-	Preemptions           int64    `json:"preemptions"`              // lifetime counter since the server started
+	// QueuedSeconds is how long requests have been waiting on every probe. One
+	// that waits for the next step of the engine is there once and gone: only a
+	// queue that lasts says that the server cannot keep up.
+	QueuedSeconds  int      `json:"queuedSeconds,omitempty"`
+	TTFTSeconds    *float64 `json:"ttftSeconds,omitempty"`    // mean time-to-first-token
+	TTFTP95Seconds *float64 `json:"ttftP95Seconds,omitempty"` // p95 from histogram
+	E2ESeconds     *float64 `json:"e2eSeconds,omitempty"`     // mean end-to-end request latency
+	E2EP95Seconds  *float64 `json:"e2eP95Seconds,omitempty"`  // p95 end-to-end request latency
+	Preemptions    int64    `json:"preemptions"`              // lifetime counter since the server started
 	// PreemptionsRecent is how many preemptions happened in roughly the last
 	// PreemptionWindow (the increase of the lifetime counter). nil until the
 	// pod has been probed twice. Use this, not Preemptions, to judge whether
@@ -149,6 +153,7 @@ type Prober struct {
 	mu          sync.Mutex
 	last        map[string]*rateState
 	preemptions map[string][]counterSample // recent preemption counter samples per pod
+	queuedSince map[string]time.Time       // first probe of the queue there is now, per pod
 	http        *http.Client
 }
 
@@ -177,6 +182,7 @@ func NewProber() *Prober {
 	return &Prober{
 		last:        make(map[string]*rateState),
 		preemptions: make(map[string][]counterSample),
+		queuedSince: make(map[string]time.Time),
 		http:        &http.Client{Timeout: 5 * time.Second},
 	}
 }
@@ -336,6 +342,7 @@ func (p *Prober) applyVLLMMetrics(h *PodHealth, samples []promSample) {
 	if v, ok := gaugeValue(gauges, "num_requests_waiting"); ok {
 		h.Waiting = int(v)
 	}
+	p.updateQueue(h, time.Now())
 	if v, ok := counterValue(counters, "num_preemptions_total"); ok {
 		h.Preemptions = int64(v)
 		p.updatePreemptions(h, v, time.Now())
@@ -414,6 +421,23 @@ func counterRate(now, prev, dt float64) *float64 {
 		rate = 0
 	}
 	return &rate
+}
+
+// updateQueue sets QueuedSeconds from the first probe that saw the queue.
+func (p *Prober) updateQueue(h *PodHealth, now time.Time) {
+	key := podKey(h.Namespace, h.Name)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if h.Waiting <= 0 {
+		delete(p.queuedSince, key)
+		return
+	}
+	since, known := p.queuedSince[key]
+	if !known {
+		p.queuedSince[key] = now
+		return
+	}
+	h.QueuedSeconds = int(now.Sub(since).Seconds())
 }
 
 // updatePreemptions records the pod's lifetime preemption counter and sets

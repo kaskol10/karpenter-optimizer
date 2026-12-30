@@ -144,9 +144,9 @@ func (s *Store) LastIssue(namespace, name string, window time.Duration, kvThresh
 }
 
 // LastIssueIn returns the Unix time of the most recent unhealthy sample in a
-// chronological series, or 0 if none. Unhealthy means: offline, waiting
-// requests, KV cache at or above the threshold, or new preemptions since the
-// previous online sample.
+// chronological series, or 0 if none. Unhealthy means: offline, requests that
+// wait in two samples in a row, KV cache at or above the threshold, or new
+// preemptions since the previous online sample.
 //
 // Preemptions are vLLM's lifetime counter, so only an increase counts: a pod
 // preempted once, days ago, is not unhealthy now. The baseline is the
@@ -154,9 +154,10 @@ func (s *Store) LastIssue(namespace, name string, window time.Duration, kvThresh
 func LastIssueIn(pts []Point, kvThresholdPct float64) int64 {
 	var last int64
 	var prevPreemptions int64
-	havePrev := false
+	havePrev, prevWaiting := false, false
 	for _, p := range pts {
-		unhealthy := !p.Online || p.Waiting > 0
+		unhealthy := !p.Online || (p.Waiting > 0 && prevWaiting)
+		prevWaiting = p.Waiting > 0
 		if !unhealthy && p.KVCachePercent != nil && *p.KVCachePercent >= kvThresholdPct {
 			unhealthy = true
 		}

@@ -8,7 +8,8 @@ const ok = (unix, extra = {}) => ({ unix, online: true, waiting: 0, kvCachePerce
 describe('isIssuePoint', () => {
   test('offline, queued and KV pressure are issues', () => {
     expect(isIssuePoint({ online: false }, null)).toBe(true);
-    expect(isIssuePoint(ok(1, { waiting: 2 }), null)).toBe(true);
+    expect(isIssuePoint(ok(2, { waiting: 2 }), ok(1, { waiting: 1 }))).toBe(true);
+    expect(isIssuePoint(ok(2, { waiting: 2 }), ok(1))).toBe(false); // waits for the next step
     expect(isIssuePoint(ok(1, { kvCachePercent: 85 }), null)).toBe(true);
     expect(isIssuePoint(ok(1, { kvCachePercent: null }), null)).toBe(false);
   });
@@ -59,7 +60,7 @@ describe('buildTriage', () => {
 
   test('only replicas that are not OK, worst first, with how long', () => {
     const items = buildTriage([...allServingPods, servingPods.offline], placements, {
-      'llm/llama-70b-r2': { points: [ok(1000, { waiting: 1 })] },
+      'llm/llama-70b-r2': { points: [ok(1000, { waiting: 1 }), ok(1060, { waiting: 1 })] },
     });
     expect(items.map((i) => i.key)).toEqual(['llm/mistral-0', 'llm/llama-70b-r2']);
     expect(items[1].since).toBe(1000);

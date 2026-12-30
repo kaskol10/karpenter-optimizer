@@ -4,11 +4,11 @@
 import { getServingStatus, KV_PRESSURE_PCT, SEVERITY } from './servingStatus';
 
 // isIssuePoint mirrors the backend's servinghistory.LastIssueIn: offline,
-// queued requests, KV cache at or above the threshold, or new preemptions
+// requests queued in two samples in a row, KV cache at or above the threshold, or new preemptions
 // since the previous online sample (the counter is lifetime, so only an
 // increase counts). prevOnline is that previous online sample, or null.
 export function isIssuePoint(point, prevOnline) {
-  if (!point.online || (point.waiting || 0) > 0) return true;
+  if (!point.online || (point.waiting > 0 && prevOnline?.waiting > 0)) return true;
   if (point.kvCachePercent != null && point.kvCachePercent >= KV_PRESSURE_PCT) return true;
   return !!prevOnline && (point.preemptions || 0) > (prevOnline.preemptions || 0);
 }
@@ -28,6 +28,8 @@ export function issueSince(points) {
   if (!flags.at(-1)) return null;
   let i = flags.length - 1;
   while (i > 0 && flags[i - 1]) i -= 1;
+  // The first sample of a queue is only known as one from the second on.
+  while (i > 0 && points[i].waiting > 0 && points[i - 1].waiting > 0) i -= 1;
   return points[i].unix || null;
 }
 

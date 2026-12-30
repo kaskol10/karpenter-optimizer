@@ -7,6 +7,10 @@
 import { describeNeighbours } from './servingPlacement';
 
 export const KV_PRESSURE_PCT = 85;
+// A request that waits for the next step of the engine is normal. Requests that
+// wait on every probe for this long are a queue the server does not get through.
+export const QUEUE_SEC = 120;
+export const isQueueing = (pod) => pod.waiting > 0 && pod.queuedSeconds >= QUEUE_SEC;
 export const SLOW_PEER_RATIO = 2; // my p95 E2E > 2x the fastest peer
 export const SLOW_PEER_FLOOR_SEC = 1; // ...and actually takes more than 1s
 export const SLOW_TTFT_FLOOR_SEC = 3; // no-peer fallback: first token > 3s
@@ -97,9 +101,9 @@ export function getServingStatus(pod, peers, placement) {
   }
 
   // Objective overload signal
-  if (pod.waiting > 0) {
+  if (isQueueing(pod)) {
     busy = true;
-    reasons.push(`${pod.waiting} request(s) queued`);
+    reasons.push(`${pod.waiting} ${pod.waiting === 1 ? 'request' : 'requests'} queued, and there has been a queue for ${Math.floor(pod.queuedSeconds / 60)} min`);
   }
 
   // Peer-relative "slow" signal (p95 E2E preferred, mean fallback). Peers are
@@ -185,7 +189,7 @@ export function getServingStatus(pod, peers, placement) {
     limited,
     meaning: limited
       ? 'No problems detected yet, but only one sample has been collected — rates and latency compare against previous probes.'
-      : 'No problems detected from the current metrics: no queue, no preemptions, headroom in GPU memory, and latency in line with its peers.',
+      : 'No problems detected from the current metrics: no queue that lasts, no preemptions, headroom in GPU memory, and latency in line with its peers.',
     fixes: STATUS_FIXES.ok,
   };
 }

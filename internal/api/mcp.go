@@ -605,6 +605,9 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 			continue
 		}
 		fmt.Fprintf(&b, "- %s (%s): %d running, %d waiting", orText(p.Model, "unknown model"), name, p.Running, p.Waiting)
+		if p.QueuedSeconds >= 60 {
+			fmt.Fprintf(&b, " (requests have been waiting for %s)", count(p.QueuedSeconds/60, "minute"))
+		}
 		for _, f := range []struct {
 			v      *float64
 			format string

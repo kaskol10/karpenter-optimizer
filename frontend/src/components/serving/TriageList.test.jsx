@@ -20,7 +20,7 @@ describe('TriageList', () => {
   test('one line per troubled replica, worst first, with reasons and duration', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_000_000 * 1000);
     const items = buildTriage(pods, placements, {
-      'llm/llama-70b-r2': { points: [{ unix: 1_000_000 - 720, online: true, waiting: 3 }] },
+      'llm/llama-70b-r2': { points: [{ unix: 1_000_000 - 720, online: true, waiting: 3 }, { unix: 1_000_000 - 660, online: true, waiting: 2 }] },
     });
     render(<TriageList items={items} />);
     const rows = screen.getAllByRole('listitem');
