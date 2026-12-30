@@ -73,19 +73,28 @@ export const whenOf = ({ minutes }) => (minutes >= 60 ? 'last hour' : `last ${mi
 
 const realName = (x) => x.name && x.name !== '(unattributed)';
 
-// gatewayLineFor finds the live gateway model a served model is reached
-// through, and sums it up: {model, teams, apps, requestsPerSec, errorRatePct, minutes}.
-// The errors are those of the last minutes, or since the start without them.
-// null when the model is not behind the gateway (or there is no gateway).
+const add = (list, key) => (list.every((x) => x[key] == null) ? null : list.reduce((sum, x) => sum + (x[key] ?? 0), 0));
+
+// gatewayLineFor sums up how a served model is reached through the gateway:
+// {models, teams, apps, requestsPerSec, requests, errorRatePct, minutes}. The
+// gateway can know one server under more than one name, and all count. The
+// requests and errors are those of the last minutes, or since the start
+// (minutes: null) without them. null when the model is not behind the gateway
+// (or there is no gateway).
 export function gatewayLineFor(servedModel, gateway) {
-  const m = gateway?.models?.find((x) => sameModel(x.model, servedModel));
-  if (!m) return null;
+  const found = (gateway?.models || []).filter((x) => sameModel(x.model, servedModel));
+  if (found.length === 0) return null;
+  const recent = found.every((m) => m.recent);
+  const counts = found.map((m) => ({ total: recent ? m.recent.totalRequests : m.requestsTotal, failed: (recent ? m.recent : m).failedRequests }));
+  const requests = add(counts, 'total');
+  const names = (key) => new Set(found.flatMap((m) => m[key] || []).filter(realName).map((x) => x.name)).size;
   return {
-    model: m.model,
-    teams: (m.teams || []).filter(realName).length,
-    apps: (m.apps || []).filter(realName).length,
-    requestsPerSec: m.requestsPerSec ?? null,
-    errorRatePct: (m.recent ?? m).errorRatePct ?? null,
-    minutes: m.recent ? gateway.recent?.minutes ?? null : null,
+    models: found.map((m) => m.model),
+    teams: names('teams'),
+    apps: names('apps'),
+    requestsPerSec: add(found, 'requestsPerSec'),
+    requests,
+    errorRatePct: requests > 0 ? ((add(counts, 'failed') ?? 0) / requests) * 100 : null,
+    minutes: recent ? gateway.recent?.minutes ?? null : null,
   };
 }

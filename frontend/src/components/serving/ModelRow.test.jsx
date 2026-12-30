@@ -63,7 +63,7 @@ describe('ModelRow', () => {
   test('a gateway line says who reaches the model through LiteLLM', () => {
     const onOpenGateway = vi.fn();
     renderRow({
-      gateway: { model: 'meta-llama/llama-3.3-70b-instruct', teams: 2, apps: 1, requestsPerSec: 4.25, errorRatePct: 0.3 },
+      gateway: { models: ['meta-llama/llama-3.3-70b-instruct'], minutes: null, teams: 2, apps: 1, requestsPerSec: 4.25, errorRatePct: 0.3 },
       onOpenGateway,
     });
     expect(screen.getByText(/· 2 teams · 1 app · 4.3 req\/s · 0.3% failed since the gateway started/)).toBeInTheDocument();
@@ -75,9 +75,10 @@ describe('ModelRow', () => {
     const { unmount } = renderRow();
     expect(screen.queryByText(/Via LiteLLM/)).not.toBeInTheDocument();
     unmount();
-    renderRow({ gateway: { model: 'x', teams: 0, apps: 0, requestsPerSec: null, errorRatePct: 2, minutes: 60 } });
+    renderRow({ gateway: { models: ['x', 'openai/x'], teams: 0, apps: 0, requestsPerSec: 0, requests: 58, errorRatePct: 2, minutes: 60 } });
     expect(screen.getByText(/Via LiteLLM as/)).toBeInTheDocument();
-    expect(screen.getByText(/2.0% failed in the last hour/)).toBeInTheDocument();
+    expect(screen.getByText('x, openai/x')).toBeInTheDocument();
+    expect(screen.getByText(/· 58 requests in the last hour · 2.0% failed$/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open gateway' })).not.toBeInTheDocument();
   });
 });
