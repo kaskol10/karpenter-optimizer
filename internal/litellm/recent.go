@@ -22,11 +22,18 @@ const (
 type RecentTraffic struct {
 	// Minutes is how far back it goes: up to 60, less when this app has not
 	// watched the gateway that long.
-	Minutes        int           `json:"minutes"`
-	TotalRequests  int64         `json:"totalRequests"`
-	FailedRequests int64         `json:"failedRequests"`
-	ErrorRatePct   *float64      `json:"errorRatePct,omitempty"` // nil without requests
-	Models         []RecentModel `json:"models"`                 // most failures first
+	Minutes        int      `json:"minutes"`
+	TotalRequests  int64    `json:"totalRequests"`
+	FailedRequests int64    `json:"failedRequests"`
+	ErrorRatePct   *float64 `json:"errorRatePct,omitempty"` // nil without requests
+	// The latencies are estimated from the histogram buckets of all replicas
+	// together, nil without any. LiteLLM does not measure every request, its
+	// own part on few of them, so each says how many it is from.
+	E2EP95Seconds      *float64      `json:"e2eP95Seconds,omitempty"`
+	OverheadP95Seconds *float64      `json:"overheadP95Seconds,omitempty"` // the gateway's own part
+	E2ERequests        int64         `json:"e2eRequests"`
+	OverheadRequests   int64         `json:"overheadRequests"`
+	Models             []RecentModel `json:"models"` // most failures first
 }
 
 // RecentModel is the part of one model, by the name callers ask for: a model
@@ -40,16 +47,31 @@ type RecentModel struct {
 
 type requestCount struct{ total, failed float64 }
 
+const (
+	e2eMetric      = "litellm_request_total_latency_metric"
+	overheadMetric = "litellm_overhead_latency_metric"
+)
+
+// latencies has the cumulative buckets of the latency histograms, by metric
+// and upper bound.
+type latencies map[string]map[float64]float64
+
+// readings is what one replica has counted.
+type readings struct {
+	counts map[string]requestCount
+	lat    latencies
+}
+
 // recentSample is what a replica has counted at one moment since it was first
 // seen, by model; "" is all of them.
 type recentSample struct {
-	at     time.Time
-	counts map[string]requestCount
+	at time.Time
+	readings
 }
 
 // replicaTraffic follows the counters of one replica.
 type replicaTraffic struct {
-	raw  map[string]requestCount // as last read
+	raw  *readings // as last read
 	last recentSample
 	kept []recentSample // oldest first, recentStep apart
 }
@@ -67,26 +89,62 @@ func grown(prev, cur float64) float64 {
 	return 0
 }
 
-func (r *replicaTraffic) add(at time.Time, raw map[string]requestCount) {
+// grownBuckets adds to sum how much a histogram grew. Whether the replica
+// started again is read from the count of all requests, once for all buckets:
+// each on its own could say something else.
+func grownBuckets(sum, prev, cur map[float64]float64) map[float64]float64 {
+	out := make(map[float64]float64, len(cur))
+	for le, n := range sum {
+		out[le] = n
+	}
+	all, before := largest(cur), largest(prev)
+	switch {
+	case all < before/2:
+		prev = nil
+	case all < before:
+		return out
+	}
+	for le, n := range cur {
+		out[le] += max(n-prev[le], 0)
+	}
+	return out
+}
+
+func largest(buckets map[float64]float64) float64 {
+	most := 0.0
+	for _, n := range buckets {
+		most = max(most, n)
+	}
+	return most
+}
+
+func (r *replicaTraffic) add(at time.Time, raw readings) {
 	if r.raw == nil {
-		r.last = recentSample{at: at, counts: map[string]requestCount{}}
+		r.last = recentSample{at: at}
 	} else {
 		if !at.After(r.last.at) {
 			return
 		}
-		counts := make(map[string]requestCount, len(raw))
+		counts := make(map[string]requestCount, len(raw.counts))
 		for name, c := range r.last.counts {
 			counts[name] = c
 		}
-		for name, cur := range raw {
-			prev, c := r.raw[name], counts[name]
+		for name, cur := range raw.counts {
+			prev, c := r.raw.counts[name], counts[name]
 			c.total += grown(prev.total, cur.total)
 			c.failed += grown(prev.failed, cur.failed)
 			counts[name] = c
 		}
-		r.last = recentSample{at: at, counts: counts}
+		lat := make(latencies, len(raw.lat))
+		for metric, sum := range r.last.lat {
+			lat[metric] = sum
+		}
+		for metric, cur := range raw.lat {
+			lat[metric] = grownBuckets(lat[metric], r.raw.lat[metric], cur)
+		}
+		r.last = recentSample{at: at, readings: readings{counts: counts, lat: lat}}
 	}
-	r.raw = raw
+	r.raw = &raw
 	if n := len(r.kept); n == 0 || at.Sub(r.kept[n-1].at) >= recentStep {
 		r.kept = append(r.kept, r.last)
 	}
@@ -94,6 +152,17 @@ func (r *replicaTraffic) add(at time.Time, raw map[string]requestCount) {
 	for len(r.kept) > 1 && !r.kept[1].at.After(at.Add(-recentWindow)) {
 		r.kept = r.kept[1:]
 	}
+}
+
+// read takes what RecentTraffic needs from the metrics of one replica.
+func read(m *llmhealth.Metrics) readings {
+	lat := latencies{}
+	for _, metric := range []string{e2eMetric, overheadMetric} {
+		if b := m.HistogramBuckets(metric); b != nil {
+			lat[metric] = b
+		}
+	}
+	return readings{counts: requestCounts(m), lat: lat}
 }
 
 // requestCounts reads the request counters of one replica.
@@ -119,7 +188,7 @@ func requestCounts(m *llmhealth.Metrics) map[string]requestCount {
 }
 
 // observeTraffic takes the counters of one replica, read at the given time.
-func (p *Prober) observeTraffic(replica string, at time.Time, raw map[string]requestCount) {
+func (p *Prober) observeTraffic(replica string, at time.Time, raw readings) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r := p.traffic[replica]
@@ -138,6 +207,7 @@ func (p *Prober) recentTraffic(now time.Time) *RecentTraffic {
 	start := now.Add(-recentWindow)
 	oldest := now
 	sum := map[string]requestCount{}
+	lat := latencies{e2eMetric: {}, overheadMetric: {}}
 	for name, r := range p.traffic {
 		if r.last.at.Before(start) {
 			delete(p.traffic, name)
@@ -159,6 +229,11 @@ func (p *Prober) recentTraffic(now time.Time) *RecentTraffic {
 			s.failed += c.failed - b.failed
 			sum[model] = s
 		}
+		for metric, buckets := range r.last.lat {
+			for le, n := range buckets {
+				lat[metric][le] += n - base.lat[metric][le]
+			}
+		}
 	}
 	watched := now.Sub(oldest)
 	if watched < recentLeast {
@@ -168,6 +243,8 @@ func (p *Prober) recentTraffic(now time.Time) *RecentTraffic {
 	out := &RecentTraffic{
 		Minutes: int(min(watched, recentWindow).Minutes()), TotalRequests: int64(all.total), FailedRequests: int64(all.failed),
 		ErrorRatePct: share(all), Models: []RecentModel{},
+		E2EP95Seconds: p95(lat[e2eMetric]), OverheadP95Seconds: p95(lat[overheadMetric]),
+		E2ERequests: int64(largest(lat[e2eMetric])), OverheadRequests: int64(largest(lat[overheadMetric])),
 	}
 	for name, c := range sum {
 		if name != "" && c.total > 0 {
@@ -193,4 +270,12 @@ func share(c requestCount) *float64 {
 	}
 	pct := min(c.failed/c.total*100, 100)
 	return &pct
+}
+
+func p95(buckets map[float64]float64) *float64 {
+	v, ok := llmhealth.BucketsQuantile(buckets, 0.95)
+	if !ok {
+		return nil
+	}
+	return &v
 }

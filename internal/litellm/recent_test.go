@@ -17,8 +17,8 @@ var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 func at(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Minute) }
 
 // counts makes the counters of a replica from model, total, failed.
-func counts(total, failed float64, model string) map[string]requestCount {
-	return map[string]requestCount{"": {total, failed}, model: {total, failed}}
+func counts(total, failed float64, model string) readings {
+	return readings{counts: map[string]requestCount{"": {total, failed}, model: {total, failed}}}
 }
 
 func wantRecent(t *testing.T, r *RecentTraffic, minutes int, total, failed int64) {
@@ -52,8 +52,8 @@ func TestRecentTrafficForgetsOldFailures(t *testing.T) {
 
 func TestRecentTrafficSeesANewOutage(t *testing.T) {
 	p := NewProber("")
-	p.observeTraffic("a", at(0), map[string]requestCount{"": {1e6, 0}, "chat": {1e6, 0}})
-	p.observeTraffic("a", at(5), map[string]requestCount{"": {1e6 + 40, 30}, "chat": {1e6 + 10, 0}, "new": {30, 30}})
+	p.observeTraffic("a", at(0), readings{counts: map[string]requestCount{"": {1e6, 0}, "chat": {1e6, 0}}})
+	p.observeTraffic("a", at(5), readings{counts: map[string]requestCount{"": {1e6 + 40, 30}, "chat": {1e6 + 10, 0}, "new": {30, 30}}})
 	r := p.recentTraffic(at(5))
 	wantRecent(t, r, 5, 40, 30)
 	if r.Models[0].Model != "new" || r.Models[0].FailedRequests != 30 || *r.Models[0].ErrorRatePct != 100 {
@@ -94,8 +94,8 @@ litellm_proxy_failed_requests_metric_total{requested_model="team/video"} 7
 		t.Errorf("recent = %+v after one probe", h.Recent)
 	}
 	for _, r := range p.traffic {
-		if len(r.raw) != 2 || r.raw["team/video"] != (requestCount{7, 7}) || r.raw[""] != (requestCount{8, 7}) {
-			t.Errorf("raw = %+v", r.raw)
+		if len(r.raw.counts) != 2 || r.raw.counts["team/video"] != (requestCount{7, 7}) || r.raw.counts[""] != (requestCount{8, 7}) {
+			t.Errorf("raw = %+v", r.raw.counts)
 		}
 	}
 }
@@ -116,11 +116,82 @@ func TestRecentTrafficDoesNotKeepTheMetricsText(t *testing.T) {
 		text := "# " + strings.Repeat("x", size) + `
 # TYPE litellm_proxy_total_requests_metric counter
 litellm_proxy_total_requests_metric_total{requested_model="chat"} 7
+# TYPE litellm_request_total_latency_metric histogram
+litellm_request_total_latency_metric_bucket{model="chat",le="1"} 7
+litellm_request_total_latency_metric_bucket{model="chat",le="+Inf"} 7
 `
-		p.observeTraffic("a", at(m), requestCounts(llmhealth.ParsePrometheus(text)))
+		p.observeTraffic("a", at(m), read(llmhealth.ParsePrometheus(text)))
 	}
 	if grew := heap() - before; grew > 5*size {
 		t.Errorf("%d samples of 1 MiB keep %d MiB", samples, grew/size)
 	}
 	runtime.KeepAlive(p)
+}
+
+// slow makes the latencies of a replica: so many requests within 1 s, and so
+// many within 10 s.
+func slow(fast, all float64) readings {
+	return readings{lat: latencies{e2eMetric: {1: fast, 10: all, 1e308: all}}}
+}
+
+func wantP95(t *testing.T, r *RecentTraffic, low, high float64) {
+	t.Helper()
+	if r == nil || r.E2EP95Seconds == nil || *r.E2EP95Seconds < low || *r.E2EP95Seconds > high {
+		t.Errorf("got %+v, want a p95 of %v to %v s", r, low, high)
+	}
+}
+
+func TestRecentLatencyIsOfThisHour(t *testing.T) {
+	p := NewProber("")
+	// 9000 slow requests from before, then 100 quick ones.
+	p.observeTraffic("a", at(0), slow(0, 9000))
+	p.observeTraffic("a", at(5), slow(100, 9100))
+	wantP95(t, p.recentTraffic(at(5)), 0.5, 1)
+	// Another replica that is slow counts by its requests, not as the worst.
+	p.observeTraffic("b", at(0), slow(0, 0))
+	p.observeTraffic("b", at(5), slow(0, 2))
+	wantP95(t, p.recentTraffic(at(5)), 0.5, 1)
+	p.observeTraffic("b", at(6), slow(0, 100))
+	wantP95(t, p.recentTraffic(at(6)), 5, 10)
+	if n := p.recentTraffic(at(6)).E2ERequests; n != 200 {
+		t.Errorf("measured on %d requests, want 200", n)
+	}
+	// Started again: what it counts now is new.
+	p.observeTraffic("b", at(7), slow(20, 20))
+	if n := p.traffic["b"].last.lat[e2eMetric][10]; n != 120 {
+		t.Errorf("%v requests after a restart, want 120", n)
+	}
+	// An answer that came late has nothing new.
+	p.observeTraffic("b", at(8), slow(19, 19))
+	if n := p.traffic["b"].last.lat[e2eMetric][10]; n != 120 {
+		t.Errorf("%v requests after a late answer, want 120", n)
+	}
+	if r := p.recentTraffic(at(8)); r.OverheadP95Seconds != nil {
+		t.Error("no overhead was measured")
+	}
+}
+
+func TestRecentLatencyWithoutRequests(t *testing.T) {
+	p := NewProber("")
+	p.observeTraffic("a", at(0), slow(5, 9))
+	p.observeTraffic("a", at(5), slow(5, 9))
+	if r := p.recentTraffic(at(5)); r == nil || r.E2EP95Seconds != nil {
+		t.Errorf("got %+v, want no latency", r)
+	}
+}
+
+func TestLatencyAddsUpTheSeries(t *testing.T) {
+	m := llmhealth.ParsePrometheus(`# TYPE litellm_request_total_latency_metric histogram
+litellm_request_total_latency_metric_bucket{model="a",le="1"} 3
+litellm_request_total_latency_metric_bucket{model="a",le="+Inf"} 4
+litellm_request_total_latency_metric_bucket{model="b",le="1"} 5
+litellm_request_total_latency_metric_bucket{model="b",le="+Inf"} 5
+`)
+	r := read(m)
+	if b := r.lat[e2eMetric]; len(b) != 2 || b[1] != 8 || b[1e308] != 9 {
+		t.Errorf("buckets = %v", b)
+	}
+	if _, ok := r.lat[overheadMetric]; ok {
+		t.Error("a metric that is not there")
+	}
 }

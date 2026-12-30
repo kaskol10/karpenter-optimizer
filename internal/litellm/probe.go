@@ -241,13 +241,13 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		if v, ok := m.Total("litellm_proxy_failed_requests_metric"); ok {
 			h.FailedRequests += int64(v)
 		}
-		e2eP95, hasE2E := m.HistogramQuantile("litellm_request_total_latency_metric", 0.95)
+		e2eP95, hasE2E := m.HistogramQuantile(e2eMetric, 0.95)
 		mergeQuantile(&h.E2EP95Seconds, e2eP95, hasE2E)
 		ttftP95, hasTTFT := m.HistogramQuantile("litellm_llm_api_time_to_first_token_metric", 0.95)
 		mergeQuantile(&h.TTFTP95Seconds, ttftP95, hasTTFT)
 		queueP95, hasQueue := m.HistogramQuantile("litellm_request_queue_time_seconds", 0.95)
 		mergeQuantile(&h.QueueTimeP95Seconds, queueP95, hasQueue)
-		overheadP95, hasOverhead := m.HistogramQuantile("litellm_overhead_latency_metric", 0.95)
+		overheadP95, hasOverhead := m.HistogramQuantile(overheadMetric, 0.95)
 		mergeQuantile(&h.OverheadP95Seconds, overheadP95, hasOverhead)
 		if v, ok := m.Total("litellm_spend_metric"); ok {
 			setSum(&h.Spend, v)
@@ -264,7 +264,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		// alias-prefixed `requested_model`, so they are bridged to the base model
 		// (see modelRequestValues) before being attributed.
 		reqByModel, failedByModel := modelRequestValues(m)
-		p.observeTraffic(replicaKey, readAt, requestCounts(m))
+		p.observeTraffic(replicaKey, readAt, read(m))
 		for _, name := range modelNames(m) {
 			acc := models[name]
 			if acc == nil {
@@ -276,7 +276,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 			if v, ok := m.TotalByLabel("litellm_spend_metric", "model", name); ok {
 				setSum(&acc.spend, v)
 			}
-			modelE2EP95, hasModelE2E := m.HistogramQuantileByLabel("litellm_request_total_latency_metric", "model", name, 0.95)
+			modelE2EP95, hasModelE2E := m.HistogramQuantileByLabel(e2eMetric, "model", name, 0.95)
 			mergeQuantile(&acc.e2eP95, modelE2EP95, hasModelE2E)
 			modelTTFTP95, hasModelTTFT := m.HistogramQuantileByLabel("litellm_llm_api_time_to_first_token_metric", "model", name, 0.95)
 			mergeQuantile(&acc.ttftP95, modelTTFTP95, hasModelTTFT)
