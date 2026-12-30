@@ -116,6 +116,28 @@ func TestBuildRequests(t *testing.T) {
 	}
 }
 
+// A container that ran out of memory at its limit has too little, also when its
+// request is the limit and there is no better request to name.
+func TestBuildRequestsMemoryLimit(t *testing.T) {
+	const day = 24 * time.Hour
+	full := kubernetes.Container{Name: "app", CPURequest: 0.1, MemoryRequestGiB: 1, MemoryLimitGiB: 1}
+	killed := full
+	killed.OOMKilled = true
+	pods := []kubernetes.PodContainers{
+		runningPod("killed", "statefulset", "killed-0", 5*day, killed),
+		runningPod("near", "statefulset", "near-0", 5*day, full),
+	}
+	use := map[string]usage.PodUsage{"shop/killed-0/app": {CPUCores: 0.1, MemoryGiB: 0.99}, "shop/near-0/app": {CPUCores: 0.1, MemoryGiB: 0.99}}
+	days := []*usage.ContainerDay{{Coverage: 1, Containers: use}, {Coverage: 1, Containers: use}, {Coverage: 1, Containers: use}}
+	r := buildRequests(pods, []TopologyNode{costNode("general", 100)}, days, requestsNow)
+	if len(r.Workloads) != 1 || r.Fitting != 1 {
+		t.Fatalf("report = %+v", r)
+	}
+	if w := fitOf(t, r, "killed"); !w.Raise || w.Lower || !w.Containers[0].NearLimit || w.Containers[0].Memory.Suggested != 1 {
+		t.Errorf("killed = %+v", w)
+	}
+}
+
 // A node that could go already is not one that the suggestions free, also while a job runs.
 func TestBuildRequestsLeavesJobsOut(t *testing.T) {
 	job := costPod("shop", "report", 9.5, 1, nil)

@@ -32,7 +32,7 @@ describe('RequestsPage', () => {
     expect(within(list).queryByText('web')).not.toBeInTheDocument();
     expect(within(list).getByText('CPU: 100m used of 1 core')).toBeInTheDocument();
     expect(within(list).getByText('request 120m')).toBeInTheDocument();
-    expect(within(list).getByText(/stopped for lack of memory/)).toHaveTextContent('higher limit than 4 GiB');
+    expect(within(list).getByText(/stopped for lack of memory/)).toHaveTextContent('with a limit of 4 GiB');
     expect(within(list).getByText(/An operator runs these pods/)).toBeInTheDocument();
     await user.click(within(list).getByText('The change'));
     await user.click(within(list).getByRole('button', { name: 'Copy' }));

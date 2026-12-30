@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+func TestRightSizeTextMemoryLimit(t *testing.T) {
+	limit := ResourceFit{Request: 1, Limit: 1, Used: 0.99, Suggested: 1}
+	text := rightSizeText(&RequestReport{Days: 7, Workloads: []WorkloadFit{
+		{Namespace: "data", Name: "big", Pods: 1, Raise: true, MemoryChange: 8, Containers: []ContainerFit{{Name: "db", Memory: ResourceFit{Request: 1, Limit: 9, Used: 8.9, Suggested: 9}, NearLimit: true}}},
+		{Namespace: "shop", Name: "agent", Pods: 1, Raise: true, Containers: []ContainerFit{{Name: "app", Memory: limit, OOMKilled: true, NearLimit: true}, {Name: "side"}}},
+	}}, "", "", "$", noLink)
+	wantAll(t, text, "app: it ran out of memory with a limit of 1024Mi, so what it needs is not known: raise the limit first", "its memory came to 9114Mi of its limit of 9216Mi, part of which can be file cache")
+	if strings.Index(text, "shop/agent") > strings.Index(text, "data/big") {
+		t.Errorf("what ran out of memory is not first:\n%s", text)
+	}
+}
+
 func TestRightSizeText(t *testing.T) {
 	r := &RequestReport{
 		Days: 5, Fitting: 4, TooNew: 1,
@@ -22,7 +34,7 @@ func TestRightSizeText(t *testing.T) {
 	text := rightSizeText(r, "", "", "$", noLink)
 	wantAll(t, text, "From 5 whole days", "less than a week", "1 ask for more than they need, 2 only for too little, 4 for about what they need, and 1 have no whole day",
 		"- shop/web, 2 pods, gives back room worth $12 a month\n  app: cpu request 1000m to 240m (used 200m), it ran out of memory",
-		"largest gap first:\n- data/index, 1 pod\n  index: cpu request 1000m to 2000m (used 1600m)\n- data/db, 1 pod\n  db: memory request none to 1280Mi (used 1024Mi)\n", "1 more node could go, for about $40 a month", "/optimize/requests")
+		"largest gap:\n- data/index, 1 pod\n  index: cpu request 1000m to 2000m (used 1600m)\n- data/db, 1 pod\n  db: memory request none to 1280Mi (used 1024Mi)\n", "1 more node could go, for about $40 a month", "/optimize/requests")
 	if strings.Contains(text, "proxy") {
 		t.Errorf("names a container that is fine:\n%s", text)
 	}

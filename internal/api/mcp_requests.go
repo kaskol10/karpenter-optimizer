@@ -56,7 +56,16 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 		}
 	}
 	// The report has them by name. A core weighs as much as 4 GiB, about what they cost.
-	missing := func(w WorkloadFit) float64 { return w.CPUChange + w.MemoryChange/4 }
+	// What ran out of memory comes first.
+	missing := func(w WorkloadFit) float64 {
+		size := w.CPUChange + w.MemoryChange/4
+		for _, c := range w.Containers {
+			if c.OOMKilled && c.Memory.Limit > 0 {
+				return size + 1e6
+			}
+		}
+		return size
+	}
 	sort.SliceStable(little, func(i, j int) bool { return missing(little[i]) > missing(little[j]) })
 	if namespace == "" && workload == "" {
 		fmt.Fprintf(&b, "Workloads: %d ask for more than they need, %d only for too little, %d for about what they need, and %d have no whole day of use yet.\n", len(much), len(little), r.Fitting, r.TooNew)
@@ -67,7 +76,7 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 		}
 	}
 	fitList(&b, "Can ask for less, the most expensive room first:", much, money)
-	fitList(&b, "Ask for less than they use, and can be slowed down or evicted when their node is full, the largest gap first:", little, money)
+	fitList(&b, "Ask for less than they use, and can be slowed down or evicted when their node is full, or ran out of memory. Those first, then the largest gap:", little, money)
 
 	if more := r.SpareAfter.Nodes - r.SpareNow.Nodes; more > 0 {
 		fmt.Fprintf(&b, "With all the suggestions of the cluster, %s could go, for about %s a month. That is an estimate from requests.\n", count(more, "more node"), money(r.SpareAfter.CostPerMonth-r.SpareNow.CostPerMonth))
@@ -119,11 +128,16 @@ func fitList(b *strings.Builder, head string, list []WorkloadFit, money func(flo
 					parts = append(parts, fmt.Sprintf("%s request %s to %s (used %s)", x.name, x.text(x.fit.Request), x.text(x.fit.Suggested), x.text(x.fit.Used)))
 				}
 			}
+			switch limit := c.Memory.Limit; {
+			case c.OOMKilled && limit > 0:
+				parts = append(parts, fmt.Sprintf("it ran out of memory with a limit of %s, so what it needs is not known: raise the limit first", mebibytes(limit)))
+			case c.OOMKilled:
+				parts = append(parts, "it ran out of memory")
+			case c.NearLimit:
+				parts = append(parts, fmt.Sprintf("its memory came to %s of its limit of %s, part of which can be file cache", mebibytes(c.Memory.Used), mebibytes(limit)))
+			}
 			if len(parts) == 0 {
 				continue
-			}
-			if c.OOMKilled {
-				parts = append(parts, "it ran out of memory, so look at its limit first")
 			}
 			fmt.Fprintf(b, "  %s: %s\n", c.Name, strings.Join(parts, ", "))
 		}

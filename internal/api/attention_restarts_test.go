@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,8 +38,8 @@ func TestRestartItems(t *testing.T) {
 	for i, want := range []string{
 		"2 containers keep restarting | shop/api-1: 2 restarts in 3 days, the last 3 minutes ago, with exit code 1. It is down now, waiting for the next try. " +
 			"shop/web-1: 47 restarts in 3 days, the last 20 minutes ago, without an error. | /cluster/topology?node=node-1&pod=shop%2Fapi-1",
-		"2 containers ran out of memory | shop/cache-0: killed 4 days ago, without a limit: its node was full. " +
-			"shop/db-0 (app): killed 30 hours ago, with a limit of 512 MiB. | /cluster/topology?node=node-1&pod=shop%2Fcache-0",
+		"2 containers ran out of memory | shop/db-0 (app): killed 30 hours ago, with a limit of 512 MiB. " +
+			"shop/cache-0: killed 4 days ago, without a limit: the node was full. Use cannot go above the limit, so what they need is not known. Raise the limit in steps until the use settles; if it keeps growing, it is a leak. | /cluster/topology?node=node-1&pod=shop%2Fdb-0",
 	} {
 		if got := text(items[i]); got != want {
 			t.Errorf("got\n%s\nwant\n%s", got, want)
@@ -57,6 +58,29 @@ func TestRestartItemsNameOnlyAFew(t *testing.T) {
 	}
 	if items := restartItems(attentionInput{now: attentionNow}); items != nil {
 		t.Errorf("items = %+v", items)
+	}
+}
+
+func TestOOMItemIsPerWorkload(t *testing.T) {
+	r := func(workload, pod string, ago time.Duration) kubernetes.ContainerRestart {
+		return kubernetes.ContainerRestart{Namespace: "shop", Workload: workload, Pod: pod, Node: "node-" + pod, Container: "app", Alone: true, Restarts: 1, Reason: "OOMKilled", StoppedAt: attentionNow.Add(-ago), MemoryLimitGiB: 0.125}
+	}
+	down := r("api", "api-1", 20*time.Hour)
+	down.Waiting, down.Alone = true, false
+	bigger := r("agent", "agent-d", time.Hour)
+	bigger.MemoryLimitGiB = 1
+	item := oomItem(attentionNow, []kubernetes.ContainerRestart{r("agent", "agent-a", 50*time.Hour), down, r("agent", "agent-b", 3*time.Hour), bigger, r("web", "web-1", 2*time.Hour)})
+	want := []string{
+		"shop/api-1 (app): killed 20 hours ago, with a limit of 128 MiB. It is down now, waiting for the next try.",
+		"shop/agent: killed in 2 pods, the last 3 hours ago, with a limit of 128 MiB.",
+		"shop/agent-d: killed 60 minutes ago, with a limit of 1 GiB.",
+		"shop/web-1: killed 2 hours ago, with a limit of 128 MiB.",
+	}
+	if item.Title != "5 containers ran out of memory" || len(item.Evidence) != 5 || !slices.Equal(item.Evidence[:4], want) || !strings.Contains(item.Path, "api-1") {
+		t.Errorf("item = %+v", item)
+	}
+	if oomItem(attentionNow, nil) != nil {
+		t.Error("an item without a container")
 	}
 }
 

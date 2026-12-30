@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -99,21 +100,9 @@ func restartItems(in attentionInput) []AttentionItem {
 		}
 		return text + "."
 	})
-	add("oom-killed", fmt.Sprintf("%s ran out of memory", count(len(oom), "container")), oom, func(r kubernetes.ContainerRestart) string {
-		text := "killed"
-		if !r.StoppedAt.IsZero() {
-			text += " " + spanText(in.now.Sub(r.StoppedAt)) + " ago"
-		}
-		if r.MemoryLimitGiB > 0 {
-			text += ", with a limit of " + memoryText(r.MemoryLimitGiB)
-		} else {
-			text += ", without a limit: its node was full"
-		}
-		if r.Waiting {
-			text += ". It is down now, waiting for the next try"
-		}
-		return text + "."
-	})
+	if item := oomItem(in.now, oom); item != nil {
+		items = append(items, *item)
+	}
 	if item := notReadyItem(in, again); item != nil {
 		items = append(items, *item)
 	}
@@ -121,6 +110,87 @@ func restartItems(in attentionInput) []AttentionItem {
 		items = append(items, *item)
 	}
 	return items
+}
+
+// oomItem names the workloads with containers that ran out of memory: the pods
+// of one have the same limit, so they are one line and one change.
+func oomItem(now time.Time, killed []kubernetes.ContainerRestart) *AttentionItem {
+	if len(killed) == 0 {
+		return nil
+	}
+	type key struct {
+		namespace, workload, container string
+		limit                          float64
+	}
+	groups := map[key][]kubernetes.ContainerRestart{}
+	var order []key
+	limited := false
+	for _, r := range killed {
+		k := key{r.Namespace, orText(r.Workload, r.Pod), r.Container, r.MemoryLimitGiB}
+		if groups[k] == nil {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], r)
+		limited = limited || r.MemoryLimitGiB > 0
+	}
+	down := func(k key) bool {
+		return slices.ContainsFunc(groups[k], func(r kubernetes.ContainerRestart) bool { return r.Waiting })
+	}
+	latest := func(k key) kubernetes.ContainerRestart {
+		return slices.MaxFunc(groups[k], func(a, b kubernetes.ContainerRestart) int { return a.StoppedAt.Compare(b.StoppedAt) })
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if down(a) != down(b) {
+			return down(a)
+		}
+		if len(groups[a]) != len(groups[b]) {
+			return len(groups[a]) > len(groups[b])
+		}
+		if x, y := latest(a).StoppedAt, latest(b).StoppedAt; !x.Equal(y) {
+			return x.After(y)
+		}
+		return a.namespace+"/"+a.workload+"/"+a.container < b.namespace+"/"+b.workload+"/"+b.container
+	})
+	first := latest(order[0])
+	item := &AttentionItem{
+		ID: "oom-killed", Kind: "oom-killed", Severity: severityWarning, Basis: basisMeasured, Action: "See the pod",
+		Title: fmt.Sprintf("%s ran out of memory", count(len(killed), "container")),
+		Path:  "/cluster/topology?" + url.Values{"node": {first.Node}, "pod": {first.Namespace + "/" + first.Pod}}.Encode(),
+	}
+	for _, k := range order[:min(len(order), maxNames)] {
+		list, last := groups[k], latest(k)
+		text := restartedName(last) + ": killed"
+		if len(list) > 1 {
+			text = k.namespace + "/" + k.workload
+			if !last.Alone {
+				text += " (" + k.container + ")"
+			}
+			text += ": killed in " + count(len(list), "pod")
+		}
+		if !last.StoppedAt.IsZero() {
+			if len(list) > 1 {
+				text += ", the last"
+			}
+			text += " " + spanText(now.Sub(last.StoppedAt)) + " ago"
+		}
+		if k.limit > 0 {
+			text += ", with a limit of " + memoryText(k.limit)
+		} else {
+			text += ", without a limit: the node was full"
+		}
+		if down(k) {
+			text += ". It is down now, waiting for the next try"
+		}
+		item.Evidence = append(item.Evidence, text+".")
+	}
+	if more := len(order) - maxNames; more > 0 {
+		item.Evidence = append(item.Evidence, fmt.Sprintf("And %d more.", more))
+	}
+	if limited {
+		item.Evidence = append(item.Evidence, "Use cannot go above the limit, so what they need is not known. Raise the limit in steps until the use settles; if it keeps growing, it is a leak.")
+	}
+	return item
 }
 
 // quiet is true when a series of restarts has ended: a container that failed a

@@ -13,13 +13,16 @@ export function rowsOf(workloads, view, text = '') {
   const { test } = VIEWS.find((v) => v.id === view) || VIEWS[0];
   const rows = workloads.filter((w) => test(w) && (!t || `${w.namespace}/${w.name}`.toLowerCase().includes(t)));
   if (view !== 'raise') return rows; // the backend's order: most room first
-  return rows.sort((a, b) => shortfall(b) - shortfall(a) || workloadKey(a).localeCompare(workloadKey(b)));
+  return rows.sort((a, b) => urgency(b) - urgency(a) || workloadKey(a).localeCompare(workloadKey(b)));
 }
 
 // shortfall is the memory a workload uses beyond its requests, over its pods.
 export function shortfall(w) {
   return w.pods * w.containers.reduce((sum, c) => sum + Math.max(c.memory.used - c.memory.request, 0), 0);
 }
+
+// A limit that was too low comes before any request that is.
+const urgency = (w) => shortfall(w) + (w.containers.some((c) => c.oomKilled && c.memory.limit > 0) ? 1e6 : 0);
 
 const alike = (w) => JSON.stringify([w.name, w.type, w.containers.map((c) => [c.name, c.cpu.request, c.cpu.limit, c.memory.request, c.memory.limit])]);
 const total = (list, of) => list.reduce((sum, w) => sum + of(w), 0);
@@ -41,10 +44,20 @@ export function togetherOf(rows, view) {
     pods: total(each, (w) => w.pods),
     days: Math.min(...each.map((w) => w.days)),
     roomPerMonth: total(each, (w) => w.roomPerMonth),
-    containers: each[0].containers.map((c, i) => ({ ...c, cpu: most(each, i, 'cpu'), memory: most(each, i, 'memory'), oomKilled: each.some((w) => w.containers[i].oomKilled) })),
+    containers: each[0].containers.map((c, i) => ({ ...c, cpu: most(each, i, 'cpu'), memory: most(each, i, 'memory'), oomKilled: each.some((w) => w.containers[i].oomKilled), nearLimit: each.some((w) => w.containers[i].nearLimit) })),
   }));
-  const size = view === 'raise' ? (w) => total(w.each || [w], shortfall) : (w) => w.roomPerMonth;
+  const size = view === 'raise' ? (w) => total(w.each || [w], urgency) : (w) => w.roomPerMonth;
   return out.sort((a, b) => size(b) - size(a)); // stable: the order of the rows for the same size
+}
+
+// limitNote says when a memory limit is too low, or nearly: use cannot go above
+// it, so the use says little about the need.
+export function limitNote(c) {
+  const { limit, used } = c.memory;
+  if (c.oomKilled && limit > 0) return `It was stopped for lack of memory, with a limit of ${memoryText(limit)}. Use cannot go above the limit, so what it needs is not known: raise the limit in steps until the use settles. If it keeps growing, it is a leak.`;
+  if (c.oomKilled) return 'It was stopped for lack of memory without a limit: the node was full. Less memory is not suggested.';
+  if (c.nearLimit) return `It used ${memoryText(used)} of its limit of ${memoryText(limit)}, and is stopped if it needs more. Part of that can be file cache, which is given back first.`;
+  return '';
 }
 
 const trim = (n, digits) => String(Number(n.toFixed(digits)));
