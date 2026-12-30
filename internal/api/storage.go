@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -53,6 +54,8 @@ type StorageVolume struct {
 	// Negative when it empties, nil when too few days were measured.
 	GrowthPerDayGiB *float64 `json:"growthPerDayGiB,omitempty"`
 	GrowthDays      int      `json:"growthDays,omitempty"`
+	// ChangeGiB is how much more it holds than GrowthDays ago, imports included.
+	ChangeGiB float64 `json:"changeGiB,omitempty"`
 	// FullInDays is an estimate: when it is full if every day is like that one.
 	FullInDays *int `json:"fullInDays,omitempty"`
 	// FitsGiB is a smaller size that would do, and SavePerMonth what it would
@@ -253,20 +256,21 @@ func buildStorage(volumes []kubernetes.Volume, used map[string]usage.VolumeUsage
 // the size: a smaller one is not the same volume for less.
 var performanceBySize = map[string]bool{"gp2": true, "st1": true, "sc1": true, "io1": true, "io2": true}
 
-// fill works out from its readings at midnight how fast a volume fills, when it
+// fill works out from its readings at the end of each day how fast a volume fills, when it
 // is full, and whether a smaller one would do.
-func (v *StorageVolume) fill(u usage.VolumeUsage, atMidnight []float64) {
-	if len(atMidnight) <= growthMinDays {
+func (v *StorageVolume) fill(u usage.VolumeUsage, atEnd []float64) {
+	if len(atEnd) <= growthMinDays {
 		return
 	}
-	v.GrowthDays = len(atMidnight) - 1
+	v.GrowthDays = len(atEnd) - 1
 	diffs := make([]float64, v.GrowthDays)
 	for i := range diffs {
-		diffs[i] = atMidnight[i+1] - atMidnight[i]
+		diffs[i] = atEnd[i+1] - atEnd[i]
 	}
 	slices.Sort(diffs)
 	normal := (diffs[(len(diffs)-1)/2] + diffs[len(diffs)/2]) / 2
 	v.GrowthPerDayGiB = &normal
+	v.ChangeGiB = atEnd[len(atEnd)-1] - atEnd[0]
 	if normal > 0 {
 		if days := (u.SizeGiB - u.UsedGiB) / normal; days < 365 {
 			full := max(int(days), 0)
@@ -277,7 +281,7 @@ func (v *StorageVolume) fill(u usage.VolumeUsage, atMidnight []float64) {
 		return
 	}
 	// The room to keep also counts the days that were not normal.
-	mean := (atMidnight[len(atMidnight)-1] - atMidnight[0]) / float64(v.GrowthDays)
+	mean := v.ChangeGiB / float64(v.GrowthDays)
 	fits := max(math.Ceil(2*u.UsedGiB+growthRoomDays*max(normal, mean, 0)), volumeMinGiB)
 	if save := *v.CostPerMonth * (1 - fits/v.SizeGiB); save >= minSaving {
 		v.FitsGiB, v.SavePerMonth = fits, save
@@ -295,15 +299,14 @@ func storageItems(in attentionInput) []AttentionItem {
 	if in.storage == nil {
 		return nil
 	}
-	var full, filling, unused []string
-	fullest := 0.0
+	var full []StorageVolume
+	var filling, unused []string
 	for _, v := range in.storage.Volumes {
 		name := v.Namespace + "/" + v.Name
 		if v.UsedPercent != nil && *v.UsedPercent >= volumeFullPct {
-			full = append(full, fmt.Sprintf("%s (%.0f%%)", name, *v.UsedPercent))
-			fullest = max(fullest, *v.UsedPercent)
+			full = append(full, v)
 		} else if v.FullInDays != nil && *v.FullInDays <= volumeSoonDays {
-			filling = append(filling, fmt.Sprintf("%s holds %.1f of %.0f GiB and fills by %.1f GiB on a normal day: at that pace it is full in about %s.", name, *v.UsedGiB, v.SizeGiB, *v.GrowthPerDayGiB, count(*v.FullInDays, "day")))
+			filling = append(filling, fmt.Sprintf("%s holds %.1f of %.0f GiB and fills by %.1f GiB on a normal day: at that pace it is full in about %s.%s", name, *v.UsedGiB, v.SizeGiB, *v.GrowthPerDayGiB, count(*v.FullInDays, "day"), growAdvice(v, in.currency)))
 		}
 		if v.State == kubernetes.VolumeUnused || v.State == kubernetes.VolumeReleased {
 			unused = append(unused, name)
@@ -311,11 +314,19 @@ func storageItems(in attentionInput) []AttentionItem {
 	}
 	var items []AttentionItem
 	if len(full) > 0 {
+		slices.SortStableFunc(full, func(a, b StorageVolume) int { return cmp.Compare(*b.UsedPercent, *a.UsedPercent) })
+		var evidence []string
+		for _, v := range full[:min(len(full), maxNames)] {
+			evidence = append(evidence, fullText(v)+growAdvice(v, in.currency))
+		}
+		if more := len(full) - maxNames; more > 0 {
+			evidence = append(evidence, fmt.Sprintf("And %d more.", more))
+		}
 		items = append(items, AttentionItem{
 			ID: "volumes-full", Kind: "volumes-full", Severity: severityWarning, Basis: basisMeasured,
 			Title:    fmt.Sprintf("%s almost full", are(len(full), "volume")),
-			Evidence: []string{names(full) + "."},
-			Action:   "See the volumes", Path: "/cluster/storage",
+			Evidence: evidence,
+			Action:   "See the volumes", Path: "/cluster/storage?show=full",
 		})
 	}
 	if len(filling) > 0 {
@@ -344,6 +355,45 @@ func storageItems(in attentionInput) []AttentionItem {
 		})
 	}
 	return items
+}
+
+// fullText says how much room an almost full volume has left, how it got there
+// and who writes to it.
+func fullText(v StorageVolume) string {
+	text := fmt.Sprintf("%s/%s is %.0f%% full: ", v.Namespace, v.Name, *v.UsedPercent)
+	if free := *v.UsedGiB * (100/max(*v.UsedPercent, 1) - 1); free > 0 {
+		text += memoryText(free) + " free"
+	} else {
+		text += "nothing free"
+	}
+	switch days := count(v.GrowthDays, "day"); {
+	case v.FullInDays != nil:
+		text += fmt.Sprintf(", and on a normal day it fills by %s: at that pace it is full in about %s", memoryText(*v.GrowthPerDayGiB), count(*v.FullInDays, "day"))
+	case v.GrowthDays > 0 && v.ChangeGiB >= v.SizeGiB/100:
+		text += fmt.Sprintf(", and %s more in it than %s ago", memoryText(v.ChangeGiB), days)
+	case v.GrowthDays > 0:
+		text += ", and it has hardly grown in " + days
+	}
+	text += "."
+	if len(v.Workloads) > 0 {
+		text += " Used by " + names(v.Workloads) + "."
+	}
+	return text
+}
+
+// growAdvice says whether a volume can be made larger and what that costs.
+func growAdvice(v StorageVolume, currency string) string {
+	switch {
+	case v.CanGrow == nil:
+		return ""
+	case !*v.CanGrow:
+		return " Its StorageClass does not let it grow: make room in it, or copy the data to a larger one."
+	}
+	text := " It can grow, by the storage request of its claim, but not shrink again"
+	if v.CostPerMonth != nil && v.SizeGiB > 0 {
+		text += fmt.Sprintf("; 10 GiB more cost %s a month", moneyText(currency, *v.CostPerMonth/v.SizeGiB*10))
+	}
+	return text + "."
 }
 
 func are(n int, word string) string {

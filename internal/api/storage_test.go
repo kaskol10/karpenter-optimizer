@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestStorageAttention(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("items = %+v", items)
 	}
-	if items[0].Title != "1 volume is almost full" || items[0].Severity != severityWarning || items[0].Evidence[0] != "shop/logs (92%)." {
+	if items[0].Title != "1 volume is almost full" || items[0].Severity != severityWarning || items[0].Evidence[0] != "shop/logs is 92% full: 819 MiB free. Used by logs." {
 		t.Errorf("full = %+v", items[0])
 	}
 	if items[1].Title != "2 volumes are not used by any pod, for $5 a month" || items[1].Severity != severitySaving || math.Abs(items[1].CostPerHour-5.0/730) > 1e-9 {
@@ -102,6 +103,26 @@ func TestStorageGrowth(t *testing.T) {
 		if v.FitsGiB != tt.fits || math.Abs(v.SavePerMonth-tt.save) > 1e-9 || (r.Summary.Oversized == 1) != (tt.fits > 0) {
 			t.Errorf("%s: fits %v for %v less, summary %+v", name, v.FitsGiB, v.SavePerMonth, r.Summary)
 		}
+	}
+}
+
+func TestStorageFullAttention(t *testing.T) {
+	yes, no := true, false
+	vol := func(name string, grow *bool) kubernetes.Volume {
+		return kubernetes.Volume{Namespace: "shop", Name: name, EBSType: "gp3", SizeGiB: 100, State: kubernetes.VolumeInUse, CanGrow: grow, Workloads: []string{"web"}}
+	}
+	use := func(gib float64) usage.VolumeUsage { return usage.VolumeUsage{UsedGiB: gib, SizeGiB: 100} }
+	r := buildStorage([]kubernetes.Volume{vol("import", &yes), vol("grows", &no), vol("still", nil)},
+		map[string]usage.VolumeUsage{"shop/import": use(90), "shop/grows": use(94), "shop/still": use(86)},
+		map[string][]float64{"shop/import": {70, 70, 70, 90, 90}, "shop/grows": {88, 90, 92, 94}, "shop/still": {86, 86, 86, 86}}, map[string]float64{"gp3": 0.1})
+	items := storageItems(attentionInput{storage: r, currency: "$"})
+	want := []string{
+		"shop/grows is 94% full: 6 GiB free, and on a normal day it fills by 2 GiB: at that pace it is full in about 3 days. Used by web. Its StorageClass does not let it grow: make room in it, or copy the data to a larger one.",
+		"shop/import is 90% full: 10 GiB free, and 20 GiB more in it than 4 days ago. Used by web. It can grow, by the storage request of its claim, but not shrink again; 10 GiB more cost $1.00 a month.",
+		"shop/still is 86% full: 14 GiB free, and it has hardly grown in 3 days. Used by web.",
+	}
+	if len(items) != 1 || !slices.Equal(items[0].Evidence, want) || items[0].Path != "/cluster/storage?show=full" {
+		t.Errorf("items = %+v", items)
 	}
 }
 

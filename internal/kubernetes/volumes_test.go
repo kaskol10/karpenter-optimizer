@@ -60,7 +60,7 @@ func volumeFixtures() []runtime.Object {
 	attributes := "gold"
 	changed.Status.CurrentVolumeAttributesClassName = &attributes
 	return []runtime.Object{
-		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "fast"}, Provisioner: ebsCSIDriver},
+		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "fast"}, Provisioner: ebsCSIDriver, AllowVolumeExpansion: new(true)},
 		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "slow"}, Provisioner: ebsCSIDriver, Parameters: map[string]string{"Type": "SC1"}},
 		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "shared"}, Provisioner: "efs.csi.aws.com"},
 		// The volume was grown: what counts is its capacity, not the request.
@@ -103,6 +103,9 @@ func TestListVolumes(t *testing.T) {
 		if v.State != want.state || v.EBSType != want.ebs || v.SizeGiB != want.size || !reflect.DeepEqual(v.Workloads, want.workloads) {
 			t.Errorf("%s = %+v, want %+v", name, v, want)
 		}
+	}
+	if db, old, waiting := got["data-db-0"].CanGrow, got["old"].CanGrow, got["waiting"].CanGrow; db == nil || !*db || old == nil || *old || waiting != nil {
+		t.Errorf("can grow: %v, %v, %v", db, old, waiting)
 	}
 	if at := got["old"].ReleasedAt; at == nil || at.Day() != 2 {
 		t.Errorf("releasedAt = %v", at)
