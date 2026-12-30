@@ -56,7 +56,15 @@ type NodePoolCapacityRecommendation struct {
 	Risk                     string             `json:"risk,omitempty"`          // low, medium or high; only with a recommendation
 	RiskReasons              []string           `json:"riskReasons,omitempty"`
 	Patch                    *NodePoolPatch     `json:"patch,omitempty"` // the change to make in the NodePool
+	// FewTypes says why only the built-in list of common instance types was
+	// compared: TypesLoading or TypesUnavailable. Empty when all were.
+	FewTypes string `json:"fewTypes,omitempty"`
 }
+
+const (
+	TypesLoading     = "loading"     // the catalog is being downloaded: ask again in a minute
+	TypesUnavailable = "unavailable" // it could not be read
+)
 
 // GenerateRecommendationsFromNodePools finds, for each NodePool, a cheaper set
 // of nodes that holds the same pods. It keeps the pool's mix of Spot and
@@ -286,6 +294,9 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			reasoning += fmt.Sprintf("Potential savings: %s%.2f/hr (%.1f%%). ",
 				currencySymbol, costSavings, costSavingsPercent)
 			reasoning += fmt.Sprintf("It holds everything the pods request (or use, if more) plus %.0f%%, with DaemonSets on every node.", (sizingHeadroom-1)*100)
+			if best.fewTypes != "" {
+				reasoning += " Only a few common instance types were compared, so there may be a cheaper one."
+			}
 
 			if progressCallback != nil {
 				// Calculate progress: ensure it's based on completion
@@ -298,7 +309,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			bestTypes = currentTypesList
 			bestCost = currentCost
 			bestCapacityType = currentCapacityType
-			best = setup{}
+			best = setup{fewTypes: best.fewTypes}
 			recommendedTotalCPU = currentCPUCapacity
 			recommendedTotalMemory = currentMemoryCapacity
 
@@ -310,6 +321,10 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 				reasoning += demand.skip
 			case currentCostUnknown:
 				reasoning += "Some nodes have no known price, so no saving can be worked out."
+			case best.fewTypes == TypesLoading:
+				reasoning += "The list of instance types is still being downloaded. None of the few common ones compared so far is clearly cheaper."
+			case best.fewTypes != "":
+				reasoning += "The list of instance types could not be read. None of the few common ones that were compared is clearly cheaper."
 			default:
 				reasoning += fmt.Sprintf("No instance type the NodePool allows is at least %.0f%% cheaper.", minSavingsPercent)
 			}
@@ -361,6 +376,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			UsedCPU:                  demand.usedCPU,
 			UsedMemory:               demand.usedMemory,
 			UsageWindow:              demand.usageWindow,
+			FewTypes:                 best.fewTypes,
 		}
 		if hasRecommendation && spotShare > 0 {
 			rec.Interruption = r.interruptionLabel(best.instanceType)
@@ -594,8 +610,10 @@ Respond with JSON:
 }
 
 // getCandidateInstanceTypes returns candidate instance types based on architecture and requirements
-// Queries AWS Pricing API for available instance types instead of hardcoding
-func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory float64) []string {
+// Queries AWS Pricing API for available instance types instead of hardcoding.
+// fewTypes says why they are only the built-in ones, and is empty otherwise.
+func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory float64) (types []string, fewTypes string) {
+	fewTypes = TypesUnavailable
 	isChinaRegion := r.config != nil && strings.HasPrefix(r.config.AWSRegion, "cn-")
 	// Try to get instance types from AWS Pricing API
 	if r.prices != nil {
@@ -611,13 +629,14 @@ func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory
 				candidates = filterUnavailableChinaInstanceTypes(candidates)
 			}
 			if len(candidates) > 0 {
-				return candidates
+				return candidates, ""
 			}
 		}
 		// If AWS API fails, fall back to hardcoded list
 		if err != nil {
 			// Only log if it's not a context timeout (which is expected on slow connections)
 			if errors.Is(err, awspricing.ErrCatalogLoading) {
+				fewTypes = TypesLoading
 				log.Printf("Info: the EC2 instance catalog is still loading. Using the built-in instance types for now.")
 			} else if !strings.Contains(err.Error(), "context deadline exceeded") && !strings.Contains(err.Error(), "timeout") {
 				if isChinaRegion {
@@ -637,11 +656,11 @@ func (r *Recommender) getCandidateInstanceTypes(architecture string, cpu, memory
 		}
 	}
 	if isChinaRegion {
-		return filterUnavailableChinaInstanceTypes(r.getHardcodedCandidateInstanceTypes(architecture, cpu, memory))
+		return filterUnavailableChinaInstanceTypes(r.getHardcodedCandidateInstanceTypes(architecture, cpu, memory)), fewTypes
 	}
 
 	// Fallback to hardcoded list if AWS API is unavailable
-	return r.getHardcodedCandidateInstanceTypes(architecture, cpu, memory)
+	return r.getHardcodedCandidateInstanceTypes(architecture, cpu, memory), fewTypes
 }
 
 // filterUnavailableChinaInstanceTypes excludes families that the China EC2

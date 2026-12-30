@@ -118,6 +118,7 @@ func allocatable(vcpu, memoryGiB float64) (cpu, memory float64) {
 
 // setup is a number of nodes of one type that holds a poolDemand.
 type setup struct {
+	fewTypes     string // see NodePoolCapacityRecommendation
 	instanceType string
 	nodes        int
 	cpu, memory  float64 // allocatable, all nodes
@@ -145,7 +146,8 @@ func (d poolDemand) nodesFor(cpu, memory float64, minNodes int) int {
 // usually the lowest, and would win for that reason alone.
 func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architecture string, spotShare float64, minNodes int, marketOnly bool) (setup, bool) {
 	var setups []setup
-	for _, it := range r.getCandidateInstanceTypes(architecture, math.Max(d.cpu, 1), math.Max(d.memory, 1)) {
+	types, fewTypes := r.getCandidateInstanceTypes(architecture, math.Max(d.cpu, 1), math.Max(d.memory, 1))
+	for _, it := range types {
 		vcpu, memoryGiB := r.estimateInstanceCapacity(it)
 		if !d.rules.allow(it, vcpu, memoryGiB) {
 			continue
@@ -166,7 +168,7 @@ func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architect
 		})
 	}
 	if len(setups) == 0 {
-		return setup{}, false
+		return setup{fewTypes: fewTypes}, false
 	}
 	sort.Slice(setups, func(i, j int) bool {
 		if setups[i].score != setups[j].score {
@@ -175,6 +177,7 @@ func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architect
 		return setups[i].instanceType < setups[j].instanceType
 	})
 	best := setups[0]
+	best.fewTypes = fewTypes
 	for _, s := range setups[1:] {
 		if len(best.alternatives) == maxAlternatives {
 			break

@@ -232,6 +232,8 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 		res, running := s.savingsNow()
 		in.savings = res.recs
 		switch {
+		case res.tooEarly():
+			check("NodePool sizes", errors.New("still being worked out"))
 		case !res.asOf.IsZero():
 			check("NodePool sizes", nil)
 		case running:

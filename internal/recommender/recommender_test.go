@@ -152,7 +152,7 @@ func TestChinaHardcodedCandidatesExcludeUnavailableFamilies(t *testing.T) {
 		},
 	}
 
-	got := rec.getCandidateInstanceTypes("amd64", 4, 16)
+	got, _ := rec.getCandidateInstanceTypes("amd64", 4, 16)
 	assert.NotEmpty(t, got, "China should still use the non-AMD hardcoded fallback")
 	for _, instanceType := range got {
 		family, _, _ := strings.Cut(instanceType, ".")
@@ -185,7 +185,7 @@ func TestChinaDiscoveredCandidatesExcludeUnavailableFamilies(t *testing.T) {
 		},
 	}
 
-	got := rec.getCandidateInstanceTypes("amd64", 4, 16)
+	got, _ := rec.getCandidateInstanceTypes("amd64", 4, 16)
 	assert.NotContains(t, got, "m6a.xlarge")
 	assert.NotContains(t, got, "x2gd.xlarge")
 	assert.Contains(t, got, "m6i.xlarge")
@@ -315,8 +315,11 @@ func TestDiscoveredCandidatesAreInterchangeableSizes(t *testing.T) {
 	}
 	rec := &Recommender{config: &config.Config{AWSRegion: "eu-west-1"}, prices: fake}
 
-	assert.ElementsMatch(t, []string{"c7g.xlarge", "c7g.4xlarge"}, rec.getCandidateInstanceTypes("arm64", 28, 56))
-	assert.Contains(t, rec.getCandidateInstanceTypes("arm64", 400, 800), "c7g.12xlarge", "a large pool may use larger nodes")
+	got, few := rec.getCandidateInstanceTypes("arm64", 28, 56)
+	assert.ElementsMatch(t, []string{"c7g.xlarge", "c7g.4xlarge"}, got)
+	assert.Empty(t, few)
+	got, _ = rec.getCandidateInstanceTypes("arm64", 400, 800)
+	assert.Contains(t, got, "c7g.12xlarge", "a large pool may use larger nodes")
 }
 
 func TestInstanceCapacityPrefersTheRealSize(t *testing.T) {
