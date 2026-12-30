@@ -29,6 +29,7 @@ type PendingPod struct {
 	// of the last warning about the pod.
 	Message string `json:"message,omitempty"`
 	Image   string `json:"image,omitempty"` // of the waiting container
+	GPU     bool   `json:"gpu,omitempty"`   // it asks for one
 	// HeldVolume is set when a volume for one node at a time is in use on
 	// another one.
 	HeldVolume *HeldVolume `json:"heldVolume,omitempty"`
@@ -63,7 +64,7 @@ func (c *Client) ListPendingPods(ctx context.Context) ([]PendingPod, error) {
 		if info == nil {
 			continue
 		}
-		p := PendingPod{Namespace: pod.Namespace, Name: pod.Name, WorkloadName: info.WorkloadName, NodeName: pod.Spec.NodeName, Since: pod.CreationTimestamp.Time}
+		p := PendingPod{Namespace: pod.Namespace, Name: pod.Name, WorkloadName: info.WorkloadName, NodeName: pod.Spec.NodeName, Since: pod.CreationTimestamp.Time, GPU: podGPURequest(pod) > 0}
 		for _, cond := range pod.Status.Conditions {
 			if cond.Type != corev1.PodScheduled {
 				continue

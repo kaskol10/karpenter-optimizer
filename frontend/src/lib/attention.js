@@ -21,6 +21,7 @@ export function headline(items) {
   if (n('critical')) parts.push(`${n('critical')} down`);
   if (n('warning')) parts.push(`${n('warning')} stuck or at risk`);
   if (n('saving')) parts.push(`${n('saving')} to save on`);
+  if (n('info')) parts.push(`${n('info')} just to know`);
   return parts.join(', ');
 }
 
