@@ -34,6 +34,40 @@ type RecentTraffic struct {
 	E2ERequests        int64         `json:"e2eRequests"`
 	OverheadRequests   int64         `json:"overheadRequests"`
 	Models             []RecentModel `json:"models"` // most failures first
+
+	counts map[string]requestCount
+	lat    latencies
+}
+
+// ModelRecent is what one model did lately.
+type ModelRecent struct {
+	// The requests are those to the names that lead to this model.
+	TotalRequests  int64    `json:"totalRequests"`
+	FailedRequests int64    `json:"failedRequests"`
+	ErrorRatePct   *float64 `json:"errorRatePct,omitempty"`
+	E2EP95Seconds  *float64 `json:"e2eP95Seconds,omitempty"`
+	TTFTP95Seconds *float64 `json:"ttftP95Seconds,omitempty"`
+}
+
+// ofModel is the part of one model. bridge has the model behind each name that
+// callers ask for. It is applied here and not to the counters: a name that
+// never got an answer has no model, and with its first one all its old
+// failures would look new.
+func (r *RecentTraffic) ofModel(model string, bridge map[string]string) *ModelRecent {
+	if r == nil {
+		return nil
+	}
+	var sum requestCount
+	for name, c := range r.counts {
+		if name != "" && bridge[name] == model {
+			sum.total += c.total
+			sum.failed += c.failed
+		}
+	}
+	return &ModelRecent{
+		TotalRequests: int64(sum.total), FailedRequests: int64(sum.failed), ErrorRatePct: share(sum),
+		E2EP95Seconds: p95(r.lat[latencyOf{e2eMetric, model}]), TTFTP95Seconds: p95(r.lat[latencyOf{ttftMetric, model}]),
+	}
 }
 
 // RecentModel is the part of one model, by the name callers ask for: a model
@@ -50,11 +84,15 @@ type requestCount struct{ total, failed float64 }
 const (
 	e2eMetric      = "litellm_request_total_latency_metric"
 	overheadMetric = "litellm_overhead_latency_metric"
+	ttftMetric     = "litellm_llm_api_time_to_first_token_metric"
 )
 
-// latencies has the cumulative buckets of the latency histograms, by metric
-// and upper bound.
-type latencies map[string]map[float64]float64
+// latencyOf names a histogram: of one model, or of all with "".
+type latencyOf struct{ metric, model string }
+
+// latencies has the cumulative buckets of the latency histograms, by upper
+// bound.
+type latencies map[latencyOf]map[float64]float64
 
 // readings is what one replica has counted.
 type readings struct {
@@ -93,16 +131,16 @@ func grown(prev, cur float64) float64 {
 // started again is read from the count of all requests, once for all buckets:
 // each on its own could say something else.
 func grownBuckets(sum, prev, cur map[float64]float64) map[float64]float64 {
-	out := make(map[float64]float64, len(cur))
-	for le, n := range sum {
-		out[le] = n
-	}
 	all, before := largest(cur), largest(prev)
 	switch {
 	case all < before/2:
 		prev = nil
-	case all < before:
-		return out
+	case all <= before:
+		return sum // most models, most minutes: share it
+	}
+	out := make(map[float64]float64, len(cur))
+	for le, n := range sum {
+		out[le] = n
 	}
 	for le, n := range cur {
 		out[le] += max(n-prev[le], 0)
@@ -136,11 +174,11 @@ func (r *replicaTraffic) add(at time.Time, raw readings) {
 			counts[name] = c
 		}
 		lat := make(latencies, len(raw.lat))
-		for metric, sum := range r.last.lat {
-			lat[metric] = sum
+		for of, sum := range r.last.lat {
+			lat[of] = sum
 		}
-		for metric, cur := range raw.lat {
-			lat[metric] = grownBuckets(lat[metric], r.raw.lat[metric], cur)
+		for of, cur := range raw.lat {
+			lat[of] = grownBuckets(lat[of], r.raw.lat[of], cur)
 		}
 		r.last = recentSample{at: at, readings: readings{counts: counts, lat: lat}}
 	}
@@ -159,7 +197,12 @@ func read(m *llmhealth.Metrics) readings {
 	lat := latencies{}
 	for _, metric := range []string{e2eMetric, overheadMetric} {
 		if b := m.HistogramBuckets(metric); b != nil {
-			lat[metric] = b
+			lat[latencyOf{metric: metric}] = b
+		}
+	}
+	for _, metric := range []string{e2eMetric, ttftMetric} {
+		for model, b := range m.HistogramBucketsBy(metric, "model") {
+			lat[latencyOf{metric, model}] = b
 		}
 	}
 	return readings{counts: requestCounts(m), lat: lat}
@@ -207,7 +250,7 @@ func (p *Prober) recentTraffic(now time.Time) *RecentTraffic {
 	start := now.Add(-recentWindow)
 	oldest := now
 	sum := map[string]requestCount{}
-	lat := latencies{e2eMetric: {}, overheadMetric: {}}
+	lat := latencies{}
 	for name, r := range p.traffic {
 		if r.last.at.Before(start) {
 			delete(p.traffic, name)
@@ -229,9 +272,12 @@ func (p *Prober) recentTraffic(now time.Time) *RecentTraffic {
 			s.failed += c.failed - b.failed
 			sum[model] = s
 		}
-		for metric, buckets := range r.last.lat {
+		for of, buckets := range r.last.lat {
+			if lat[of] == nil {
+				lat[of] = map[float64]float64{}
+			}
 			for le, n := range buckets {
-				lat[metric][le] += n - base.lat[metric][le]
+				lat[of][le] += n - base.lat[of][le]
 			}
 		}
 	}
@@ -240,11 +286,13 @@ func (p *Prober) recentTraffic(now time.Time) *RecentTraffic {
 		return nil
 	}
 	all := sum[""]
+	e2e, overhead := lat[latencyOf{metric: e2eMetric}], lat[latencyOf{metric: overheadMetric}]
 	out := &RecentTraffic{
 		Minutes: int(min(watched, recentWindow).Minutes()), TotalRequests: int64(all.total), FailedRequests: int64(all.failed),
 		ErrorRatePct: share(all), Models: []RecentModel{},
-		E2EP95Seconds: p95(lat[e2eMetric]), OverheadP95Seconds: p95(lat[overheadMetric]),
-		E2ERequests: int64(largest(lat[e2eMetric])), OverheadRequests: int64(largest(lat[overheadMetric])),
+		E2EP95Seconds: p95(e2e), OverheadP95Seconds: p95(overhead),
+		E2ERequests: int64(largest(e2e)), OverheadRequests: int64(largest(overhead)),
+		counts: sum, lat: lat,
 	}
 	for name, c := range sum {
 		if name != "" && c.total > 0 {

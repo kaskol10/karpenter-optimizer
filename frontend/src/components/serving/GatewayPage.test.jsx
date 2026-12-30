@@ -41,6 +41,23 @@ describe('GatewayPage', () => {
     expect(screen.queryByText('The gateway is not answering')).not.toBeInTheDocument();
   });
 
+  test('a model that failed long ago does not look broken now', async () => {
+    const model = { ...gateway.models[0], errorRatePct: 53.1, e2eP95Seconds: 55, recent: { totalRequests: 31, failedRequests: 0, errorRatePct: 0, e2eP95Seconds: 1.5 } };
+    route({ ...gateway, recent: { minutes: 60, totalRequests: 31, failedRequests: 0, models: [] }, models: [model] });
+    const { unmount } = render(<GatewayPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'models' }));
+    expect(screen.getByText(/latencies are of the last hour/)).toBeInTheDocument();
+    expect(screen.getByText('1.50s')).toBeInTheDocument();
+    expect(screen.getByText('31')).toBeInTheDocument();
+    expect(screen.queryByText('53.1%')).not.toBeInTheDocument();
+    unmount();
+    route({ ...gateway, models: [{ ...model, recent: undefined }] });
+    render(<GatewayPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'models' }));
+    expect(screen.getByText(/latencies are since the gateway's pods started/)).toBeInTheDocument();
+    expect(screen.getByText('53.1%')).toBeInTheDocument();
+  });
+
   test('failures and latencies are those of the last hour, not since the pods started', async () => {
     route({ ...gateway, errorRatePct: 12.7, e2eP95Seconds: 55, overheadP95Seconds: 9.75, recent: { minutes: 60, totalRequests: 400, failedRequests: 2, errorRatePct: 0.5, e2eP95Seconds: 4.2, overheadP95Seconds: 0.031, e2eRequests: 390, overheadRequests: 12, models: [] } });
     const { unmount } = render(<GatewayPage />);

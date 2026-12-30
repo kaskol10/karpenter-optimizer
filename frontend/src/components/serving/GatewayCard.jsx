@@ -4,6 +4,7 @@ import { Server, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { GatewayCostHistory } from './GatewayCostHistory';
 import { GatewayFlow } from './GatewayFlow';
+import { whenOf } from '../../lib/gatewayOperator';
 import { formatTokens } from './shared';
 
 // GatewayCard renders aggregated LiteLLM AI-gateway health: a row of stat
@@ -23,8 +24,6 @@ const splitDimFor = (key) => SPLIT_DIMS.find((d) => d.key === key) || SPLIT_DIMS
 
 // The latencies come from counters that never forget.
 const SINCE_START = "Over all requests since the gateway's pods started, not only the last ones.";
-
-const whenOf = (recent) => (recent.minutes >= 60 ? 'last hour' : `last ${recent.minutes} min`);
 
 // latencyTile is a p95 of the last hour, or since the start while the gateway
 // was not watched for long enough.
@@ -175,23 +174,28 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
           ) : view === 'models' ? (
             (gateway.models || []).length > 0 && (
               <div className="overflow-x-auto">
+                <p className="mb-1 text-xs text-muted-foreground">
+                  Requests, failures and latencies are {gateway.recent ? `of the ${whenOf(gateway.recent)}` : "since the gateway's pods started"}.
+                </p>
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-left text-muted-foreground border-b border-purple-500/30">
                       <th className="py-1 pr-1 w-4" aria-label="expand" />
                       <th className="py-1 pr-2">Model</th>
                       <th className="py-1 pr-2 text-right">Req/s</th>
-                      <th className="py-1 pr-2 text-right">Req total</th>
-                      <th className="py-1 pr-2 text-right" title="Failed requests as a share of all since the gateway's pods started">Err % (all)</th>
-                      <th className="py-1 pr-2 text-right" title={`p95 end-to-end latency (model + gateway). ${SINCE_START}`}>E2E p95 (all)</th>
-                      <th className="py-1 pr-2 text-right" title={`p95 time to first token. ${SINCE_START}`}>TTFT p95 (all)</th>
+                      <th className="py-1 pr-2 text-right">Requests</th>
+                      <th className="py-1 pr-2 text-right" title="Failed requests as a share of all">Failed</th>
+                      <th className="py-1 pr-2 text-right" title="95% took this long or less, model and gateway together. Estimated from a histogram.">E2E p95</th>
+                      <th className="py-1 pr-2 text-right" title="95% had their first token by then. Estimated from a histogram.">TTFT p95</th>
                       <th className="py-1 pr-2 text-right">Tokens/s</th>
-                      <th className="py-1 text-right" title="Cumulative spend (USD)">Spend</th>
+                      <th className="py-1 pr-2 text-right" title={SINCE_START}>Requests since start</th>
+                      <th className="py-1 text-right" title={`USD. ${SINCE_START}`}>Spend since start</th>
                     </tr>
                   </thead>
                   <tbody className="font-mono">
                     {gateway.models.map((m) => {
                       const detailRows = m[dim.model] || [];
+                      const lately = m.recent ?? { ...m, totalRequests: m.requestsTotal };
                       const expanded = Boolean(expandedModels[m.model]);
                       return (
                         <Fragment key={m.model}>
@@ -214,19 +218,20 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
                             </td>
                             <td className="py-1 pr-2 font-sans font-medium">{m.model}</td>
                             <td className="py-1 pr-2 text-right">{m.requestsPerSec != null ? m.requestsPerSec.toFixed(2) : '—'}</td>
-                            <td className="py-1 pr-2 text-right">{m.requestsTotal}</td>
-                            <td className={cn('py-1 pr-2 text-right', (m.errorRatePct ?? 0) >= 5 && 'text-amber-600 font-semibold')}>
-                              {m.errorRatePct != null ? `${m.errorRatePct.toFixed(1)}%` : '—'}
+                            <td className="py-1 pr-2 text-right">{lately.totalRequests}</td>
+                            <td className={cn('py-1 pr-2 text-right', (lately.errorRatePct ?? 0) >= 5 && 'text-amber-600 font-semibold')}>
+                              {lately.errorRatePct != null ? `${lately.errorRatePct.toFixed(1)}%` : '—'}
                             </td>
-                            <td className="py-1 pr-2 text-right">{m.e2eP95Seconds != null ? `${m.e2eP95Seconds.toFixed(2)}s` : '—'}</td>
-                            <td className="py-1 pr-2 text-right">{m.ttftP95Seconds != null ? `${m.ttftP95Seconds.toFixed(2)}s` : '—'}</td>
+                            <td className="py-1 pr-2 text-right">{lately.e2eP95Seconds != null ? `${lately.e2eP95Seconds.toFixed(2)}s` : '—'}</td>
+                            <td className="py-1 pr-2 text-right">{lately.ttftP95Seconds != null ? `${lately.ttftP95Seconds.toFixed(2)}s` : '—'}</td>
                             <td className="py-1 pr-2 text-right">{m.tokensPerSec != null ? m.tokensPerSec.toFixed(1) : '—'}</td>
+                            <td className="py-1 pr-2 text-right">{m.requestsTotal}</td>
                             <td className="py-1 text-right">{m.spend != null ? `$${m.spend.toFixed(2)}` : '—'}</td>
                           </tr>
                           {expanded && detailRows.length > 0 && (
                             <tr className="border-b border-purple-500/20 last:border-0 bg-purple-500/10">
                               <td />
-                              <td colSpan={8} className="px-2 py-2">
+                              <td colSpan={9} className="px-2 py-2">
                                 <p className="mb-1 font-sans text-xs font-medium text-muted-foreground">
                                   {colLabel}s using {m.model}
                                 </p>

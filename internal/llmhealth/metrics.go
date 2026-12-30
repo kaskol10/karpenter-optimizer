@@ -372,6 +372,24 @@ func (m *Metrics) HistogramBuckets(name string) map[float64]float64 {
 	return out
 }
 
+// HistogramBucketsBy is HistogramBuckets apart for each value of a label.
+func (m *Metrics) HistogramBucketsBy(name, labelKey string) map[string]map[float64]float64 {
+	out := map[string]map[float64]float64{}
+	for _, s := range m.samples {
+		value := s.labels[labelKey]
+		if s.name != name+"_bucket" || value == "" {
+			continue
+		}
+		if le, ok := leFromLabels(s.labels); ok {
+			if out[value] == nil {
+				out[strings.Clone(value)] = map[float64]float64{}
+			}
+			out[value][le] += s.value
+		}
+	}
+	return out
+}
+
 // BucketsQuantile estimates a quantile from cumulative bucket counts by upper
 // bound. ok is false when they hold nothing.
 func BucketsQuantile(buckets map[float64]float64, q float64) (float64, bool) {

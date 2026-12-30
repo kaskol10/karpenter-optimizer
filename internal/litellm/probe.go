@@ -40,18 +40,21 @@ type ModelSplitStat struct {
 
 // ModelStat is the per-model breakdown of gateway traffic.
 type ModelStat struct {
-	Model          string           `json:"model"`
-	RequestsTotal  int64            `json:"requestsTotal"`
-	FailedRequests int64            `json:"failedRequests"`
-	ErrorRatePct   *float64         `json:"errorRatePct,omitempty"` // failed/total, 0-100
-	RequestsPerSec *float64         `json:"requestsPerSec,omitempty"`
-	TokensPerSec   *float64         `json:"tokensPerSec,omitempty"`
-	E2EP95Seconds  *float64         `json:"e2eP95Seconds,omitempty"`  // p95 end-to-end latency (model + gateway)
-	TTFTP95Seconds *float64         `json:"ttftP95Seconds,omitempty"` // p95 time-to-first-token
-	Spend          *float64         `json:"spend,omitempty"`          // cumulative USD attributed to this model
-	Apps           []ModelSplitStat `json:"apps,omitempty"`           // per-calling-app (metadata_trace_name) breakdown
-	APIKeys        []ModelSplitStat `json:"apiKeys,omitempty"`        // per API-key-alias breakdown
-	Teams          []ModelSplitStat `json:"teams,omitempty"`          // per team-alias breakdown
+	Model          string   `json:"model"`
+	RequestsTotal  int64    `json:"requestsTotal"`
+	FailedRequests int64    `json:"failedRequests"`
+	ErrorRatePct   *float64 `json:"errorRatePct,omitempty"` // failed/total, 0-100
+	RequestsPerSec *float64 `json:"requestsPerSec,omitempty"`
+	TokensPerSec   *float64 `json:"tokensPerSec,omitempty"`
+	E2EP95Seconds  *float64 `json:"e2eP95Seconds,omitempty"`  // p95 end-to-end latency (model + gateway)
+	TTFTP95Seconds *float64 `json:"ttftP95Seconds,omitempty"` // p95 time-to-first-token
+	Spend          *float64 `json:"spend,omitempty"`          // cumulative USD attributed to this model
+	// Recent is the last hour, as in GatewayHealth. The rest counts since the
+	// pods started.
+	Recent  *ModelRecent     `json:"recent,omitempty"`
+	Apps    []ModelSplitStat `json:"apps,omitempty"`    // per-calling-app (metadata_trace_name) breakdown
+	APIKeys []ModelSplitStat `json:"apiKeys,omitempty"` // per API-key-alias breakdown
+	Teams   []ModelSplitStat `json:"teams,omitempty"`   // per team-alias breakdown
 }
 
 // SplitStat is the breakdown of gateway traffic by one calling dimension —
@@ -198,6 +201,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		hasFleetReq                            bool
 	)
 	models := map[string]*modelAcc{}
+	modelOf := map[string]string{} // by the name that callers ask for
 	// One accumulator per split dimension, keyed by the raw label value.
 	splits := map[string]map[string]*splitAcc{}
 	for _, d := range splitDims {
@@ -243,7 +247,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		}
 		e2eP95, hasE2E := m.HistogramQuantile(e2eMetric, 0.95)
 		mergeQuantile(&h.E2EP95Seconds, e2eP95, hasE2E)
-		ttftP95, hasTTFT := m.HistogramQuantile("litellm_llm_api_time_to_first_token_metric", 0.95)
+		ttftP95, hasTTFT := m.HistogramQuantile(ttftMetric, 0.95)
 		mergeQuantile(&h.TTFTP95Seconds, ttftP95, hasTTFT)
 		queueP95, hasQueue := m.HistogramQuantile("litellm_request_queue_time_seconds", 0.95)
 		mergeQuantile(&h.QueueTimeP95Seconds, queueP95, hasQueue)
@@ -263,7 +267,13 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 		// latency / spend metrics). Request/failed counters are labeled by the
 		// alias-prefixed `requested_model`, so they are bridged to the base model
 		// (see modelRequestValues) before being attributed.
-		reqByModel, failedByModel := modelRequestValues(m)
+		bridge := m.LabelPairMap(reqLabelRequested, "model")
+		for name, model := range bridge {
+			if modelOf[name] == "" {
+				modelOf[name] = model
+			}
+		}
+		reqByModel, failedByModel := modelRequestValues(m, bridge)
 		p.observeTraffic(replicaKey, readAt, read(m))
 		for _, name := range modelNames(m) {
 			acc := models[name]
@@ -278,7 +288,7 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 			}
 			modelE2EP95, hasModelE2E := m.HistogramQuantileByLabel(e2eMetric, "model", name, 0.95)
 			mergeQuantile(&acc.e2eP95, modelE2EP95, hasModelE2E)
-			modelTTFTP95, hasModelTTFT := m.HistogramQuantileByLabel("litellm_llm_api_time_to_first_token_metric", "model", name, 0.95)
+			modelTTFTP95, hasModelTTFT := m.HistogramQuantileByLabel(ttftMetric, "model", name, 0.95)
 			mergeQuantile(&acc.ttftP95, modelTTFTP95, hasModelTTFT)
 			if r, ok := p.observeRate(replicaKey+"|req|"+name, reqByModel[name]); ok {
 				acc.addRate(&acc.reqRate, r)
@@ -376,7 +386,9 @@ func (p *Prober) ProbeAll(ctx context.Context, refs []PodRef) GatewayHealth {
 
 	stats := make([]ModelStat, 0, len(models))
 	for _, acc := range models {
-		stats = append(stats, acc.stat())
+		s := acc.stat()
+		s.Recent = h.Recent.ofModel(acc.model, modelOf)
+		stats = append(stats, s)
 	}
 	sortModelStats(stats)
 	h.Models = stats
@@ -649,9 +661,8 @@ func requestCounterLabel(m *llmhealth.Metrics) string {
 // each value is bridged to the base `model` (via a metric that carries both
 // labels) before being keyed by base model; anything that can't be bridged is
 // dropped from the per-model rows (it still counts in the fleet total).
-func modelRequestValues(m *llmhealth.Metrics) (map[string]float64, map[string]float64) {
+func modelRequestValues(m *llmhealth.Metrics, bridge map[string]string) (map[string]float64, map[string]float64) {
 	labelKey := requestCounterLabel(m)
-	bridge := m.LabelPairMap(reqLabelRequested, "model")
 	return projectByBaseModel(m, "litellm_proxy_total_requests_metric", labelKey, bridge),
 		projectByBaseModel(m, "litellm_proxy_failed_requests_metric", labelKey, bridge)
 }
