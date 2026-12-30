@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle, ArrowRight, CheckCircle2, OctagonAlert, PiggyBank } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -18,6 +18,34 @@ const SEVERITIES = {
   saving: { Icon: PiggyBank, label: 'Saving', color: 'text-emerald-600 dark:text-emerald-400' },
 };
 
+// Evidence is three lines on a phone, until it is opened: in full, a few items
+// push the rest of the Overview many screens down. What is down is never cut.
+function Evidence({ lines, whole }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const text = lines.join('\n');
+  useLayoutEffect(() => {
+    if (open || whole) return undefined;
+    const measure = () => setCut(ref.current.scrollHeight > ref.current.clientHeight + 1);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [text, open, whole]);
+  return (
+    <>
+      <div ref={ref} className={cn('text-sm text-muted-foreground', !open && !whole && 'max-sm:line-clamp-3')}>
+        {lines.map((line) => <p key={line} className="break-words">{line}</p>)}
+      </div>
+      {(cut || open) && !whole && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="py-1 text-sm font-medium underline underline-offset-2 sm:hidden">
+          {open ? 'Less' : 'More'}
+        </button>
+      )}
+    </>
+  );
+}
+
 function Item({ item, onOpenPath }) {
   const { Icon, label, color } = SEVERITIES[item.severity] || SEVERITIES.warning;
   return (
@@ -26,9 +54,7 @@ function Item({ item, onOpenPath }) {
         <Icon className={cn('mt-0.5 h-5 w-5 shrink-0', color)} aria-label={label} role="img" />
         <div className="min-w-0">
           <p className="break-words font-medium">{item.title}</p>
-          {(item.evidence || []).map((line) => (
-            <p key={line} className="break-words text-sm text-muted-foreground">{line}</p>
-          ))}
+          {item.evidence?.length > 0 && <Evidence lines={item.evidence} whole={item.severity === 'critical'} />}
           <MetaLine className="mt-0.5" items={[agoText(item.since), item.basis === 'estimated' && 'Estimated']} />
         </div>
       </div>
