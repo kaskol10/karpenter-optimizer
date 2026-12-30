@@ -6,7 +6,7 @@ import { Skeleton } from './ui/skeleton';
 import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { gpuNote, notUsed, outOf100, paceNotes, workloadRows, spotGuessNote } from '../lib/costs';
+import { gpuNote, notUsed, outOf100, paceNotes, ranNote, ranText, realMonth, workloadRows, spotGuessNote } from '../lib/costs';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 
@@ -45,6 +45,8 @@ export function CostSummary({ onOpenPath }) {
   const money = (v) => formatCurrency(v, data.currency);
   const symbol = money(0).replace('0.00', '');
   const share = outOf100(data);
+  const real = realMonth(data);
+  const held = (real?.holders || []).filter((h) => h.kind === 'workload').slice(0, TOP);
   const idle = workloadRows(data, { sort: 'idle' }).slice(0, TOP);
   const link = (path, children, className) => (
     <a href={path} className={className} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{children}</a>
@@ -54,7 +56,8 @@ export function CostSummary({ onOpenPath }) {
     <Card>
       <CardHeader className="flex-col gap-3 space-y-0 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle className="text-lg">{money(data.costPerMonth)} a month at today&apos;s size, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
+          <CardTitle className="text-lg">{real ? `${money(real.costPerMonth)} a month, as it ran ${ranText(real)}` : `${money(data.costPerMonth)} a month at today's size`}, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
+          {real && <p className="text-sm text-muted-foreground">{ranNote(real)} If the nodes of now ran all month, it would be {money(data.costPerMonth)}.</p>}
           <p className="text-sm text-muted-foreground">
             {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
             Estimated from today&apos;s prices.
@@ -67,6 +70,20 @@ export function CostSummary({ onOpenPath }) {
       </CardHeader>
       <CardContent className="space-y-4">
         {error && <p role="alert" className="text-sm">Could not refresh: {error}. These are the last figures.</p>}
+        {held.length > 0 && (
+          <div className="text-sm">
+            <p className="text-muted-foreground">Held the most {ranText(real)}</p>
+            <ul className="mt-1 max-w-xl space-y-1" aria-label="Held the most">
+              {held.map((h) => (
+                <li key={`${h.namespace}/${h.name}`} className="flex items-baseline justify-between gap-4">
+                  {link(`/cluster/costs?namespace=${encodeURIComponent(h.namespace || '')}`, `${h.namespace}/${h.name}`, 'min-w-0 break-words text-primary hover:underline')}
+                  <span className="shrink-0 tabular-nums">{money(h.costPerMonth)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {real && <p className="text-sm font-medium">What the {money(data.costPerMonth)} of now pays for</p>}
         {spotGuessNote(data, money) && <p className="text-sm font-medium">{spotGuessNote(data, money)}</p>}
         {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
         {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}

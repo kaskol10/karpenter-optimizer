@@ -23,6 +23,15 @@ describe('WorkloadsPage', () => {
   beforeEach(() => window.history.replaceState(null, '', '/cluster/workloads'));
   afterEach(() => vi.clearAllMocks());
 
+  test('what a workload really cost, when that is far from now', async () => {
+    const holders = [{ kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 900 }, { kind: 'workload', namespace: 'shop', name: 'db', costPerMonth: 21 }];
+    axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
+    render(<WorkloadsPage />);
+    expect(await screen.findByText(/The cluster really ran at \$1000\.00 a month on Jan 1/)).toBeInTheDocument();
+    expect(items()[0]).toHaveTextContent('$900.00 on Jan 1');
+    expect(items()[1]).not.toHaveTextContent('on Jan 1');
+  });
+
   test('each workload: use of what it requests, cost and where to go', async () => {
     axios.get.mockResolvedValue({ data });
     const onOpenPath = vi.fn();

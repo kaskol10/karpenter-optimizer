@@ -8,6 +8,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
+import { holderCosts, ranText, realMonth } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
@@ -78,6 +79,13 @@ function Row({ w, money, link }) {
   );
 }
 
+// Ran is what a workload cost on the recorded days, when that is far from what
+// it costs now: one that waits for a node at night costs its volume only.
+function Ran({ w, money }) {
+  if (!w.ran || Math.abs(w.ran.costPerMonth - w.costPerMonth) < w.ran.costPerMonth / 4 || w.ran.costPerMonth < 1) return null;
+  return <p className="text-xs font-normal text-muted-foreground">{money(w.ran.costPerMonth)} {w.ran.when}</p>;
+}
+
 const Carbon = ({ kg }) => (kg > 0 ? <p className="text-xs font-normal text-muted-foreground">≈ {formatCarbon(kg)} CO₂e</p> : null);
 
 function Cost({ w, money, className }) {
@@ -85,6 +93,7 @@ function Cost({ w, money, className }) {
     <div className={cn('shrink-0 text-right tabular-nums', className)}>
       <p className="font-medium">{w.costPerMonth > 0 ? money(w.costPerMonth) : 'No price'}</p>
       {w.unpriced > 0 && w.costPerMonth > 0 && <p className="text-xs text-muted-foreground">part has no price</p>}
+      <Ran w={w} money={money} />
       <Carbon kg={w.kgPerMonth} />
       <Room perMonth={w.roomPerMonth} money={money} />
     </div>
@@ -134,6 +143,12 @@ export default function WorkloadsPage({ onOpenPath }) {
     { id: 'idle', label: 'No pod on a node', count: workloads.filter(isIdle).length },
   ].filter((f) => f.count > 0 || show === f.id);
   const money = (v) => formatCurrency(v, data.currency);
+  const real = realMonth(data);
+  const ran = holderCosts(real);
+  const withRan = (w) => {
+    const cost = ran[`${w.namespace}/${w.name}`];
+    return cost ? { ...w, ran: { costPerMonth: cost, when: ranText(real) } } : w;
+  };
   const sum = totals(rows);
   const together = meters(sum);
   const idle = idleText(workloads, money);
@@ -148,7 +163,8 @@ export default function WorkloadsPage({ onOpenPath }) {
       <CardHeader className="pb-3">
         <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
-        {!narrowed && sum.costPerMonth > 0 && data.costPerMonth > sum.costPerMonth && (
+        {real && <p className="text-sm">These are the costs of now. The cluster really ran at {money(real.costPerMonth)} a month {ranText(real)}, with the nodes that came and went. {link('/cluster/costs', 'See who held it')}</p>}
+        {!real && !narrowed && sum.costPerMonth > 0 && data.costPerMonth > sum.costPerMonth && (
           <p className="text-sm">The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}</p>
         )}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
@@ -202,7 +218,7 @@ export default function WorkloadsPage({ onOpenPath }) {
               )}
             </div>
             <ul className="divide-y" aria-label="Workloads">
-              {(showAll ? rows : rows.slice(0, LIST)).map((w) => <Row key={`${w.namespace}/${w.name}`} w={w} money={money} link={link} />)}
+              {(showAll ? rows : rows.slice(0, LIST)).map((w) => <Row key={`${w.namespace}/${w.name}`} w={withRan(w)} money={money} link={link} />)}
             </ul>
           </>
         )}

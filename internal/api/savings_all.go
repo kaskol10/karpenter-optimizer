@@ -47,7 +47,10 @@ type Saving struct {
 type AllSavings struct {
 	Savings      []Saving `json:"savings"`
 	CostPerMonth float64  `json:"costPerMonth"` // of the cluster; 0 when not known
-	Currency     string   `json:"currency"`
+	// Recorded is what the last whole days really cost, when that is something
+	// else than the cluster of now.
+	Recorded *CostPeriod `json:"recorded,omitempty"`
+	Currency string      `json:"currency"`
 	// Pending is what is still being worked out, Missing what could not be.
 	Pending   []string `json:"pending"`
 	Missing   []string `json:"missing"`
@@ -160,6 +163,11 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	r := &AllSavings{Savings: listSavings(in), Currency: recommender.Currency(s.config), Pending: pending, Missing: missing, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	if in.costs != nil {
 		r.CostPerMonth = in.costs.CostPerMonth
+		if in.costs.ranOtherwise() {
+			p := *in.costs.Recorded
+			p.Holders = nil // /costs has them
+			r.Recorded = &p
+		}
 	}
 	c.last, c.at = r, time.Now()
 	if len(pending)+len(missing) > 0 {
@@ -566,6 +574,9 @@ func allSavingsText(r *AllSavings, symbol string, link func(string) string) stri
 		b.WriteString("No saving found.\n")
 	} else {
 		b.WriteString("Ways to pay less, the largest first. Estimated, and they overlap: do not add them up.\n")
+	}
+	if p := r.Recorded; p != nil {
+		fmt.Fprintf(&b, "They are for the nodes of now, %s%.0f a month. The cluster really ran at %s%.0f a month over the %s recorded from %s to %s: nodes that are away now can have savings of their own.\n", symbol, r.CostPerMonth, symbol, p.CostPerMonth, count(p.Days, "whole day"), p.From, p.To)
 	}
 	for i, x := range r.Savings {
 		upTo := ""
