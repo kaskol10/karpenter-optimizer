@@ -26,6 +26,7 @@ const (
 	severityCritical = "critical" // something is down
 	severityWarning  = "warning"  // something is stuck or at risk
 	severitySaving   = "saving"   // nothing is wrong, but it costs more than it has to
+	severityInfo     = "info"     // nothing is wrong and nothing to do, but good to know
 )
 
 // Whether an item states what was observed or what was worked out.
@@ -295,7 +296,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
 
-	rank := map[string]int{severityCritical: 0, severityWarning: 1, severitySaving: 2}
+	rank := map[string]int{severityCritical: 0, severityWarning: 1, severitySaving: 2, severityInfo: 3}
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
 		if a.Severity != b.Severity {
@@ -370,6 +371,7 @@ func pendingItems(in attentionInput) []AttentionItem {
 	for _, n := range in.nodes {
 		arch[n.Name] = n.Architecture
 	}
+	schedule := gpuNodeSchedule(in)
 	groups := map[string][]kubernetes.PendingPod{}
 	for _, p := range in.pending {
 		if in.now.Sub(p.Since) < pendingGrace || explained[p.Namespace+"/"+p.WorkloadName] {
@@ -377,6 +379,8 @@ func pendingItems(in attentionInput) []AttentionItem {
 		}
 		key := p.Reason
 		switch {
+		case schedule != nil && waitsForGPU(p):
+			key = "NoGPUNode"
 		case p.NodeName == "":
 			key = "Unschedulable"
 		case key == "ErrImagePull": // the same pod says one, then the other
@@ -407,6 +411,10 @@ func pendingItems(in attentionInput) []AttentionItem {
 			item.Evidence = []string{names(list) + "."}
 			if first.Message != "" {
 				item.Evidence = append(item.Evidence, "Scheduler: "+first.Message)
+			}
+			if reason == "NoGPUNode" {
+				item.Evidence = item.Evidence[:1] // the scheduler only says that no node fits
+				gpuWaitItem(&item, len(pods), schedule)
 			}
 		}
 		items = append(items, item)
@@ -592,6 +600,9 @@ func gatewayItems(in attentionInput) []AttentionItem {
 		}
 	default:
 		return nil
+	}
+	if n := gpuWaiters(in); n > 0 && g.Online {
+		item.Evidence = append(item.Evidence, fmt.Sprintf("There is no GPU node now and %s for one: a model they serve cannot answer until it is there.", waitText(n)))
 	}
 	return []AttentionItem{item}
 }

@@ -16,6 +16,7 @@ describe('attention', () => {
   test('sums up by severity and skips what is not there', () => {
     expect(headline([{ severity: 'critical' }, { severity: 'warning' }, { severity: 'warning' }, { severity: 'saving' }])).toBe('1 down, 2 stuck or at risk, 1 to save on');
     expect(headline([{ severity: 'saving' }])).toBe('1 to save on');
+    expect(headline([{ severity: 'warning' }, { severity: 'info' }])).toBe('1 stuck or at risk, 1 just to know');
     expect(headline([])).toBe('');
   });
 

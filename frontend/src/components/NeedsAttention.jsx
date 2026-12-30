@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { AlertTriangle, ArrowRight, CheckCircle2, OctagonAlert, PiggyBank } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Info, OctagonAlert, PiggyBank } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
@@ -10,12 +10,14 @@ import { SHOWN, agoText, checksText, headline } from '../lib/attention';
 import { usePolling } from '../hooks/usePolling';
 import { cn } from '../lib/utils';
 
-// Red: down. Amber: stuck or at risk. Green: money. Each with its own icon
+// Red: down. Amber: stuck or at risk. Green: money. Grey: nothing
+// is wrong. Each with its own icon
 // and word, so the colour is never the only sign.
 const SEVERITIES = {
   critical: { Icon: OctagonAlert, label: 'Down', color: 'text-red-600 dark:text-red-400' },
   warning: { Icon: AlertTriangle, label: 'At risk', color: 'text-amber-600 dark:text-amber-400' },
   saving: { Icon: PiggyBank, label: 'Saving', color: 'text-emerald-600 dark:text-emerald-400' },
+  info: { Icon: Info, label: 'To know', color: 'text-muted-foreground' },
 };
 
 // Evidence is three lines on a phone, until it is opened: in full, a few items
