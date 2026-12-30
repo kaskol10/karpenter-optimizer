@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { VIEWS, changed, cpuText, gauge, headline, memoryText, requestsYaml, rowsOf, workloadKey, spareText } from '../lib/requests';
+import { VIEWS, changed, cpuText, gauge, headline, memoryText, requestsYaml, rowsOf, spareText, togetherOf, workloadKey } from '../lib/requests';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -74,6 +74,25 @@ function CopyYaml({ workload }) {
   );
 }
 
+// Each is the namespaces behind a row that stands for several.
+function Each({ workloads, money, view }) {
+  const use = (w, resource, text) => w.containers.map((c) => `${text(c[resource].used)}${changed(c[resource]) ? `, request ${text(c[resource].suggested)}` : ''}`).join(' and ');
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-primary">In each namespace</summary>
+      <ul className="mt-2 divide-y border-y" aria-label={`Namespaces of ${workloads[0].name}`}>
+        {workloads.map((w) => (
+          <li key={workloadKey(w)} className="grid grid-cols-[1fr_auto] gap-x-4 py-2 text-xs">
+            <span className="min-w-0 break-words font-medium">{w.namespace}</span>
+            <span className="tabular-nums">{view === 'lower' && w.roomPerMonth > 0 && money(w.roomPerMonth)}</span>
+            <span className="col-span-2 text-muted-foreground">CPU used {use(w, 'cpu', cpuText)} · Memory used {use(w, 'memory', memoryText)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function WorkloadFitRow({ workload, money, view, known }) {
   const several = workload.containers.length > 1;
   return (
@@ -81,11 +100,11 @@ function WorkloadFitRow({ workload, money, view, known }) {
       <div className="grid grid-cols-[1fr_auto] gap-x-4">
         <div className="min-w-0">
           <p className="break-words font-medium">{workload.name}</p>
-          <MetaLine className="break-words" items={[workload.namespace, `${workload.pods} ${workload.pods === 1 ? 'pod' : 'pods'}`, workload.days < known && `only ${days(workload.days)} of readings`]} />
+          <MetaLine className="break-words" items={[workload.each ? `the same in ${workload.each.length} namespaces` : workload.namespace, `${workload.pods} ${workload.pods === 1 ? 'pod' : 'pods'}`, workload.days < known && `only ${days(workload.days)} of readings`]} />
         </div>
         {view === 'lower' && workload.roomPerMonth > 0 && (
           <div className="text-right tabular-nums">
-            <p className="font-medium">{money(workload.roomPerMonth)}</p>
+            <p className="font-medium">{workload.each && 'up to '}{money(workload.roomPerMonth)}</p>
             <p className="text-xs text-muted-foreground">of room a month</p>
           </div>
         )}
@@ -104,7 +123,13 @@ function WorkloadFitRow({ workload, money, view, known }) {
           )}
         </div>
       ))}
+      {workload.each && (
+        <p className="text-xs text-muted-foreground">
+          Used is the one that uses the most, and the request fits all {workload.each.length}. If they come from one chart, it is one change: look first if it also runs in a namespace where it needs what it requests.
+        </p>
+      )}
       <CopyYaml workload={workload} />
+      {workload.each && <Each workloads={workload.each} money={money} view={view} />}
     </li>
   );
 }
@@ -146,7 +171,7 @@ export default function RequestsPage() {
   }
 
   const money = (v) => formatCurrency(v, data.currency);
-  const rows = rowsOf(data.workloads, view, text);
+  const rows = togetherOf(rowsOf(data.workloads, view, text), view);
   const cpu = Math.abs(data.cpuChange);
   const memory = Math.abs(data.memoryChange);
 
@@ -212,7 +237,7 @@ export default function RequestsPage() {
             {(showAll ? rows : rows.slice(0, LIST)).map((w) => <WorkloadFitRow key={workloadKey(w)} workload={w} money={money} view={view} known={data.days} />)}
           </ul>
           {!showAll && rows.length > LIST && (
-            <button type="button" className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setShowAll(true)}>Show all {rows.length}</button>
+            <button type="button" className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setShowAll(true)}>Show {rows.length - LIST} more</button>
           )}
           <p className="mt-4 text-xs text-muted-foreground">
             {data.fitting} other {data.fitting === 1 ? 'workload is' : 'workloads are'} fine as {data.fitting === 1 ? 'it is' : 'they are'}.

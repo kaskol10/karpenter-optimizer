@@ -40,6 +40,26 @@ describe('RequestsPage', () => {
     expect(await within(list).findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 
+  test('the same workload in several namespaces is one row', async () => {
+    const of = (namespace, used, suggested, room, request = 1) => ({
+      namespace, name: 'api', type: 'deployment', pods: 1, days: 6, lower: true, raise: false, roomPerMonth: room,
+      containers: [{ name: 'api', cpu: { request, used, suggested }, memory: { request: 1, used: 0.5, suggested: 0.625 } }],
+    });
+    axios.get.mockResolvedValue({ data: { ...data, workloads: [data.workloads[0], of('team-red', 0.1, 0.12, 15), of('team-blue', 0.2, 0.24, 14), of('team-old', 0.2, 0.24, 9, 2)] } });
+    const user = userEvent.setup();
+    render(<RequestsPage />);
+    const list = await screen.findByRole('list', { name: 'Workloads' });
+    const [api, db, old] = within(list).getAllByRole('listitem').filter((li) => li.parentElement === list);
+    expect(api).toHaveTextContent('the same in 2 namespaces');
+    expect(api).toHaveTextContent('up to $29.00');
+    expect(api).toHaveTextContent('CPU: 200m used of 1 core'); // the most, so the request fits both
+    expect(api).toHaveTextContent('request 240m');
+    expect(db).toHaveTextContent('orders-db');
+    expect(old).toHaveTextContent('team-old'); // requests something else
+    await user.click(within(api).getByText('In each namespace'));
+    expect(within(api).getByRole('list', { name: 'Namespaces of api' })).toHaveTextContent('team-red$15.00CPU used 100m, request 120m');
+  });
+
   test('what requests too little', async () => {
     axios.get.mockResolvedValue({ data });
     const user = userEvent.setup();
