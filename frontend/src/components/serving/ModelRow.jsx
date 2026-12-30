@@ -32,14 +32,16 @@ function Stat({ label, value, title, tip, sub, subClassName }) {
   );
 }
 
-// costStat renders a model's cost per 1M tokens and the hosted comparison.
+// costStat renders a model's cost per 1M tokens, over the last 7 days when
+// Prometheus has them, and the hosted comparison.
 function costStat(cost) {
   // Clusters with no prices at all (on-prem, no instance types) get no column.
   if (!cost || (cost.unknown === 'unpriced' && !cost.hosted)) return null;
-  const vs = comparison(cost);
+  const vs = cost.loading ? null : comparison(cost);
   let value = '–';
-  if (cost.perMTok != null) value = `≈${formatMoney(cost.perMTok, cost.currency)}`;
-  else if (cost.unknown === 'no-traffic') value = 'idle';
+  if (cost.loading) value = '…';
+  else if (cost.perMTok != null) value = `≈${formatMoney(cost.perMTok, cost.currency)}`;
+  else if (cost.unknown === 'no-traffic') value = cost.week ? 'no tokens' : 'idle';
   let sub = null;
   let subClassName = null;
   if (vs) {
@@ -47,6 +49,8 @@ function costStat(cost) {
     subClassName = vs.cheaper ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400';
   } else if (cost.hosted) {
     sub = `hosted ${formatMoney(cost.hosted.inputPerMTok)}/${formatMoney(cost.hosted.outputPerMTok)}`;
+  } else if (cost.week?.cost > 0) {
+    sub = `${formatMoney(cost.week.cost, cost.currency)} in 7 days`;
   } else if (cost.costPerHour != null) {
     sub = `${formatMoney(cost.costPerHour, cost.currency)}/h`;
   }
@@ -144,7 +148,7 @@ export function ModelRow({ group, cost, headroom, gateway, onOpenGateway, expand
           <Stat label="KV max" value={group.kvMax == null ? '–' : `${group.kvMax.toFixed(0)}%`} title="Fullest replica's KV cache" />
           <Stat label="Queue" value={`${group.running} / ${group.waiting}`} title="Running / waiting requests, all replicas" />
           {costInfo && (
-            <Stat label="Per 1M tok" value={costInfo.value} sub={costInfo.sub} subClassName={costInfo.subClassName} tip={costInfo.tip} />
+            <Stat label={cost.week || cost.loading ? 'Per 1M tok, 7d' : 'Per 1M tok, now'} value={costInfo.value} sub={costInfo.sub} subClassName={costInfo.subClassName} tip={costInfo.tip} />
           )}
           {headroomInfo && <Stat label="Headroom" value={headroomInfo.label} tip={headroomInfo.title} />}
         </div>

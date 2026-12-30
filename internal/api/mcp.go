@@ -110,7 +110,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 		"Nodes that came and went, why, and pods that moved, over the last hours.",
 		s.mcpWhatChanged)
 	addMCPTool(s, server, "inference_status", "Inference status",
-		"State of the LLM servers (vLLM, SGLang) and the LiteLLM gateway: up or down, load, latency, speed and cost per hour.",
+		"State of the LLM servers (vLLM, SGLang) and the LiteLLM gateway: up or down, load, latency, speed and cost per hour, and for each model the tokens of the last 7 days with what a million of them cost.",
 		s.mcpInferenceStatus)
 	return server
 }
@@ -576,7 +576,15 @@ func (s *Server) mcpInferenceStatus(ctx context.Context, in inferenceStatusArgs)
 		return "", err
 	}
 	gateway, gatewayErr := s.gatewayHealth(ctx)
-	text, err := inferenceText(pods, gateway, in.Model, recommender.CurrencySymbol(s.config), s.link)
+	currency := recommender.CurrencySymbol(s.config)
+	text, err := inferenceText(pods, gateway, in.Model, currency, s.link)
+	if err == nil {
+		models, loading := s.modelUsage(pods)
+		text += modelUsageText(models, currency, in.Model)
+		if loading {
+			text += "What the models did in the last days is still being read: ask again in a minute.\n"
+		}
+	}
 	if err == nil && gatewayErr != nil {
 		text += "The gateway could not be checked: " + gatewayErr.Error() + "\n"
 	}

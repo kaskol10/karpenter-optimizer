@@ -187,7 +187,7 @@ func TestProbeRatesAcrossProbes(t *testing.T) {
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		_, _ = fmt.Fprintf(w, "vllm:prompt_tokens_total 1000\nvllm:generation_tokens_total %v\nvllm:num_requests_total %v\n", tokens, requests)
+		_, _ = fmt.Fprintf(w, "vllm:prompt_tokens_total 1000\nvllm:generation_tokens_total %v\nvllm:request_success_total{finished_reason=\"stop\"} %v\nvllm:request_success_total{finished_reason=\"length\"} 7\n", tokens, requests)
 		mu.Unlock()
 	})
 	srv := httptest.NewServer(mux)

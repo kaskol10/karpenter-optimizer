@@ -450,9 +450,19 @@ Discovers in-cluster LLM serving pods (vLLM/sglang, matched by image or command)
         { "uuid": "GPU-b3d6e634-2050-5cca-daf2-1777c4e3ed51", "model": "NVIDIA", "memoryMiB": 45000, "index": 0 }
       ]
     }
-  ]
+  ],
+  "models": [
+    {
+      "namespace": "prod", "model": "meta-llama/Llama-3-8B", "days": 7, "replicaHours": 168,
+      "inputTokens": 410000000, "cachedTokens": 250000000, "outputTokens": 12000000, "requests": 98000,
+      "cost": 168.5, "costPerMTok": 0.4, "currency": "USD"
+    }
+  ],
+  "modelsLoading": false
 }
 ```
+
+`models` is what each model that runs now did in the last 7 days, from the counters of its servers in Prometheus (`PROMETHEUS_URL`, with vLLM or SGLang scraped; empty without). Tokens, requests and hours are measured. `cost` is estimated: the price of its replicas now for the hours they ran; it is left out when a replica has no price, and `costPerMTok` also without tokens. `inputTokens` include `cachedTokens`, those found in the prefix cache. It is read every 30 minutes; `modelsLoading` is true until the first time.
 
 Placement fields (`node`, `nodeInstanceType`, `gpuModel`, `gpuCapacity`) are filled from node labels and may be empty when the node lacks them. `nodeHostname` is the node's `kubernetes.io/hostname` label (falls back to the node name); it is the friendly identifier shown on the serving cards, while `node` stays the raw node name used by `kubectl`. `gpuDevices` lists the specific physical GPU cards a pod occupies (from the HAMi/KAI `hami.io/vgpu-devices-allocated` annotation) and is only present on HAMi/KAI clusters — it is omitted for standard whole-GPU pods.
 

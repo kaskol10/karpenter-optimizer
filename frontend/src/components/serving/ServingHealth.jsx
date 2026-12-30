@@ -12,7 +12,7 @@ import { placementFromServing } from '../../lib/servingPlacement';
 import { sortByAttention } from '../../lib/servingStatus';
 import { groupByModel, hasProblem, sortModels } from '../../lib/servingModels';
 import { buildTriage } from '../../lib/servingTriage';
-import { modelCost } from '../../lib/servingCost';
+import { modelCost, weekOf } from '../../lib/servingCost';
 import { modelHeadroom } from '../../lib/servingHeadroom';
 import { API_URL } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
@@ -35,6 +35,7 @@ const podKeyOf = (p) => `${p.namespace}/${p.name}`;
 // (expanding into its replica cards), or the flat replica grid (?view=replicas).
 function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) {
   const [pods, setPods] = useState(null);
+  const [weeks, setWeeks] = useState({ models: [], loading: false }); // what each model did in the last 7 days
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   // Default: worst first, so a struggling replica is never at the bottom of
@@ -54,6 +55,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
     try {
       const response = await axios.get(`${API_URL}/api/v1/serving`);
       setPods(response.data.pods || []);
+      setWeeks({ models: response.data.models || [], loading: Boolean(response.data.modelsLoading) });
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Failed to fetch serving health');
     } finally {
@@ -294,7 +296,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
                       <ModelRow
                         key={group.model}
                         group={group}
-                        cost={modelCost(group.replicas)}
+                        cost={{ ...modelCost(group.replicas, weekOf(weeks.models, group.replicas)), loading: weeks.loading }}
                         headroom={modelHeadroom(group.replicas, servingHistory)}
                         expanded={isExpanded(group)}
                         onToggle={() => toggleModel(group)}
