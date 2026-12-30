@@ -26,6 +26,7 @@ const (
 	quietHourDays = 5
 	minQuietHours = 2
 	gpuHoursPart  = "hours without GPU work"
+	gpuPricePart  = "savings on GPUs (there is no GPU node now, or it has no price)"
 )
 
 // QuietHours is a stretch of the day in which no GPU worked on any day.
@@ -66,8 +67,9 @@ type gpuHistory struct {
 	running bool
 	err     error
 	// perHour is what a GPU costs an hour, from the last GPU nodes there were:
-	// at night there may be none.
-	perHour float64
+	// at night there may be none. recorded is asked for it after a restart.
+	perHour  float64
+	recorded func() float64
 }
 
 // get returns what is known now and starts reading when that is old.
@@ -88,8 +90,15 @@ func (h *gpuHistory) load() {
 	ctx, cancel := context.WithTimeout(context.Background(), gpuHoursTimeout)
 	defer cancel()
 	hours, err := h.reader.GPUHours(ctx)
+	recorded := 0.0
+	if h.recorded != nil {
+		recorded = h.recorded()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.perHour == 0 {
+		h.perHour = recorded
+	}
 	h.running, h.err, h.next = false, err, time.Now().Add(gpuHoursTTL)
 	if err != nil {
 		h.next = time.Now().Add(gpuHoursRetry) // what was read before still holds

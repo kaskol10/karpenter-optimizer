@@ -139,6 +139,8 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 		pending = append(pending, gpuHoursPart)
 	case err != nil && len(hours) == 0:
 		missing = append(missing, gpuHoursPart)
+	case len(hours) > 0 && perHour <= 0:
+		missing = append(missing, gpuPricePart)
 	default:
 		in.gpuQuiet, in.gpuWeek = quietHours(hours, perHour), quietWeekSaving(hours, perHour)
 	}

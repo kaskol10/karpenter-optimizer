@@ -149,4 +149,25 @@ describe('ServingHealth', () => {
     expect((await screen.findAllByText(/llama-3.3-70b/i)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Via LiteLLM/)).not.toBeInTheDocument();
   });
+
+  const withWaiting = (pods, waiting) => axios.get.mockImplementation((url) => {
+    const path = url.replace(/^.*?(\/api\/)/, '$1').split('?')[0];
+    if (path === '/api/v1/serving') return Promise.resolve({ data: { pods, waiting } });
+    return Promise.resolve({ data: RESPONSES[path] ?? {} });
+  });
+
+  test('servers that wait for a node are named instead of "none detected"', async () => {
+    withWaiting([], [{ namespace: 'llm', name: 'big', noNode: true }, { namespace: 'llm', name: 'small', noNode: true }]);
+    render(<ServingHealth />);
+    expect(await screen.findByText('No LLM server runs now')).toBeInTheDocument();
+    expect(screen.getByText('2 wait for a node:').parentElement).toHaveTextContent('llm/big, llm/small. That is normal');
+    expect(screen.queryByText(/No LLM serving pods detected/)).not.toBeInTheDocument();
+  });
+
+  test('one that is being started shows above those that run', async () => {
+    withWaiting(RESPONSES['/api/v1/serving'].pods, [{ namespace: 'llm', name: 'next', noNode: false }]);
+    render(<ServingHealth />);
+    expect((await screen.findByText('1 is being started:')).parentElement).toHaveTextContent('llm/next.');
+    expect(screen.queryByText(/for a node/)).not.toBeInTheDocument();
+  });
 });

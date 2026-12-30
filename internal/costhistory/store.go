@@ -22,6 +22,12 @@ const (
 	Unsplit  = "unsplit" // nodes of unknown size
 	// Hours is how much of the day was sampled: Units are hours, without cost.
 	Hours = "hours"
+	// GPU is what the GPU nodes cost, to know a price while there are none.
+	// It is in the rows above already, so Cost is 0 and Units has it: money in
+	// the row GPUMoney, and the hours of the GPUs in GPUHours.
+	GPU      = "gpu"
+	GPUMoney = "money"
+	GPUHours = "hours"
 )
 
 // Row is a cost of one day. Cost is money, Units is pods, nodes or volumes
