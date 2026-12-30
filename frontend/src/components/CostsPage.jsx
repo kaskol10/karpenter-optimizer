@@ -44,6 +44,17 @@ function useWidth() {
   return [ref, width];
 }
 
+// TileName gives up the start that other names have too before the rest.
+function TileName({ tile, amount }) {
+  if (!tile.start) return <span className="block truncate font-medium">{tile.short ? `${tile.short}${amount ? '' : ', free'}` : tile.label}</span>;
+  return (
+    <span className="flex font-medium">
+      <span className="min-w-[1.6em] shrink-[9999] truncate">{tile.start}</span>
+      <span className="min-w-0 truncate">{tile.label.slice(tile.start.length)}</span>
+    </span>
+  );
+}
+
 // Tile is as large as what it costs, and filled as far as that is really used.
 function Tile({ tile, money, onOpen }) {
   const w = Math.max(tile.w - GAP, 1);
@@ -78,7 +89,7 @@ function Tile({ tile, money, onOpen }) {
       )}
       {named(tile) && (
         <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] rounded-sm bg-card/90 px-1.5 py-0.5 text-xs leading-tight text-foreground">
-          <span className="block truncate font-medium">{tile.short ? `${tile.short}${amount ? '' : ', free'}` : tile.label}</span>
+          <TileName tile={tile} amount={amount} />
           {amount && <span className="block truncate tabular-nums">{money(tile.value)}{tile.short && ' free'}</span>}
         </span>
       )}
