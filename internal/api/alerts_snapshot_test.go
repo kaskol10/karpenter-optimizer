@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/karpenter-optimizer/internal/history"
+	"github.com/karpenter-optimizer/internal/servinghistory"
 )
 
 // newCostSnapshotServer builds a Server with only what buildAlertSnapshot
@@ -109,5 +110,48 @@ func TestAlertSnapshotCostBaselineSkipsUnknownPoints(t *testing.T) {
 	}
 	if snap.Cost24hAverage < 99.9 || snap.Cost24hAverage > 100.1 {
 		t.Fatalf("Cost24hAverage = %v, want ~100 (unknown point must be excluded)", snap.Cost24hAverage)
+	}
+}
+
+// TestAlertSnapshotServingOffline covers which samples without an answer count
+// as an outage, and from when.
+func TestAlertSnapshotServingOffline(t *testing.T) {
+	kv := 95.0
+	at := func(minsAgo int, online, noOutage bool) servinghistory.Point {
+		return servinghistory.Point{Unix: time.Now().Add(-time.Duration(minsAgo) * time.Minute).Unix(), Online: online, NoOutage: noOutage}
+	}
+	full := at(20, true, false)
+	full.KVCachePercent = &kv
+
+	for _, tc := range []struct {
+		name     string
+		points   []servinghistory.Point
+		wantMins int
+		wantPods bool
+	}{
+		{"does not answer", []servinghistory.Point{at(12, true, false), at(10, false, false), at(5, false, false), at(0, false, false)}, 10, true},
+		{"still loading", []servinghistory.Point{at(10, false, true), at(5, false, true), at(0, false, true)}, 0, true},
+		{"stops after loading: the loading is left out", []servinghistory.Point{at(20, false, true), at(4, false, false), at(0, false, false)}, 4, true},
+		{"gone while it did not answer", []servinghistory.Point{at(60, false, false), at(30, false, false)}, 0, false},
+		{"gone with a full KV cache", []servinghistory.Point{full}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{servingHistoryStore: servinghistory.New(6 * time.Hour)}
+			for _, p := range tc.points {
+				s.servingHistoryStore.Add("demo", "model-0", p)
+			}
+
+			snap := s.buildAlertSnapshot(context.Background(), nil)
+
+			if got := int(snap.ServingOfflineFor.Round(time.Minute).Minutes()); got != tc.wantMins {
+				t.Errorf("offline for %d minutes, want %d", got, tc.wantMins)
+			}
+			if snap.HasServingPods != tc.wantPods {
+				t.Errorf("HasServingPods = %v, want %v", snap.HasServingPods, tc.wantPods)
+			}
+			if snap.ServingKVCacheMax != 0 {
+				t.Errorf("KV cache of a pod that is gone counts: %v", snap.ServingKVCacheMax)
+			}
+		})
 	}
 }

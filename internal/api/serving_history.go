@@ -57,11 +57,13 @@ func (s *Server) sampleServing() {
 	// Fold the GPU each model holds into the footprint split (no-op unless a
 	// footprint provider is configured).
 	s.recordFootprintShares(ctx, health, historyIntervalFromEnv(), time.Now())
+	unreachable := outOfReach(health)
 	for _, h := range health {
 		s.servingHistoryStore.Add(h.Namespace, h.Name, servinghistory.Point{
 			T:              time.Now().Format(time.RFC3339),
 			Unix:           time.Now().Unix(),
 			Online:         h.Online,
+			NoOutage:       !h.Online && (h.StartingSince != "" || unreachable),
 			KVCachePercent: h.KVCachePercent,
 			Running:        h.Running,
 			Waiting:        h.Waiting,

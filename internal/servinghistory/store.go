@@ -14,9 +14,13 @@ import (
 // timestamp. Pointer fields mirror llmhealth.PodHealth: nil means "unknown /
 // not emitted by this vLLM version".
 type Point struct {
-	T              string   `json:"t"` // RFC3339 timestamp
-	Unix           int64    `json:"unix"`
-	Online         bool     `json:"online"`
+	T      string `json:"t"` // RFC3339 timestamp
+	Unix   int64  `json:"unix"`
+	Online bool   `json:"online"`
+	// NoOutage is set on a sample without an answer that is no outage: the
+	// server still loads for the first time, or it is ready and only this app
+	// cannot reach it. In memory only.
+	NoOutage       bool     `json:"-"`
 	KVCachePercent *float64 `json:"kvCachePercent,omitempty"` // 0-100
 	Running        int      `json:"running"`
 	Waiting        int      `json:"waiting"`
