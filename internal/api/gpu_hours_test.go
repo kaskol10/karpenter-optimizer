@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/usage"
 )
 
@@ -183,5 +184,42 @@ func TestGPUPaceText(t *testing.T) {
 	r.Recorded = &CostPeriod{Days: 7, CostPerMonth: 100}
 	if text(r) != "" {
 		t.Error("a whole week is recorded: " + text(r))
+	}
+}
+
+func TestQuietGPUWeekNeedsAttention(t *testing.T) {
+	in := attentionInput{now: time.Now(), currency: "$", gpuHours: gpuWeek(3, 19, 9), gpuPerHour: 3}
+	got := buildAttention(in)
+	if len(got) != 1 || got[0].Kind != "gpu-quiet-week" || got[0].Severity != severitySaving || got[0].CostPerHour <= 0 {
+		t.Fatalf("got %+v", got)
+	}
+	text := strings.Join(got[0].Evidence, " ")
+	for _, want := range []string{"a month at the hours they ran", "The GPUs never worked from", "holidays"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in %q", want, text)
+		}
+	}
+
+	in.gpuHours = gpuWeek(3, 19) // no work at all: the hours say it
+	if got := buildAttention(in); len(got) != 1 || !strings.HasPrefix(got[0].Title, "The GPUs never worked") {
+		t.Errorf("no work: got %+v", got)
+	}
+	in.gpuHours = gpuWeek(3, 9, 3, 4, 5, 6, 7, 8)
+	if got := buildAttention(in); len(got) != 0 {
+		t.Errorf("they work: got %+v", got)
+	}
+	in.gpuHours, in.gpuPerHour = gpuWeek(3, 19, 9), 0
+	if got := buildAttention(in); len(got) != 0 {
+		t.Errorf("no price: got %+v", got)
+	}
+
+	// A node that is a day old has its own item, which is not said twice.
+	in.gpuPerHour = 3
+	in.nodes = []kubernetes.NodeInfo{{Name: "gpu-1", GPUCapacity: 1, GPUPods: 1, CreationTime: in.now.Add(-48 * time.Hour).Format(time.RFC3339)}}
+	in.gpuBusy = map[string]float64{"gpu-1": 2}
+	for _, item := range buildAttention(in) {
+		if item.Kind == "gpu-quiet-week" {
+			t.Error("the week is there next to the day")
+		}
 	}
 }
