@@ -27,7 +27,8 @@ export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'orphan', 'free']
 const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth });
 
 // tilesOf is what the map draws: every namespace and the free room of every
-// NodePool, or the workloads of one namespace.
+// NodePool, or the workloads of one namespace. short is what a small box has
+// room for: whose free room it is matters more than the words "free room".
 export function tilesOf(data, namespace) {
   const ns = namespace && data.namespaces.find((n) => n.name === namespace);
   const tiles = ns
@@ -37,7 +38,7 @@ export function tilesOf(data, namespace) {
     ]
     : [
       ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth })),
-      ...data.freeRoom.map((p) => ({ id: `free/${poolLabel(p, '')}`, kind: 'free', label: p.label || `Free room, ${p.nodePool || (p.nodeGroup ? `node group ${p.nodeGroup}` : 'nodes without a NodePool')}`, value: p.costPerMonth })),
+      ...data.freeRoom.map((p) => ({ id: `free/${poolLabel(p, '')}`, kind: 'free', short: p.label ? '' : p.nodePool || p.nodeGroup || 'no NodePool', label: p.label || `Free room, ${p.nodePool || (p.nodeGroup ? `node group ${p.nodeGroup}` : 'nodes without a NodePool')}`, value: p.costPerMonth })),
     ];
   return tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
 }
