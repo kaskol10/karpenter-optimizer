@@ -111,6 +111,8 @@ type attentionInput struct {
 	gpuBusy     map[string]float64              // by node, percentage of the last 24 hours
 	quietPods   map[string][]kubernetes.PodInfo // by node, only nodes that are nearly empty
 	podUse      map[string]usage.PodUsage       // by namespace/name
+	gpuHours    []usage.GPUHour                 // of the last days
+	gpuPerHour  float64                         // what a GPU costs, 0 while not known
 }
 
 type attentionCache struct {
@@ -194,6 +196,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 		}
 	})
 	wg.Wait()
+	in.gpuHours, in.gpuPerHour, _, _ = s.gpuHistory.get(in.now)
 
 	check("Nodes", nodesErr)
 	check("Pods waiting to start", pendingErr)
@@ -281,8 +284,11 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, gatewayItems(in)...)
 	items = append(items, alertItems(in, items)...)
 	items = append(items, spotRiskItems(in)...)
-	items = append(items, idleGPUItems(in, dead)...)
-	items = append(items, quietGPUItems(in, dead)...)
+	if day := append(idleGPUItems(in, dead), quietGPUItems(in, dead)...); len(day) > 0 {
+		items = append(items, day...)
+	} else {
+		items = append(items, quietGPUWeekItems(in)...)
+	}
 	items = append(items, nearlyEmptyItems(in)...)
 	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
@@ -778,6 +784,35 @@ func quietGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
 	item.Evidence = append(item.Evidence, fmt.Sprintf("Held by %s. A loaded model holds its GPU also when nobody asks it anything.", count(pods, "pod")))
 	item.Evidence = append(item.Evidence, "One day says little if it was a quiet one. If normal days look the same, share the GPUs between more models, use fewer, or stop them when nobody works.")
 	return []AttentionItem{item}
+}
+
+// quietGPUWeekItems says it for GPUs whose nodes are never a day old, because
+// they only run in working hours: from the hours of the last days.
+func quietGPUWeekItems(in attentionInput) []AttentionItem {
+	quiet := quietHours(in.gpuHours, in.gpuPerHour)
+	x := quietWeekSaving(in.gpuHours, in.gpuPerHour)
+	var evidence []string
+	switch {
+	case x != nil:
+		if len(quiet) > 0 {
+			q := quietHoursSaving(quiet)
+			evidence = append(evidence, fmt.Sprintf("%s, which is up to %s%.0f of it.", q.Title, in.currency, q.PerMonth))
+		}
+	case len(quiet) > 0:
+		q := quietHoursSaving(quiet)
+		x, evidence = &q, []string{q.Mind[0]}
+	default:
+		return nil
+	}
+	if x.PerMonth < minSaving {
+		return nil
+	}
+	evidence = append([]string{fmt.Sprintf("They cost about %s%.0f a month at the hours they ran in the last %d days.", in.currency, x.PerMonth, usage.GPUHourDays)}, evidence...)
+	return []AttentionItem{{
+		ID: "gpu-quiet-week", Kind: "gpu-quiet-week", Severity: severitySaving, Basis: basisMeasured, Title: x.Title,
+		Evidence:    append(evidence, "A week of holidays looks the same. "+x.How),
+		CostPerHour: x.PerMonth / hoursPerMonth, Action: x.Action, Path: x.Path,
+	}}
 }
 
 // busyText is a small share of the time, without a false zero.
