@@ -187,7 +187,7 @@ cost per hour now, all on Spot and all on-demand.
 ```
 
 `perHour` is `null` when a node in the total has no price. `source` is the least
-certain price in the total: `spot-estimate` means Spot was taken as 25% of on-demand
+certain price in the total: `spot-estimate` means Spot was taken as 40% of on-demand
 because no Spot market is configured (`SPOT_MARKET_URL`).
 
 ### Get NodePool Recommendations

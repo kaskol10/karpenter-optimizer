@@ -69,6 +69,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		default:
 			b.WriteString(".\n")
 		}
+		spotGuessText(&b, r.SpotGuess, money)
 		paceText(&b, r, money)
 		gpuText(&b, r.GPU, money)
 		b.WriteString("It pays for:\n")
@@ -266,6 +267,18 @@ func paceText(b *strings.Builder, r *CostReport, money func(float64) string) {
 	if newNodes >= r.CostPerMonth*minPaceShare {
 		fmt.Fprintf(b, "%s of it is for %s started in the last 24 hours, counted as if running all month. It costs less if they do not.\n", money(r.NewNodesPerMonth), count(r.NewNodes, "node"))
 	}
+}
+
+// spotGuessText is spotGuessNote in the frontend's lib/costs.js.
+func spotGuessText(b *strings.Builder, g *SpotGuess, money func(float64) string) {
+	if g == nil {
+		return
+	}
+	fmt.Fprintf(b, "It is likely between %s and %s: the market price of %s is not known. They count as %d%% of their on-demand price, and most types cost %d%% to %d%%.", money(g.LowPerMonth), money(g.HighPerMonth), count(g.Nodes, "Spot node"), g.SharePercent, g.LowPercent, g.HighPercent)
+	if g.MarketOff {
+		b.WriteString(" Set SPOT_MARKET_URL to count current prices.")
+	}
+	b.WriteString("\n")
 }
 
 // changeText compares the last days with the ones before.

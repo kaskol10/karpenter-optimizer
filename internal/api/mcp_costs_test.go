@@ -84,6 +84,22 @@ func TestCostsTextUnusedVolumes(t *testing.T) {
 	wantAll(t, text, "2 volumes are not used by any pod: $8.00")
 }
 
+func TestCostsTextSpotGuess(t *testing.T) {
+	guessed := costNode("general", 40, costPod("shop", "web", 1, 10, nil))
+	guessed.CostSource = "spot-estimate"
+	r := buildCosts([]TopologyNode{guessed, costNode("other", 60)}, nil)
+	// $40 is 40% of $100 on demand: $20 to $50, and $60 of the other node.
+	if g := r.SpotGuess; g == nil || g.Nodes != 1 || !near(g.LowPerMonth, 80) || !near(g.HighPerMonth, 110) {
+		t.Fatalf("guess = %+v", r.SpotGuess)
+	}
+	r.SpotGuess.MarketOff = true
+	text, _ := costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "likely between $80 and $110: the market price of 1 Spot node is not known", "count as 40% of their on-demand price, and most types cost 20% to 50%", "Set SPOT_MARKET_URL")
+	if r := buildCosts([]TopologyNode{guessed, costNode("other", 6000)}, nil); r.SpotGuess != nil {
+		t.Errorf("a guess that hardly moves the total is named: %+v", r.SpotGuess)
+	}
+}
+
 func TestCostsTextPace(t *testing.T) {
 	gpu := costNode("gpu", 900)
 	gpu.CreationTime = time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/litellm"
 	"github.com/karpenter-optimizer/internal/llmhealth"
 	"github.com/karpenter-optimizer/internal/placementhistory"
@@ -673,7 +674,7 @@ func priceBasis(source string) string {
 	case recommender.PricingSourceSpotMarket:
 		return "current Spot market price"
 	case recommender.PricingSourceSpotEstimate:
-		return "estimated: Spot taken as 25% of the on-demand price"
+		return fmt.Sprintf("estimated: Spot taken as %.0f%% of the on-demand price", awspricing.SpotDiscountFactor*100)
 	}
 	return "estimated"
 }

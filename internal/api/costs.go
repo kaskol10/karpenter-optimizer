@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/karpenter-optimizer/internal/awspricing"
 	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/recommender"
@@ -136,21 +138,51 @@ type FreeRoom struct {
 	PoolPerMonth float64 `json:"poolPerMonth"` // what the pool costs in all
 }
 
+// SpotGuess is the Spot nodes whose price is not known. Together they are a
+// large part of the month, so the guess decides what the month looks like.
+type SpotGuess struct {
+	Nodes        int     `json:"nodes"`
+	CostPerMonth float64 `json:"costPerMonth"` // as counted
+	SharePercent int     `json:"sharePercent"` // of the on-demand price they are taken to cost
+	LowPercent   int     `json:"lowPercent"`   // what most types cost
+	HighPercent  int     `json:"highPercent"`
+	// What the whole cluster costs if they cost that.
+	LowPerMonth  float64 `json:"lowPerMonth"`
+	HighPerMonth float64 `json:"highPerMonth"`
+	// MarketOff is true when no source of Spot prices is configured.
+	MarketOff bool `json:"marketOff,omitempty"`
+}
+
+// spotGuess is nil when the guess hardly moves the month.
+func spotGuess(nodes int, cost, total float64) *SpotGuess {
+	onDemand := cost / awspricing.SpotDiscountFactor
+	low, high := onDemand*awspricing.SpotShareLow, onDemand*awspricing.SpotShareHigh
+	if nodes == 0 || high-low < total*minPaceShare {
+		return nil
+	}
+	whole := func(share float64) int { return int(math.Round(share * 100)) }
+	return &SpotGuess{
+		Nodes: nodes, CostPerMonth: cost, LowPerMonth: total - cost + low, HighPerMonth: total - cost + high,
+		SharePercent: whole(awspricing.SpotDiscountFactor), LowPercent: whole(awspricing.SpotShareLow), HighPercent: whole(awspricing.SpotShareHigh),
+	}
+}
+
 // CostReport is a month of the cluster at its current size, by who holds it.
 // CostPerMonth = the namespaces + free room + volumes no pod mounts +
 // UnsplitPerMonth.
 type CostReport struct {
-	CostSplit                     // CostPerMonth is everything; the parts are the workloads'
-	Currency              string  `json:"currency"`
-	NodesPerMonth         float64 `json:"nodesPerMonth"`
-	StoragePerMonth       float64 `json:"storagePerMonth"`
-	FreePerMonth          float64 `json:"freePerMonth"`
-	UnusedVolumesPerMonth float64 `json:"unusedVolumesPerMonth"`
-	UnsplitPerMonth       float64 `json:"unsplitPerMonth"` // nodes of unknown size
-	Nodes                 int     `json:"nodes"`
-	UnpricedNodes         int     `json:"unpricedNodes"`
-	UnpricedVolumes       int     `json:"unpricedVolumes"`
-	EstimatedPriceNodes   int     `json:"estimatedPriceNodes"` // price is not a list or market price
+	CostSplit                        // CostPerMonth is everything; the parts are the workloads'
+	Currency              string     `json:"currency"`
+	NodesPerMonth         float64    `json:"nodesPerMonth"`
+	StoragePerMonth       float64    `json:"storagePerMonth"`
+	FreePerMonth          float64    `json:"freePerMonth"`
+	UnusedVolumesPerMonth float64    `json:"unusedVolumesPerMonth"`
+	UnsplitPerMonth       float64    `json:"unsplitPerMonth"` // nodes of unknown size
+	Nodes                 int        `json:"nodes"`
+	UnpricedNodes         int        `json:"unpricedNodes"`
+	UnpricedVolumes       int        `json:"unpricedVolumes"`
+	EstimatedPriceNodes   int        `json:"estimatedPriceNodes"` // price is not a list or market price
+	SpotGuess             *SpotGuess `json:"spotGuess,omitempty"`
 	// NewNodes started in the last 24 hours, and NewNodesPerMonth is what they
 	// count for in NodesPerMonth, as if they ran all month.
 	NewNodes         int     `json:"newNodes"`
@@ -288,6 +320,9 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	attachTopologyUsage(nodes, snap)
 
 	r := buildCosts(nodes, storage)
+	if r.SpotGuess != nil {
+		r.SpotGuess.MarketOff = s.spotMarket == nil
+	}
 	traffic, trafficLoading, _ := s.traffic.get(time.Now())
 	attachQuiet(r, nodes, traffic)
 	attachKeeps(r, nodes)
@@ -350,6 +385,7 @@ func (b costBook) workload(namespace, name string) *WorkloadCost {
 }
 
 func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
+	guessed, guessedCost := 0, 0.0
 	r := &CostReport{Nodes: len(nodes), Namespaces: []NamespaceCost{}, FreeRoom: []FreeRoom{}, Notes: []string{}}
 	book := costBook{}
 	pools := map[[2]string]*FreeRoom{} // by NodePool and node group
@@ -382,6 +418,10 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		}
 		month := *n.CostPerHour * hoursPerMonth
 		r.NodesPerMonth += month
+		if n.CostSource == string(recommender.PricingSourceSpotEstimate) {
+			guessed++
+			guessedCost += month
+		}
 		if created, err := time.Parse(time.RFC3339, n.CreationTime); err == nil && time.Since(created) < 24*time.Hour {
 			r.NewNodes++
 			r.NewNodesPerMonth += month
@@ -521,6 +561,7 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		return a.Name < b.Name
 	})
 	r.CostPerMonth = r.NodesPerMonth + r.StoragePerMonth
+	r.SpotGuess = spotGuess(guessed, guessedCost, r.CostPerMonth)
 	if r.UnpricedNodes > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("%s no known price and %s left out.", have(r.UnpricedNodes, "node"), isAre(r.UnpricedNodes)))
 	}

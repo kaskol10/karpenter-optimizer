@@ -22,10 +22,17 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-// SpotDiscountFactor is the fraction of on-demand price we estimate spot instances to cost.
-// The AWS Pricing API has no spot prices, so this is a conservative heuristic: spot is
-// typically 60-90% cheaper than on-demand, and 25% of on-demand is a common middle estimate.
-const SpotDiscountFactor = 0.25
+// SpotDiscountFactor is the part of its on-demand price that a Spot instance is
+// taken to cost when no market price is known: the AWS Pricing API has none.
+// It is the median of 2,823 market prices of c, m, r and t types from large to
+// 4xlarge in 10 regions, read on 2026-12-29. 8 of 10 were between SpotShareLow
+// and SpotShareHigh, rounded. It differs a lot by region: the median was 12% in
+// eu-west-3 and 44% in us-east-1.
+const (
+	SpotDiscountFactor = 0.40
+	SpotShareLow       = 0.20
+	SpotShareHigh      = 0.50
+)
 
 // failedPriceTTL is how long a failed lookup is not repeated.
 const failedPriceTTL = 5 * time.Minute

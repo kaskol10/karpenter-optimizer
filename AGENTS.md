@@ -141,7 +141,7 @@ type NodeInfo struct {
 - The frontend currency helpers live in `frontend/src/lib/currency.js`. `App.jsx` provides the currency code from `/api/v1/config` (`pricing.currency`); use `useCurrencyFormatter()` (or `formatCurrency(value, currency)`) for cost values. In Go use `recommender.Currency(cfg)` and `CurrencySymbol(cfg)`, never the AWS region.
 - Commercial Pricing API calls prefer `us-east-1` for Americas, `eu-central-1` for Europe/Middle East/Africa, and `ap-south-1` for Asia-Pacific. Retry through the other commercial endpoints only for transient network, timeout, throttling, or server failures; do not fail over authorization/invalid-request errors. Preserve the configured workload-region product-location filter regardless of endpoint. China requests must not fail over to the commercial partition.
 - Pricing-index hosts are partition-aware, and discovered products must match the configured AWS region's Pricing API location; do not use cross-region index entries as instance candidates.
-- On-demand live AWS Pricing API results are preferred. Spot cost is the market price from `internal/spotmarket` when `SPOT_MARKET_URL` is set and the type is listed (`spot-market`); otherwise an estimate using `awspricing.SpotDiscountFactor` (25% of on-demand), reported as `spot-estimate`, never as `aws-pricing-api`. A total takes the least certain source of its parts (`recommender.CombinePricingSources`).
+- On-demand live AWS Pricing API results are preferred. Spot cost is the market price from `internal/spotmarket` when `SPOT_MARKET_URL` is set and the type is listed (`spot-market`); otherwise an estimate using `awspricing.SpotDiscountFactor` (40% of on-demand), reported as `spot-estimate`, never as `aws-pricing-api`. A total takes the least certain source of its parts (`recommender.CombinePricingSources`).
 - Hardcoded on-demand snapshots and family estimates are restricted to `us-east-1`; never treat a USD estimate as a price for another commercial region or China. The dated China CNY snapshot is only for supported types when live pricing is unavailable due to transient/API access failures. Do not use it when the API explicitly reports `awspricing.ErrNoPricingFound` for the target region.
 - If an instance in a mixed-type cost calculation cannot be priced, return an unknown result rather than a partial total that would understate cost. Keep the pricing source (`aws-pricing-api`, `scaleway-catalog`, `spot-market`, `hardcoded`, `regional-fallback`, `spot-estimate`, `family-estimate`, or `unknown`) accurate.
 - China fallback instance candidates must be regionally available and respect the requested architecture, including AMD types where available. Filter out known unavailable families; do not expose generic global fallback types as China offerings.
@@ -237,7 +237,7 @@ type NodeInfo struct {
 ### 3. Cost Calculation
 - **Current Cost**: Sum of individual node costs based on:
   - Instance type
-  - Actual capacity type (spot = market price, or 25% of on-demand without one; on-demand = full price)
+  - Actual capacity type (spot = market price, or 40% of on-demand without one; on-demand = full price)
 - **Recommended Cost**: Based on recommended instance types and capacity type
 - **Currency is region-dependent**: commercial regions use USD; China regions `cn-north-1` and `cn-northwest-1` use CNY. Propagate currency metadata and format UI costs accordingly.
 - **Price source order**: live AWS Pricing API (cached by the pricing client), applicable dated regional snapshot/fallback, then an allowed family estimate. `us-east-1` USD snapshots/family estimates are never reused in other regions; China must not fall back to USD estimates. A known regional no-product response is not an API outage and must not be masked by a fallback snapshot.
@@ -322,7 +322,7 @@ type NodeInfo struct {
 - **Kubernetes API** - Required for node and NodePool data
 
 ### Cost Calculation Rules
-1. **Spot instances**: market price when `SPOT_MARKET_URL` is set, else 25% of the on-demand price, labelled an estimate
+1. **Spot instances**: market price when `SPOT_MARKET_URL` is set, else 40% of the on-demand price, labelled an estimate
 2. **On-demand instances**: Full AWS Pricing API price
 3. **Unknown capacity type**: Default to on-demand
 4. **Cost validation**: Skip recommendations that increase cost by >10%

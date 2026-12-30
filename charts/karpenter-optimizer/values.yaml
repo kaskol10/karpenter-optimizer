@@ -360,7 +360,7 @@ footprint:
 # Current EC2 Spot prices and interruption rates (AWS Spot Instance Advisor),
 # from canispot.ai or a server with the same API. Off by default because it is
 # an outside service: set url to https://canispot.ai to use it. Read hourly;
-# only the AWS region is sent. Without it Spot prices are estimated at 25% of
+# only the AWS region is sent. Without it Spot prices are estimated at 40% of
 # the on-demand price and no interruption rate is shown. Not for China regions.
 spotMarket:
   url: ""
