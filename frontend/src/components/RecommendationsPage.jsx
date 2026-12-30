@@ -14,6 +14,7 @@ import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
 const HOURS_PER_MONTH = 730;
+const AGAIN = 30000;
 const CAPACITY = { spot: 'Spot', 'on-demand': 'On-demand', mixed: 'Spot and on-demand' };
 const RISKS = {
   low: { label: 'Low risk', className: 'border-emerald-500 text-emerald-700 dark:text-emerald-300' },
@@ -188,6 +189,13 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
   useEffect(() => {
     load(false);
   }, [load]);
+  // The list of instance types is still being downloaded: only a few were compared.
+  const early = Boolean(data?.nodePools?.some((r) => r.fewTypes === 'loading'));
+  useEffect(() => {
+    if (!early) return undefined;
+    const again = setTimeout(() => load(false), AGAIN);
+    return () => clearTimeout(again);
+  }, [early, data, error, load]);
 
   const explain = async () => {
     setExplaining(true);
@@ -252,8 +260,9 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
           {data && (
             <>
               <p className="text-2xl font-semibold">
-                {cost.savings > 0 ? `${currency(cost.savings * HOURS_PER_MONTH)} less a month` : 'No cheaper setup found'}
+                {cost.savings > 0 ? `${currency(cost.savings * HOURS_PER_MONTH)} less a month` : early ? 'No cheaper setup found yet' : 'No cheaper setup found'}
               </p>
+              {early && <p className="text-sm">The list of instance types is still being downloaded, and only a few common ones were compared. This page looks again by itself.</p>}
               <MetaLine
                 items={[
                   `${currency(cost.current)}/h now`,

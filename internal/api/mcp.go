@@ -386,6 +386,9 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 			strings.Join(r.RecommendedInstanceTypes, ", "), currency, r.CostSavings*hoursPerMonth, r.CostSavingsPercent, r.Risk)
 	}
 	head := "No NodePool can run on clearly cheaper nodes.\n"
+	if res.tooEarly() {
+		head = "No clearly cheaper nodes yet: the list of instance types is still being downloaded, and only a few common ones were compared. Ask again in a minute.\n"
+	}
 	if total > 0 {
 		head = fmt.Sprintf("Estimated saving: %s%.0f a month, of %s%.0f the NodePools cost now.\n", currency, total*hoursPerMonth, currency, current*hoursPerMonth)
 	}

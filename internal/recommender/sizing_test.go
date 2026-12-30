@@ -2,6 +2,7 @@ package recommender
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/karpenter-optimizer/internal/awspricing"
@@ -104,6 +105,24 @@ func TestPoolsThatAreNotSized(t *testing.T) {
 	got = recommend(t, sizingRecommender(), n, n, n, unpriced)
 	assert.False(t, got.HasRecommendation)
 	assert.Contains(t, got.Reasoning, "no known price")
+}
+
+// While the list of types is not there only a few are compared, so that no type
+// is cheaper is not known.
+func TestFewTypesComparedIsSaid(t *testing.T) {
+	for err, want := range map[error]struct{ few, text string }{
+		awspricing.ErrCatalogLoading: {TypesLoading, "still being downloaded"},
+		errors.New("no network"):     {TypesUnavailable, "could not be read"},
+	} {
+		rec := sizingRecommender()
+		rec.prices.(*fakePricingProvider).listErr = err
+		got := recommend(t, rec, sizedNode("c6a.xlarge", "on-demand", 2, 5))
+		assert.False(t, got.HasRecommendation)
+		assert.Equal(t, want.few, got.FewTypes)
+		assert.Contains(t, got.Reasoning, want.text)
+		assert.NotContains(t, got.Reasoning, "No instance type the NodePool allows")
+	}
+	assert.Empty(t, recommend(t, sizingRecommender(), sizedNode("c6a.xlarge", "on-demand", 2, 5)).FewTypes)
 }
 
 func TestANearlyEmptyPoolIsSaid(t *testing.T) {

@@ -76,6 +76,19 @@ describe('RecommendationsPage', () => {
     expect(axios.get).toHaveBeenLastCalledWith(expect.stringContaining('/savings'), { params: { refresh: true } });
   });
 
+  test('while only a few types were compared it does not say that none is cheaper, and looks again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const none = { ...data, cost: { current: 1.5, recommended: 1.5, savings: 0 }, nodePools: [{ ...data.nodePools[0], fewTypes: 'loading' }] };
+    axios.get.mockResolvedValueOnce({ data: none }).mockResolvedValue({ data });
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('No cheaper setup found yet')).toBeInTheDocument();
+    expect(screen.getByText(/still being downloaded/)).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(await screen.findByText('general')).toBeInTheDocument();
+    expect(screen.queryByText(/still being downloaded/)).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
   test('no Karpenter is not an error', async () => {
     axios.get.mockRejectedValue({ response: { data: { error: 'x', code: 'karpenter_not_found' } } });
     const onOpenPath = vi.fn();

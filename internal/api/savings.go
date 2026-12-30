@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +24,9 @@ const (
 	// savingsUsable, so one failed run leaves no gap.
 	savingsEvery   = 25 * time.Minute
 	savingsTimeout = 3 * time.Minute
+	// savingsAgain is when to size again after a run that did not wait for the
+	// list of instance types: it compared only a few.
+	savingsAgain = time.Minute
 )
 
 var errNoKarpenter = errors.New("Karpenter is not installed in this cluster") //nolint:staticcheck // shown to people
@@ -32,6 +36,13 @@ type savingsResult struct {
 	recs []recommender.NodePoolCapacityRecommendation
 	asOf time.Time // zero: never sized
 	err  error     // why the last run failed
+}
+
+// tooEarly is true when the list of instance types was still being downloaded.
+func (r savingsResult) tooEarly() bool {
+	return slices.ContainsFunc(r.recs, func(rec recommender.NodePoolCapacityRecommendation) bool {
+		return rec.FewTypes == recommender.TypesLoading
+	})
 }
 
 // savingsCache keeps one sizing for the Overview, the Recommendations page and
@@ -48,16 +59,26 @@ type savingsCache struct {
 // does not find "cheaper nodes" still being worked out. It returns when ctx is
 // cancelled.
 func (s *Server) keepSized(ctx context.Context, every time.Duration) {
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
 	for ctx.Err() == nil {
+		next := every
 		// Asked each time: Karpenter can be installed later.
 		if s.hasKarpenter() {
-			s.startSavings(false)
+			if done := s.startSavings(false); done != nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-done:
+				}
+			}
+			s.savings.mu.Lock()
+			if s.savings.last.tooEarly() {
+				next = min(next, savingsAgain)
+			}
+			s.savings.mu.Unlock()
 		}
 		select {
 		case <-ctx.Done():
-		case <-ticker.C:
+		case <-time.After(next):
 		}
 	}
 }
@@ -71,7 +92,11 @@ func (s *Server) startSavings(force bool) chan struct{} {
 	if c.done != nil {
 		return c.done
 	}
-	if !force && time.Since(c.last.asOf) < savingsFresh {
+	fresh := savingsFresh
+	if c.last.tooEarly() {
+		fresh = savingsAgain
+	}
+	if !force && time.Since(c.last.asOf) < fresh {
 		return nil
 	}
 	done := make(chan struct{})

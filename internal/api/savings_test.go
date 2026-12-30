@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -75,4 +76,36 @@ func TestKeepSizedWithoutKarpenter(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	s.keepSized(ctx, 5*time.Millisecond)
+}
+
+// A sizing that compared only a few types, since the list was still being
+// downloaded, is shown as not finished and is not reused for long.
+func TestSavingsBeforeTheInstanceTypesAreThere(t *testing.T) {
+	s := setupTestServer()
+	defer s.Close()
+	s.karpenterDetected = true
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+	var runs atomic.Int32
+	s.savings.size = func(context.Context) ([]recommender.NodePoolCapacityRecommendation, error) {
+		runs.Add(1)
+		return []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a"}}, nil
+	}
+	s.savings.last = savingsResult{asOf: time.Now(), recs: []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a", FewTypes: recommender.TypesLoading}}}
+	res, running := s.savingsNow()
+	if running || !res.tooEarly() {
+		t.Fatalf("at once: %+v, running %v", res, running)
+	}
+	text, err := savingsText(res, "", "$", noLink)
+	if err != nil || !strings.Contains(text, "No clearly cheaper nodes yet") {
+		t.Errorf("text = %q, %v", text, err)
+	}
+	s.savings.last.asOf = time.Now().Add(-savingsAgain)
+	res, err = s.savingsWait(context.Background(), false)
+	if err != nil || res.tooEarly() || runs.Load() != 1 {
+		t.Errorf("a minute later: %+v, %v, %d runs", res, err, runs.Load())
+	}
+	s.savings.last.asOf = time.Now().Add(-savingsAgain)
+	if _, running := s.savingsNow(); running {
+		t.Error("a complete sizing is reused for longer")
+	}
 }

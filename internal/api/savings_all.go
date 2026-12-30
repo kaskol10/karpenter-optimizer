@@ -125,6 +125,9 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 
 	if sized, running := s.savingsNow(); !sized.asOf.IsZero() {
 		in.pools = sized.recs
+		if sized.tooEarly() {
+			pending = append(pending, "cheaper nodes")
+		}
 	} else if running {
 		pending = append(pending, "cheaper nodes")
 	} else if s.hasKarpenter() {
