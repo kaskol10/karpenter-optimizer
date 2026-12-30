@@ -17,6 +17,7 @@ import (
 type ContainerRestart struct {
 	Namespace      string
 	Pod            string
+	Workload       string // what the pod belongs to
 	Node           string
 	Container      string
 	Alone          bool // the only container of its pod
@@ -234,6 +235,13 @@ func podNotReady(pod *corev1.Pod, failures map[probeKey]*ProbeFailure) *NotReady
 	return nil
 }
 
+func workloadOf(pod *corev1.Pod) string {
+	if info, _ := buildPodInfoFromObject(pod); info != nil && info.WorkloadName != "" {
+		return info.WorkloadName
+	}
+	return pod.Name
+}
+
 func podRestarts(pod *corev1.Pod, failures map[probeKey]*ProbeFailure) []ContainerRestart {
 	limits := map[string]float64{}
 	specs := map[string]corev1.Container{}
@@ -252,7 +260,7 @@ func podRestarts(pod *corev1.Pod, failures map[probeKey]*ProbeFailure) []Contain
 			}
 			r := ContainerRestart{
 				Namespace: pod.Namespace, Pod: pod.Name, Node: pod.Spec.NodeName, Container: s.Name, Alone: len(pod.Spec.Containers) == 1,
-				Restarts: int(s.RestartCount), PodSince: pod.CreationTimestamp.Time, MemoryLimitGiB: limits[s.Name], Waiting: waiting,
+				Workload: workloadOf(pod), Restarts: int(s.RestartCount), PodSince: pod.CreationTimestamp.Time, MemoryLimitGiB: limits[s.Name], Waiting: waiting,
 			}
 			if t := s.LastTerminationState.Terminated; t != nil {
 				r.StoppedAt, r.Reason, r.ExitCode = t.FinishedAt.Time, t.Reason, int(t.ExitCode)

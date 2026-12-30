@@ -54,6 +54,9 @@ type ResourceFit struct {
 	Suggested float64 `json:"suggested"`
 }
 
+// nearLimitShare is from which part of its limit memory is near it.
+const nearLimitShare = 0.95
+
 // ContainerFit is a container of a workload. The figures are those of its pod
 // that uses the most.
 type ContainerFit struct {
@@ -61,6 +64,9 @@ type ContainerFit struct {
 	CPU       ResourceFit `json:"cpu"`
 	Memory    ResourceFit `json:"memory"`
 	OOMKilled bool        `json:"oomKilled,omitempty"`
+	// NearLimit is true when its memory came within 5% of the limit. Use cannot
+	// go above it, so what it needs can be more than was measured.
+	NearLimit bool `json:"nearLimit,omitempty"`
 }
 
 // WorkloadFit is a workload whose requests do not fit what it uses.
@@ -72,7 +78,7 @@ type WorkloadFit struct {
 	Days       int            `json:"days"` // with a reading
 	Containers []ContainerFit `json:"containers"`
 	Lower      bool           `json:"lower"` // some request can go down
-	Raise      bool           `json:"raise"` // some request is below the use
+	Raise      bool           `json:"raise"` // some request is below the use, or a memory limit was too low
 	// The change of all its pods together; negative is less.
 	CPUChange    float64 `json:"cpuChange"`
 	MemoryChange float64 `json:"memoryChange"`
@@ -555,11 +561,15 @@ func fitWorkload(w *workloadPods, past []podReading, now time.Time) (fit Workloa
 			CPU:    ResourceFit{Request: c.CPURequest, Limit: c.CPULimit, Used: u.CPUCores},
 			Memory: ResourceFit{Request: c.MemoryRequestGiB, Limit: c.MemoryLimitGiB, Used: u.MemoryGiB},
 		}
+		f.NearLimit = c.MemoryLimitGiB > 0 && u.MemoryGiB >= c.MemoryLimitGiB*nearLimitShare
 		f.CPU.Suggested = suggest(f.CPU, minCPURequest, minCPUChange, roundCPU)
 		f.Memory.Suggested = suggest(f.Memory, minMemoryRequest, minMemoryChange, roundMemory)
 		if c.OOMKilled {
 			// It wanted more than was ever measured.
 			f.Memory.Suggested = max(f.Memory.Suggested, f.Memory.Request)
+			// With the request at the limit there is nothing to suggest, but it
+			// still has too little.
+			fit.Raise = fit.Raise || c.MemoryLimitGiB > 0
 		}
 		for _, x := range []ResourceFit{f.CPU, f.Memory} {
 			fit.Lower = fit.Lower || x.Suggested < x.Request

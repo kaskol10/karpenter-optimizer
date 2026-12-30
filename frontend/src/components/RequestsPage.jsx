@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { VIEWS, changed, cpuText, gauge, headline, memoryText, requestsYaml, rowsOf, spareText, togetherOf, workloadKey } from '../lib/requests';
+import { VIEWS, changed, cpuText, gauge, headline, limitNote, memoryText, requestsYaml, rowsOf, spareText, togetherOf, workloadKey } from '../lib/requests';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -29,14 +29,14 @@ function Legend() {
 
 // Gauge draws one resource: the request as the track, the use inside it (or
 // beyond it) and a mark where the request would fit.
-function Gauge({ label, fit, text }) {
+function Gauge({ label, fit, text, atLimit }) {
   const g = gauge(fit);
   const over = fit.used > fit.request;
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
         <span className="text-muted-foreground">{label}: {text(fit.used)} used of {fit.request > 0 ? text(fit.request) : 'none requested'}</span>
-        <span className={cn('tabular-nums', changed(fit) ? 'font-medium' : 'text-muted-foreground')}>{changed(fit) ? `request ${text(fit.suggested)}` : 'fine as it is'}</span>
+        <span className={cn('tabular-nums', changed(fit) ? 'font-medium' : 'text-muted-foreground')}>{changed(fit) ? `request ${text(fit.suggested)}` : atLimit ? 'see its limit' : 'fine as it is'}</span>
       </div>
       <div className="relative mt-1 h-4" aria-hidden="true">
         <span className="absolute inset-y-0.5 left-0 rounded-sm bg-primary/30" style={{ width: `${g.request}%` }} />
@@ -114,13 +114,9 @@ function WorkloadFitRow({ workload, money, view, known }) {
           {several && <p className="mb-1 break-words text-xs font-medium">{c.name}</p>}
           <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
             <Gauge label="CPU" fit={c.cpu} text={cpuText} />
-            <Gauge label="Memory" fit={c.memory} text={memoryText} />
+            <Gauge label="Memory" fit={c.memory} text={memoryText} atLimit={Boolean(limitNote(c))} />
           </div>
-          {c.oomKilled && (
-            <p className="mt-1 text-xs text-red-700 dark:text-red-300">
-              It was stopped for lack of memory. It may need a higher limit{c.memory.limit > 0 && ` than ${memoryText(c.memory.limit)}`}, so less memory is not suggested.
-            </p>
-          )}
+          {limitNote(c) && <p className={cn('mt-1 text-xs', c.oomKilled ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300')}>{limitNote(c)}</p>}
         </div>
       ))}
       {workload.each && (
@@ -128,7 +124,7 @@ function WorkloadFitRow({ workload, money, view, known }) {
           Used is the one that uses the most, and the request fits all {workload.each.length}. If they come from one chart, it is one change: look first if it also runs in a namespace where it needs what it requests.
         </p>
       )}
-      <CopyYaml workload={workload} />
+      {requestsYaml(workload) && <CopyYaml workload={workload} />}
       {workload.each && <Each workloads={workload.each} money={money} view={view} />}
     </li>
   );
@@ -226,7 +222,7 @@ export default function RequestsPage() {
           </div>
           <p className="pt-2 text-sm text-muted-foreground">
             {view === 'raise'
-              ? 'They use more than they request. When a node runs short, they are the first to be slowed down or evicted.'
+              ? 'They use more than they request, or ran out of memory at their limit. When a node runs short, they are the first to be slowed down or evicted.'
               : 'The room they hold and do not use, at the price of their nodes. It is only saved when a node goes.'}
           </p>
           <div className="pt-1"><Legend /></div>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, shortfall, spareText } from './requests';
+import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, shortfall, spareText, limitNote } from './requests';
 
 const fit = (request, used, suggested = request) => ({ request, used, suggested });
 const w = (name, cpu, memory, rest = {}) => ({ namespace: 'shop', type: 'deployment', name, pods: 1, lower: cpu.suggested < cpu.request, raise: memory.suggested > memory.request, containers: [{ name: 'app', cpu, memory }], ...rest });
@@ -50,4 +50,14 @@ describe('requests', () => {
     expect(spareText(data(1, 1))).toBe('');
     expect(headline(data(0, 0, []), money)).toBe('Requests fit what the workloads use');
   });
+});
+
+test('a memory limit that was too low is said, and comes first', () => {
+  const of = (name, used, more = {}, limit = 1) => ({ namespace: 'shop', name, type: 'deployment', pods: 1, raise: true, containers: [{ name: 'app', cpu: { request: 1, used: 1, suggested: 1 }, memory: { request: 1, limit, used, suggested: 1 }, ...more }] });
+  const killed = of('killed', 0.99, { oomKilled: true, nearLimit: true });
+  expect(rowsOf([of('large', 9), killed], 'raise').map((w) => w.name)).toEqual(['killed', 'large']);
+  expect(limitNote(killed.containers[0])).toContain('with a limit of 1 GiB. Use cannot go above the limit');
+  expect(limitNote(of('a', 1, { oomKilled: true }, 0).containers[0])).toContain('without a limit: the node was full');
+  expect(limitNote(of('a', 0.97, { nearLimit: true }).containers[0])).toContain('It used 993 MiB of its limit of 1 GiB');
+  expect(limitNote(of('a', 0.5).containers[0])).toBe('');
 });
