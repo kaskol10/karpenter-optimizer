@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows } from './costs';
+import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -106,15 +106,15 @@ test('spotGuessNote gives the range, and nothing with real prices', () => {
 describe('paceNotes', () => {
   const money = (v) => `$${v}`;
   const month = { costPerMonth: 1000, newNodes: 1, newNodesPerMonth: 900 };
-  const week = { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 400 };
+  const week = { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 850 };
   test('nodes that just started, until a week is recorded', () => {
     expect(paceNotes(month, money)).toEqual(['$900 of it is for 1 node started in the last 24 hours, counted as if running all month. It costs less if it does not.']);
     expect(paceNotes({ ...month, newNodes: 2 }, money)[0]).toContain('2 nodes started in the last 24 hours, counted as if running all month. It costs less if they do not.');
-    expect(paceNotes({ ...month, recorded: week }, money)).toEqual(['It really ran at $400 a month from Jan 1 to Jan 7, with the nodes that came and went.']);
+    expect(paceNotes({ ...month, recorded: week }, money)).toEqual(['It really ran at $850 a month from Jan 1 to Jan 7, with the nodes that came and went.']);
   });
   test('a single day says so', () => {
     const notes = paceNotes({ ...month, recorded: { ...week, to: '2030-01-01', days: 1 } }, money);
-    expect(notes[0]).toBe('It really ran at $400 a month on Jan 1, with the nodes that came and went. That is less than a whole week.');
+    expect(notes[0]).toBe('It really ran at $850 a month on Jan 1, with the nodes that came and went. That is less than a whole week.');
     expect(notes).toHaveLength(2);
   });
   test('GPU nodes that do not run all day', () => {
@@ -126,6 +126,15 @@ describe('paceNotes', () => {
     expect(paceNotes({ costPerMonth: 100, gpuPace: { ...gpuPace, nowPerMonth: 0, newPerMonth: 0 } }, money))
       .toEqual(['No GPU node runs now, so none is counted. At the hours they ran in the last 7 days they cost $450 a month, about $550 in all.']);
     expect(paceNotes({ ...month, gpuPace, recorded: week }, money)).toHaveLength(1); // a whole week is recorded
+  });
+  test('leaves the recorded days to the headline when now is far from them', () => {
+    const far = { ...month, recorded: { ...week, costPerMonth: 400 } };
+    expect(realMonth(far)).toBe(far.recorded);
+    expect(paceNotes(far, money)).toEqual([]);
+    expect(realMonth({ ...month, recorded: week })).toBeNull();
+    expect(realMonth(month)).toBeNull();
+    expect(holderCosts({ holders: [{ kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 5 }, { kind: 'free', costPerMonth: 9 }] })).toEqual({ 'shop/web': 5 });
+    expect(holderCosts(null)).toEqual({});
   });
   test('says nothing about small differences', () => {
     expect(paceNotes({ costPerMonth: 1000, newNodes: 1, newNodesPerMonth: 20, recorded: { ...week, costPerMonth: 980 } }, money)).toEqual([]);

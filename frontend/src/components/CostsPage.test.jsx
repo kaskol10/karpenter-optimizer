@@ -41,11 +41,11 @@ describe('CostsPage', () => {
   });
 
   test('says when volumes have no price, and what it really ran at', async () => {
-    axios.get.mockResolvedValue({ data: { ...data, storagePerMonth: 0, unpricedVolumes: 3, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 120 } } });
+    axios.get.mockResolvedValue({ data: { ...data, storagePerMonth: 0, unpricedVolumes: 3, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 180 } } });
     render(<CostsPage />);
     expect(await screen.findByText(/is for 3 nodes\. 3 volumes are not in it, without a known price/)).toBeInTheDocument();
     expect(screen.queryByText(/for volumes\./)).not.toBeInTheDocument();
-    expect(screen.getByText(/It really ran at \$120\.00 a month from Jan 1 to Jan 7/)).toBeInTheDocument();
+    expect(screen.getByText(/It really ran at \$180\.00 a month from Jan 1 to Jan 7/)).toBeInTheDocument();
   });
 
   test('right-sized: a note, and an order that is only there with it', async () => {
@@ -150,6 +150,8 @@ describe('CostsPage', () => {
     const recorded = { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 1000, holders };
     axios.get.mockResolvedValue({ data: { ...data, recorded } });
     const { unmount } = render(<CostsPage />);
+    expect(await screen.findByText('$1000.00 a month, as it ran from Jan 1 to Jan 7')).toBeInTheDocument();
+    expect(screen.getByText(/If the nodes of now ran all month, it would be \$200\.00\./)).toBeInTheDocument();
     const map = await screen.findByRole('group', { name: 'What the boxes show' });
     expect(within(map).getByRole('button', { name: 'Jan 1 to Jan 7' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/What the cluster really ran at, \$1000\.00 a month/)).toBeInTheDocument();

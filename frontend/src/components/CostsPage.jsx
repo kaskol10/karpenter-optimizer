@@ -11,7 +11,7 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { PARTS, SORTS, farFromNow, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
+import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, ranNote, ranText, readableMap, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
 import { range } from '../lib/costHistory';
 import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
@@ -200,7 +200,8 @@ export default function CostsPage({ onOpenPath }) {
 
   const money = (v) => formatCurrency(v, data.currency);
   const past = recordedCosts(data);
-  const wanted = by || (past && farFromNow(data) ? 'recorded' : 'cost');
+  const real = realMonth(data);
+  const wanted = by || (past && real ? 'recorded' : 'cost');
   const find = (costs) => costs?.namespaces.find((n) => n.name === namespace);
   // One that is gone, or only there by day, is still in the recorded days.
   const picked = namespace && (find(data) || find(past));
@@ -227,8 +228,10 @@ export default function CostsPage({ onOpenPath }) {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>{money(data.costPerMonth)} a month at today&apos;s size</CardTitle>
+          <CardTitle>{real ? `${money(real.costPerMonth)} a month, as it ran ${ranText(real)}` : `${money(data.costPerMonth)} a month at today's size`}</CardTitle>
+          {real && <p className="text-sm text-muted-foreground">{ranNote(real)}</p>}
           <p className="text-sm text-muted-foreground">
+            {real && `If the nodes of now ran all month, it would be ${money(data.costPerMonth)}. `}
             {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
             {money(data.nodesPerMonth)} is for {data.nodes - data.unpricedNodes} nodes{data.storagePerMonth > 0 || !data.unpricedVolumes
               ? ` and ${money(data.storagePerMonth)} for volumes.`
@@ -238,6 +241,7 @@ export default function CostsPage({ onOpenPath }) {
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
+          {real && <p className="text-sm font-medium">What the {money(data.costPerMonth)} of now pays for</p>}
           {spotGuessNote(data, money) && <p className="text-sm font-medium">{spotGuessNote(data, money)}</p>}
           {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
           {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}

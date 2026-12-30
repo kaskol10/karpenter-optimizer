@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
-import { percent } from '../lib/costs';
+import { percent, ranText, realMonth } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
 import { usePolling } from '../hooks/usePolling';
 
@@ -60,13 +60,15 @@ export default function SavingsPage({ onOpenPath }) {
   }
   const { savings, pending, missing } = data;
   const money = (v) => formatCurrency(v, data.currency);
+  const real = realMonth(data);
   const none = pending.length > 0 ? 'Looking for savings' : 'No saving found';
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle>{savings.length === 0 ? none : `${savings.length} ${savings.length === 1 ? 'way' : 'ways'} to pay less`}</CardTitle>
         <p className="text-sm text-muted-foreground">
-          {data.costPerMonth > 0 && `The cluster costs ${money(data.costPerMonth)} a month at today's size. `}
+          {real && `The cluster ran at ${money(real.costPerMonth)} a month ${ranText(real)}, with the nodes that came and went. `}
+          {!real && data.costPerMonth > 0 && `The cluster costs ${money(data.costPerMonth)} a month at today's size. `}
           {savings.length > 0 ? 'What each one is worth a month, estimated from today\'s prices.' : `Looked at: ${CHECKED}.`}
         </p>
         {savings.length > 1 && <p className="text-sm font-medium">They overlap: two of them can empty the same node. Do not add them up.</p>}
@@ -77,7 +79,7 @@ export default function SavingsPage({ onOpenPath }) {
       {savings.length > 0 && (
         <CardContent>
           <ul className="divide-y" aria-label="Savings">
-            {savings.map((s) => <Row key={`${s.kind}/${s.title}`} saving={s} cost={data.costPerMonth} money={money} onOpenPath={onOpenPath} />)}
+            {savings.map((s) => <Row key={`${s.kind}/${s.title}`} saving={s} cost={real ? real.costPerMonth : data.costPerMonth} money={money} onOpenPath={onOpenPath} />)}
           </ul>
           <p className="mt-2 border-t pt-3 text-xs text-muted-foreground">
             &quot;Up to&quot; is the most there is to it: how much of it can go is yours to say. Looked at: {CHECKED}.

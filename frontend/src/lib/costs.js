@@ -164,9 +164,22 @@ export function recordedCosts({ recorded: r }) {
   return { costPerMonth: r.costPerMonth, namespaces: [...byName.values()], freeRoom };
 }
 
-// The map starts with the recorded days when now is this far from them.
+// realMonth is the recorded days when the cluster of now is so far from them
+// that its cost would mislead: at night without the GPU nodes, or by day with
+// them. Then they come first on every page. null otherwise.
 const FAR_FROM_NOW = 0.25;
-export const farFromNow = (data) => Math.abs(data.recorded.costPerMonth - data.costPerMonth) >= FAR_FROM_NOW * data.recorded.costPerMonth;
+export function realMonth({ recorded: r, costPerMonth }) {
+  return r?.costPerMonth > 0 && Math.abs(r.costPerMonth - costPerMonth) >= FAR_FROM_NOW * r.costPerMonth ? r : null;
+}
+
+// ranText is when that was: "on Jan 1".
+export const ranText = (r) => `${r.from === r.to ? 'on' : 'from'} ${range(r)}`;
+
+// ranNote goes with the amount of realMonth.
+export const ranNote = (r) => `With the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`;
+
+// holderCosts is what each workload cost on those days, by namespace/name.
+export const holderCosts = (r) => Object.fromEntries((r?.holders || []).filter((h) => h.kind === 'workload').map((h) => [`${h.namespace || ''}/${h.name}`, h.costPerMonth]));
 
 // outOf100 says what part of the month is really used, null when too little of
 // what is held is measured to say.
@@ -198,8 +211,8 @@ export function paceNotes(data, money) {
   const { recorded: r, newNodes, newNodesPerMonth, gpuPace: g } = data;
   const least = data.costPerMonth * MIN_PACE_SHARE;
   // The hours of a week of the GPU nodes say more than fewer days of all.
-  if (r && (!g || r.days >= 7) && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
-    notes.push(`It really ran at ${money(r.costPerMonth)} a month ${r.from === r.to ? 'on' : 'from'} ${range(r)}, with the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`);
+  if (r && !realMonth(data) && (!g || r.days >= 7) && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
+    notes.push(`It really ran at ${money(r.costPerMonth)} a month ${ranText(r)}, with the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`);
   }
   if (r?.days >= 7) return notes;
   if (g) {

@@ -36,9 +36,19 @@ describe('CostSummary', () => {
   });
 
   test('says what it really ran at when nodes come and go', async () => {
-    axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 120 } } });
+    axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 180 } } });
     render(<CostSummary onOpenPath={() => {}} />);
-    expect(await screen.findByText('It really ran at $120.00 a month from Jan 1 to Jan 7, with the nodes that came and went.')).toBeInTheDocument();
+    expect(await screen.findByText('It really ran at $180.00 a month from Jan 1 to Jan 7, with the nodes that came and went.')).toBeInTheDocument();
+  });
+
+  test('starts with the recorded days when now is far from them', async () => {
+    const holders = [{ kind: 'workload', namespace: 'llm', name: 'big', costPerMonth: 700 }, { kind: 'free', costPerMonth: 300 }];
+    axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
+    render(<CostSummary onOpenPath={() => {}} />);
+    expect(await screen.findByText('$1000.00 a month, as it ran on Jan 1, nodes and volumes')).toBeInTheDocument();
+    expect(screen.getByText(/less than a whole week\. If the nodes of now ran all month, it would be \$200\.00\./)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Held the most' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['llm/big$700.00']);
+    expect(screen.getByText('What the $200.00 of now pays for')).toBeInTheDocument();
   });
 
   test('without measurements it claims no share', async () => {
