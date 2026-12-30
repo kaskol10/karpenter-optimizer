@@ -46,3 +46,22 @@ func TestRightSizeText(t *testing.T) {
 	text = rightSizeText(&RequestReport{Loading: true, Notes: []string{"A note."}}, "", "", "$", noLink)
 	wantAll(t, text, "still being read", "A note.", "no whole day of measured use")
 }
+
+func TestRightSizeTextNamesAlikeOnce(t *testing.T) {
+	api := func(namespace string, request, used, suggested, room float64) WorkloadFit {
+		return WorkloadFit{Namespace: namespace, Name: "api", Type: "deployment", Pods: 1, Lower: true, RoomPerMonth: room,
+			Containers: []ContainerFit{{Name: "app", CPU: ResourceFit{Request: request, Used: used, Suggested: suggested}}}}
+	}
+	db := WorkloadFit{Namespace: "data", Name: "db", Pods: 1, Lower: true, RoomPerMonth: 20, Containers: []ContainerFit{{Name: "db", CPU: ResourceFit{Request: 1, Used: 0.1, Suggested: 0.12}}}}
+	r := &RequestReport{Days: 7, Workloads: []WorkloadFit{db, api("team-red", 1, 0.1, 0.12, 15), api("team-blue", 1, 0.2, 0.24, 14), api("team-old", 2, 0.2, 0.24, 9)}}
+	text := rightSizeText(r, "", "", "$", noLink)
+	wantAll(t, text, "4 ask for more than they need",
+		"room first:\n- api, the same in 2 namespaces (team-red, team-blue), 2 pods, gives back room worth up to $29 a month\n  app: cpu request 1000m to 240m (used 200m)\n- data/db, 1 pod",
+		"- team-old/api, 1 pod", "fits the one that uses the most")
+	if got := r.Workloads[1].Containers[0].CPU.Suggested; got != 0.12 {
+		t.Errorf("the shared report was changed: %v", got)
+	}
+	if text := rightSizeText(r, "team-red", "", "$", noLink); strings.Contains(text, "the same in") {
+		t.Errorf("one namespace has nothing alike:\n%s", text)
+	}
+}
