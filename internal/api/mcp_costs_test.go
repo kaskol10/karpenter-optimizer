@@ -41,6 +41,18 @@ func TestCostsText(t *testing.T) {
 	text, _ = costsText(r, h, "", "$", noLink)
 	wantAll(t, text, "From 2030-01-03 to 2030-01-04 it cost $100 a month, against $90", "- shop/web: +$15 (2 to 3.5 pods on average)", "- free room, general: -$4.00", "- volumes no pod uses, tools: -$1.00", "- nodes of unknown size: +$0.50\n")
 
+	if strings.Contains(text, "in part") || strings.Contains(text, "stayed the same") {
+		t.Errorf("whole days and a new total need no note:\n%s", text)
+	}
+
+	swap := &CostHistory{
+		Days:   []CostDay{{Day: "2029-12-31", Hours: 3}, {Day: "2030-01-01", Hours: 17}, {Day: "2030-01-02", Hours: 24}, {Day: "2030-01-03", Hours: 9}},
+		Before: &CostPeriod{From: "2030-01-01", To: "2030-01-01", CostPerMonth: 100}, After: &CostPeriod{From: "2030-01-02", To: "2030-01-02", CostPerMonth: 100.5},
+		Moves: []CostMove{{Kind: costhistory.Workload, Namespace: "shop", Name: "old", Change: -40}, {Kind: costhistory.Workload, Namespace: "shop", Name: "new", Change: 41}},
+	}
+	text, _ = costsText(r, swap, "", "$", noLink)
+	wantAll(t, text, "Recorded only in part: 1 day, so", "The total stayed the same, but $40 a month moved")
+
 	text, _ = costsText(r, h, "shop", "$", noLink)
 	wantAll(t, text, "Namespace shop holds about $30 of the $100", "- web, 1 pod: $30 ($10 really used, $20 not used), uses 1.00 of 4.00 cores and 10.0 of 20.0 GiB of memory requested\n", "namespace=shop")
 	if _, err := costsText(r, nil, "nope", "$", noLink); err == nil || !strings.Contains(err.Error(), "shop, tools") {

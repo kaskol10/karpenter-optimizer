@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { changeHeadline, comparedText, longDay, moveName, moveReason, periodOf } from './costHistory';
+import { changeHeadline, comparedText, leftOutText, longDay, movedCost, moveName, moveReason, periodOf, recordedText } from './costHistory';
 
 const move = (m) => ({ kind: 'workload', name: 'web', before: 10, after: 20, change: 10, unitsBefore: 2, unitsAfter: 2, ...m });
 const money = (v) => `$${v}`;
@@ -16,6 +16,8 @@ describe('cost history', () => {
     expect(moveReason(move({ after: 0 }))).toBe('gone');
     expect(moveReason(move({ unitsAfter: 4.52 }))).toBe('2 to 4.5 pods on average');
     expect(moveReason(move({ unitsBefore: 12.3, unitsAfter: 1 }))).toBe('12 to 1 pod on average');
+    expect(moveReason(move({ kind: 'free', unitsBefore: 5.53, unitsAfter: 5 }))).toBe('5.5 to 5 nodes on average');
+    expect(moveReason(move({ unitsBefore: 40, unitsAfter: 41 }))).toContain('as many pods');
     expect(moveReason(move())).toBe('as many pods, each holds more or costs more');
     expect(moveReason(move({ change: -1 }))).toBe('as many pods, each holds less or costs less');
     expect(moveReason(move({ kind: 'free' }))).toContain('pods hold less of them');
@@ -34,5 +36,22 @@ describe('cost history', () => {
     expect(comparedText(one)).toBe('The last day (Jan 2) against the day before (Jan 1), at their rate per month. Less than a week each, so weekends weigh in.');
     expect(['2025-12-31', '2026-01-03', '2026-01-08', '2026-01-15'].map((d) => periodOf(history(1, 1), d))).toEqual(['', 'before', 'after', '']);
     expect(longDay('2026-01-01')).toBe('Thu, Jan 1');
+  });
+  test('a total that stayed the same can hide a swap', () => {
+    const swap = [move({ change: -40 }), move({ change: 41 }), move({ change: 1 })];
+    expect(movedCost(swap)).toBe(40);
+    expect(changeHeadline({ ...history(100, 100), moves: swap }, money)).toBe('$40 a month moved, the total stayed the same');
+    expect(changeHeadline({ ...history(100, 100), moves: [move({ change: -2 }), move({ change: 2 })] }, money)).toBe('The cost has not changed');
+    expect(changeHeadline({ ...history(100, 150), moves: swap }, money)).toBe('Up $50 a month (50%)');
+  });
+
+  test('days recorded in part, and days left out', () => {
+    const now = new Date('2026-01-15T10:00:00Z');
+    const days = (...list) => ({ ...history(1, 1), days: list.map(([day, hours]) => ({ day, hours })) });
+    expect(recordedText(days(['2026-01-02', 24], ['2026-01-15', 9]))).toBe('');
+    expect(recordedText(days(['2026-01-02', 17.2], ['2026-01-15', 9]))).toBe('Jan 2 was recorded for 17 of its 24 hours.');
+    expect(recordedText(days(['2026-01-02', 17], ['2026-01-09', 8]))).toBe('2 of these days were recorded only in part.');
+    expect(leftOutText(days(['2026-01-02', 17]), now)).toBe('');
+    expect(leftOutText(days(['2025-12-30', 6.5], ['2025-12-31', 3], ['2026-01-15', 9]), now)).toBe('not compared: recorded for less than 6 hours; older; today, not over yet');
   });
 });
