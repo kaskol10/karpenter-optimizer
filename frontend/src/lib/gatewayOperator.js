@@ -68,10 +68,14 @@ export function fallbackShare(m) {
   return (m.fallbacks / m.requests) * 100;
 }
 
+// whenOf says how far back the recent numbers of the gateway go.
+export const whenOf = ({ minutes }) => (minutes >= 60 ? 'last hour' : `last ${minutes} min`);
+
 const realName = (x) => x.name && x.name !== '(unattributed)';
 
 // gatewayLineFor finds the live gateway model a served model is reached
-// through, and sums it up: {model, teams, apps, requestsPerSec, errorRatePct}.
+// through, and sums it up: {model, teams, apps, requestsPerSec, errorRatePct, minutes}.
+// The errors are those of the last minutes, or since the start without them.
 // null when the model is not behind the gateway (or there is no gateway).
 export function gatewayLineFor(servedModel, gateway) {
   const m = gateway?.models?.find((x) => sameModel(x.model, servedModel));
@@ -81,6 +85,7 @@ export function gatewayLineFor(servedModel, gateway) {
     teams: (m.teams || []).filter(realName).length,
     apps: (m.apps || []).filter(realName).length,
     requestsPerSec: m.requestsPerSec ?? null,
-    errorRatePct: m.errorRatePct ?? null,
+    errorRatePct: (m.recent ?? m).errorRatePct ?? null,
+    minutes: m.recent ? gateway.recent?.minutes ?? null : null,
   };
 }

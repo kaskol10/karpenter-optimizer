@@ -131,7 +131,7 @@ litellm_request_total_latency_metric_bucket{model="chat",le="+Inf"} 7
 // slow makes the latencies of a replica: so many requests within 1 s, and so
 // many within 10 s.
 func slow(fast, all float64) readings {
-	return readings{lat: latencies{e2eMetric: {1: fast, 10: all, 1e308: all}}}
+	return readings{lat: latencies{{metric: e2eMetric}: {1: fast, 10: all, 1e308: all}}}
 }
 
 func wantP95(t *testing.T, r *RecentTraffic, low, high float64) {
@@ -158,12 +158,12 @@ func TestRecentLatencyIsOfThisHour(t *testing.T) {
 	}
 	// Started again: what it counts now is new.
 	p.observeTraffic("b", at(7), slow(20, 20))
-	if n := p.traffic["b"].last.lat[e2eMetric][10]; n != 120 {
+	if n := p.traffic["b"].last.lat[latencyOf{metric: e2eMetric}][10]; n != 120 {
 		t.Errorf("%v requests after a restart, want 120", n)
 	}
 	// An answer that came late has nothing new.
 	p.observeTraffic("b", at(8), slow(19, 19))
-	if n := p.traffic["b"].last.lat[e2eMetric][10]; n != 120 {
+	if n := p.traffic["b"].last.lat[latencyOf{metric: e2eMetric}][10]; n != 120 {
 		t.Errorf("%v requests after a late answer, want 120", n)
 	}
 	if r := p.recentTraffic(at(8)); r.OverheadP95Seconds != nil {
@@ -188,10 +188,54 @@ litellm_request_total_latency_metric_bucket{model="b",le="1"} 5
 litellm_request_total_latency_metric_bucket{model="b",le="+Inf"} 5
 `)
 	r := read(m)
-	if b := r.lat[e2eMetric]; len(b) != 2 || b[1] != 8 || b[1e308] != 9 {
+	if b := r.lat[latencyOf{metric: e2eMetric}]; len(b) != 2 || b[1] != 8 || b[1e308] != 9 {
 		t.Errorf("buckets = %v", b)
 	}
-	if _, ok := r.lat[overheadMetric]; ok {
+	if _, ok := r.lat[latencyOf{metric: overheadMetric}]; ok {
 		t.Error("a metric that is not there")
+	}
+}
+
+// Two names lead to one model. A third never got an answer until now.
+func TestRecentOfAModel(t *testing.T) {
+	metrics := func(asked, failed, never, answered string) readings {
+		text := `# TYPE litellm_proxy_total_requests_metric counter
+litellm_proxy_total_requests_metric_total{requested_model="team/chat"} ` + asked + `
+litellm_proxy_total_requests_metric_total{requested_model="chat"} 5
+litellm_proxy_total_requests_metric_total{requested_model="video"} ` + never + `
+# TYPE litellm_proxy_failed_requests_metric counter
+litellm_proxy_failed_requests_metric_total{requested_model="team/chat"} ` + failed + `
+litellm_proxy_failed_requests_metric_total{requested_model="video"} 800
+# TYPE litellm_request_total_latency_metric histogram
+litellm_request_total_latency_metric_bucket{model="big",le="1"} ` + answered + `
+litellm_request_total_latency_metric_bucket{model="big",le="+Inf"} ` + answered + `
+litellm_request_total_latency_metric_bucket{model="other",le="1"} 9
+litellm_request_total_latency_metric_bucket{model="other",le="+Inf"} 9
+# TYPE litellm_llm_api_time_to_first_token_metric histogram
+litellm_llm_api_time_to_first_token_metric_bucket{model="big",le="0.5"} ` + answered + `
+litellm_llm_api_time_to_first_token_metric_bucket{model="big",le="+Inf"} ` + answered + `
+`
+		return read(llmhealth.ParsePrometheus(text))
+	}
+	p := NewProber("")
+	p.observeTraffic("a", at(0), metrics("100", "90", "800", "10"))
+	p.observeTraffic("a", at(5), metrics("140", "91", "801", "49"))
+	bridge := map[string]string{"team/chat": "big", "chat": "big", "video": "film"}
+	r := p.recentTraffic(at(5))
+	big := r.ofModel("big", bridge)
+	if big.TotalRequests != 40 || big.FailedRequests != 1 || *big.ErrorRatePct != 2.5 {
+		t.Errorf("big = %+v", big)
+	}
+	if big.E2EP95Seconds == nil || *big.E2EP95Seconds > 1 || big.TTFTP95Seconds == nil || *big.TTFTP95Seconds > 0.5 {
+		t.Errorf("latencies of big = %+v", big)
+	}
+	if film := r.ofModel("film", bridge); film.TotalRequests != 1 || film.FailedRequests != 0 {
+		t.Errorf("old failures of film look new: %+v", film)
+	}
+	if other := r.ofModel("other", bridge); other.TotalRequests != 0 || other.E2EP95Seconds != nil || other.ErrorRatePct != nil {
+		t.Errorf("other = %+v", other)
+	}
+	if (*RecentTraffic)(nil).ofModel("big", bridge) != nil {
+		t.Error("nothing was watched yet")
 	}
 }

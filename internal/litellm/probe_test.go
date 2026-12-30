@@ -721,7 +721,7 @@ litellm_total_tokens_metric_total{model="qwen",requested_model="pre/qwen"} 200
 `
 	m := llmhealth.ParsePrometheus(body)
 
-	req, failed := modelRequestValues(m)
+	req, failed := modelRequestValues(m, m.LabelPairMap(reqLabelRequested, "model"))
 	if req["gpt-4o"] != 10 {
 		t.Errorf("gpt-4o requests = %v, want 10", req["gpt-4o"])
 	}

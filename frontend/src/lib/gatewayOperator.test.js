@@ -69,8 +69,16 @@ describe('gatewayLineFor', () => {
       apps: 1,
       requestsPerSec: 4.2,
       errorRatePct: 0.3,
+      minutes: null,
     });
-    expect(gatewayLineFor('Qwen', gateway)).toEqual({ model: 'qwen', teams: 0, apps: 0, requestsPerSec: null, errorRatePct: null });
+    expect(gatewayLineFor('Qwen', gateway)).toEqual({ model: 'qwen', teams: 0, apps: 0, requestsPerSec: null, errorRatePct: null, minutes: null });
+  });
+
+  test('errors are the recent ones when they are known', () => {
+    const line = (recent) => gatewayLineFor('qwen', { recent: { minutes: 60 }, models: [{ model: 'qwen', errorRatePct: 53, recent }] });
+    expect(line({ totalRequests: 9, errorRatePct: 0 })).toMatchObject({ errorRatePct: 0, minutes: 60 });
+    expect(line({ totalRequests: 0 })).toMatchObject({ errorRatePct: null });
+    expect(line(undefined)).toMatchObject({ errorRatePct: 53, minutes: null });
   });
 
   test('null when not behind the gateway', () => {
