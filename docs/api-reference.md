@@ -625,10 +625,10 @@ updates live as intervals are sampled.
   dimension name (empty for `split=total`).
 - `store` is `postgres` or `memory` — the frontend hints accordingly when empty.
 - The Serving tab renders this as the **Usage by day** dashboard in the
-  Gateway card: a stacked per-day bar chart (following the active Split-by
-  control, spend/tokens toggle, optional daily-total line) plus a per-day
-  table (day / spend / tokens / top consumer), with a 7/14/30-day window
-  selector.
+  Gateway card: stacked bars per day (the five largest values of the active
+  Split-by control and the others, spend/tokens toggle) plus a per-day table
+  (day / spend / tokens / largest value and its share), with a 7/14/30-day
+  window selector.
 
 ### Gateway Usage
 
