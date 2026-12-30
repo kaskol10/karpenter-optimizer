@@ -51,6 +51,19 @@ func TestGetFootprintEstimate(t *testing.T) {
 	if code != http.StatusOK || !out.Enabled || out.Totals.KgCO2e != 3 || out.LastDay != day || out.Error != "down" || out.RetryAt != "1970-01-01T00:00:00Z" || out.LifetimeYears != 6 {
 		t.Fatalf("on: %d %+v", code, out)
 	}
+	// Days after the last stored one are provisional; one that was stored in
+	// the meantime counts once.
+	next := time.Now().UTC().Format(footprintestimate.DayLayout)
+	late := footprintestimate.Row{InstanceType: "m5.large", Region: "eu-west-1", NodeHours: 24, KgElectricity: 4, Provisional: true}
+	early := late
+	late.Day, early.Day = next, day
+	s.footprintEstimate.provisional = []footprintestimate.Row{early, late}
+	if _, out := get(s, "?from="+day+"&to="+next); len(out.ByDay) != 2 || out.Totals.KgCO2e != 7 || out.ByDay[0].Provisional || !out.ByDay[1].Provisional || out.LastDay != day {
+		t.Errorf("provisional: %+v", out)
+	}
+	if _, out := get(s, "?from="+day+"&to="+day); out.Totals.KgCO2e != 3 {
+		t.Errorf("a provisional day outside the period: %+v", out)
+	}
 	if code, _ := get(s, "?month=nope"); code != http.StatusBadRequest {
 		t.Errorf("bad month: %d", code)
 	}
