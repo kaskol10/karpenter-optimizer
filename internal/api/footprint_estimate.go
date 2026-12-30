@@ -18,6 +18,9 @@ const (
 	footprintEstimateInterval = 6 * time.Hour
 	// After a failed pass: BoaviztAPI may still be starting next to us.
 	footprintEstimateRetry = 5 * time.Minute
+	// The grid data comes from a free service that everybody shares: while it
+	// is down it is asked less and less often.
+	footprintEstimateRetryMax = 2 * time.Hour
 )
 
 // footprintEstimateState is the estimated footprint of the AWS nodes behind
@@ -32,6 +35,7 @@ type footprintEstimateState struct {
 	mu          sync.Mutex
 	collectedAt time.Time
 	lastError   string
+	nextAt      time.Time // of the next collection
 }
 
 // newFootprintEstimateState is off unless both a BoaviztAPI server and a
@@ -91,6 +95,7 @@ func (s *Server) startFootprintEstimateCollector(ctx context.Context) {
 		return
 	}
 	go func() {
+		failed := 0
 		for {
 			days, err := st.collector.Collect(ctx)
 			wait := footprintEstimateInterval
@@ -98,8 +103,12 @@ func (s *Server) startFootprintEstimateCollector(ctx context.Context) {
 			st.collectedAt, st.lastError = time.Now().UTC(), ""
 			if err != nil {
 				st.lastError = err.Error()
-				wait = footprintEstimateRetry
+				wait = footprintEstimateWait(failed)
+				failed++
+			} else {
+				failed = 0
 			}
+			st.nextAt = st.collectedAt.Add(wait)
 			st.mu.Unlock()
 			debugLog(s.config.Debug, "footprint estimate: %d days stored (error: %v)\n", days, err)
 			select {
@@ -109,6 +118,12 @@ func (s *Server) startFootprintEstimateCollector(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// footprintEstimateWait is how long to wait after a failure, with so many right
+// before it.
+func footprintEstimateWait(before int) time.Duration {
+	return min(footprintEstimateRetry<<min(before, 10), footprintEstimateRetryMax)
 }
 
 // FootprintEstimate is the answer of GET /footprint/estimate.
@@ -123,6 +138,7 @@ type FootprintEstimate struct {
 	LastDay     string `json:"lastDay"`
 	CollectedAt string `json:"collectedAt,omitempty"`
 	Error       string `json:"error,omitempty"`
+	RetryAt     string `json:"retryAt,omitempty"` // with an error: when it is tried again
 	// LifetimeYears is the hardware lifetime the manufacturing part assumes.
 	LifetimeYears float64 `json:"lifetimeYears"`
 	footprintestimate.Report
@@ -165,7 +181,9 @@ func (s *Server) getFootprintEstimate(c *gin.Context) {
 	if !st.collectedAt.IsZero() {
 		out.CollectedAt = st.collectedAt.Format(time.RFC3339)
 	}
-	out.Error = st.lastError
+	if out.Error = st.lastError; out.Error != "" && !st.nextAt.IsZero() {
+		out.RetryAt = st.nextAt.Format(time.RFC3339)
+	}
 	st.mu.Unlock()
 	out.Report = footprintestimate.Build(rows)
 	c.JSON(http.StatusOK, out)
