@@ -4,7 +4,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { changeHeadline, comparedText, longDay, moveName, moveReason, periodOf, shortDay } from '../lib/costHistory';
+import { changeHeadline, comparedText, leftOutText, longDay, moveName, moveReason, periodOf, recordedText, shortDay } from '../lib/costHistory';
 import { usePolling } from '../hooks/usePolling';
 import { cn } from '../lib/utils';
 
@@ -80,6 +80,7 @@ export default function CostChanges({ onOpenNamespace }) {
   if (!history) return error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">The cost per day could not be read: {error}</p> : null;
   const money = (v) => formatCurrency(v, history.currency);
   const compared = Boolean(history.before && history.after);
+  const leftOut = leftOutText(history);
   const max = Math.max(...history.moves.map((m) => Math.abs(m.change)), 0.01);
 
   return (
@@ -87,7 +88,7 @@ export default function CostChanges({ onOpenNamespace }) {
       <CardHeader className="pb-3">
         <CardTitle className="text-lg">What changed{compared && `: ${changeHeadline(history, money).replace(/^\w/, (c) => c.toLowerCase())}`}</CardTitle>
         <p className="text-sm text-muted-foreground">
-          {compared ? comparedText(history) : 'The cost is recorded every half hour from when this version first ran. What changed shows after two whole days.'}
+          {compared ? `${comparedText(history)} ${recordedText(history)}`.trim() : 'The cost is recorded every half hour from when this version first ran. What changed shows after two whole days.'}
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -95,8 +96,9 @@ export default function CostChanges({ onOpenNamespace }) {
         {history.days.length > 0 && <DayBars history={history} money={money} />}
         {compared && (
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <li className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-primary" aria-hidden="true" />last days, {money(history.after.costPerMonth)} a month</li>
-            <li className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-primary/40" aria-hidden="true" />days before, {money(history.before.costPerMonth)} a month</li>
+            <li className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-primary" aria-hidden="true" />{history.after.days > 1 ? 'last days' : 'last day'}, {money(history.after.costPerMonth)} a month</li>
+            <li className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-primary/40" aria-hidden="true" />{history.before.days > 1 ? 'days before' : 'day before'}, {money(history.before.costPerMonth)} a month</li>
+            {leftOut && <li className="flex items-center gap-1.5"><span className="h-3 w-3 shrink-0 rounded-sm bg-muted-foreground/25" aria-hidden="true" />{leftOut}</li>}
           </ul>
         )}
         {compared && history.moves.length === 0 && <p className="text-sm text-muted-foreground">Nothing moved by {money(1)} a month or more.</p>}

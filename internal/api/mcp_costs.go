@@ -288,6 +288,12 @@ func changeText(b *strings.Builder, h *CostHistory, money func(float64) string) 
 		return
 	}
 	fmt.Fprintf(b, "From %s to %s it cost %s a month, against %s from %s to %s.", h.After.From, h.After.To, money(h.After.CostPerMonth), money(h.Before.CostPerMonth), h.Before.From, h.Before.To)
+	if n := partDays(h); n > 0 {
+		fmt.Fprintf(b, " Recorded only in part: %s, so the rate of the recorded hours stands for the rest.", count(n, "day"))
+	}
+	if moved := movedCost(h.Moves); moved > 0 && math.Abs(h.After.CostPerMonth-h.Before.CostPerMonth) < h.Before.CostPerMonth/100 && moved >= h.Before.CostPerMonth/20 {
+		fmt.Fprintf(b, " The total stayed the same, but %s a month moved from one thing to another.", money(moved))
+	}
 	if len(h.Moves) == 0 {
 		b.WriteString("\n")
 		return
@@ -307,6 +313,28 @@ func changeText(b *strings.Builder, h *CostHistory, money func(float64) string) 
 		}
 		b.WriteString("\n")
 	}
+}
+
+// partDays counts the compared days that were not recorded whole.
+func partDays(h *CostHistory) int {
+	n := 0
+	for _, d := range h.Days {
+		if d.Hours < 23 && d.Day >= h.Before.From && d.Day <= h.After.To {
+			n++
+		}
+	}
+	return n
+}
+
+// movedCost is what went down in one place and up in another: the smaller of
+// both sums, so it is never more than what the moves show.
+func movedCost(moves []CostMove) float64 {
+	var up, down float64
+	for _, m := range moves {
+		up += math.Max(m.Change, 0)
+		down += math.Max(-m.Change, 0)
+	}
+	return math.Min(up, down)
 }
 
 func moveName(m CostMove) string {
