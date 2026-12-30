@@ -36,6 +36,9 @@ type footprintEstimateState struct {
 	collectedAt time.Time
 	lastError   string
 	nextAt      time.Time // of the next collection
+	// provisional are the days after the last stored one, see
+	// Collector.Provisional.
+	provisional []footprintestimate.Row
 }
 
 // newFootprintEstimateState is off unless both a BoaviztAPI server and a
@@ -98,8 +101,13 @@ func (s *Server) startFootprintEstimateCollector(ctx context.Context) {
 		failed := 0
 		for {
 			days, err := st.collector.Collect(ctx)
+			provisional, perr := st.collector.Provisional(ctx)
+			if perr != nil {
+				debugLog(s.config.Debug, "footprint estimate: provisional days: %v\n", perr)
+			}
 			wait := footprintEstimateInterval
 			st.mu.Lock()
+			st.provisional = provisional
 			st.collectedAt, st.lastError = time.Now().UTC(), ""
 			if err != nil {
 				st.lastError = err.Error()
@@ -133,7 +141,8 @@ type FootprintEstimate struct {
 	From    string `json:"from"` // first UTC day, inclusive
 	To      string `json:"to"`   // last UTC day, inclusive
 	Store   string `json:"store"`
-	// FirstDay and LastDay are the oldest and newest day held.
+	// FirstDay and LastDay are the oldest and newest day held. Later days in
+	// byDay are provisional.
 	FirstDay    string `json:"firstDay"`
 	LastDay     string `json:"lastDay"`
 	CollectedAt string `json:"collectedAt,omitempty"`
@@ -146,7 +155,7 @@ type FootprintEstimate struct {
 
 // getFootprintEstimate godoc
 // @Summary      Estimated carbon footprint of the AWS nodes
-// @Description  An ESTIMATE by this project, not a figure AWS reports, and never part of /footprint. Kilograms of CO2e of the cluster's AWS nodes for a range of UTC days: hardware manufacturing spread over its lifetime (Boavizta) plus electricity (Boavizta's power model at the measured CPU load, or the GPU power DCGM measured) times AWS's published PUE and the country's average grid intensity that day (calculated from generation per source, energy-charts.info, Europe only). Nodes only: no storage, network or managed services. Water (m3Water) is the servers' energy times AWS's published water usage effectiveness of the region: cooling on site only. Node hours that could not be estimated are listed in notEstimated. Off (enabled=false) unless FOOTPRINT_ESTIMATE_BOAVIZTA_URL and PROMETHEUS_URL are set.
+// @Description  An ESTIMATE by this project, not a figure AWS reports, and never part of /footprint. Kilograms of CO2e of the cluster's AWS nodes for a range of UTC days: hardware manufacturing spread over its lifetime (Boavizta) plus electricity (Boavizta's power model at the measured CPU load, or the GPU power DCGM measured) times AWS's published PUE and the country's average grid intensity that day (calculated from generation per source, energy-charts.info, Europe only). Nodes only: no storage, network or managed services. Water (m3Water) is the servers' energy times AWS's published water usage effectiveness of the region: cooling on site only. Days whose grid data is not there yet are marked provisional and use the average grid intensity of the last week that is known. Node hours that could not be estimated are listed in notEstimated. Off (enabled=false) unless FOOTPRINT_ESTIMATE_BOAVIZTA_URL and PROMETHEUS_URL are set.
 // @Tags         footprint
 // @Produce      json
 // @Param        month  query  string  false  "A calendar month, YYYY-MM (instead of from/to)"
@@ -183,6 +192,11 @@ func (s *Server) getFootprintEstimate(c *gin.Context) {
 	}
 	if out.Error = st.lastError; out.Error != "" && !st.nextAt.IsZero() {
 		out.RetryAt = st.nextAt.Format(time.RFC3339)
+	}
+	for _, r := range st.provisional {
+		if r.Day >= from && r.Day <= to && r.Day > out.LastDay {
+			rows = append(rows, r)
+		}
 	}
 	st.mu.Unlock()
 	out.Report = footprintestimate.Build(rows)

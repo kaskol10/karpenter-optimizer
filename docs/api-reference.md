@@ -810,6 +810,11 @@ AWS does not report these figures, and they are never part of
 }
 ```
 
+A day in `byDay` with `"provisional": true` comes after `lastDay`: its nodes are known
+and its grid intensity is not published yet, or energy-charts.info is down. It uses the
+average intensity of the last 7 stored days, is part of the totals, and is worked out again with
+the real one later.
+
 For each node: `hours × (manufacturing per hour + kW × PUE × grid intensity of
 the day)`. Water is `kWh × WUE`, the litres per kWh of the servers that AWS
 publishes for the region.

@@ -38,6 +38,13 @@ describe('FootprintEstimateCard', () => {
     expect(text).toContain('m5.large in us-east-1, 24 h: no daily grid data for this region');
   });
 
+  test('days without their own electricity mix are marked', async () => {
+    axios.get.mockResolvedValue({ data: { ...answer, byDay: [...answer.byDay, { day: '2026-03-09', ...impact, provisional: true }] } });
+    render(<FootprintEstimateCard />);
+    expect(await screen.findByText('1 of them provisional')).toBeInTheDocument();
+    expect(screen.getByText(/Faded days are provisional/)).toBeInTheDocument();
+  });
+
   test('explains an empty period', async () => {
     axios.get.mockResolvedValue({ data: { ...answer, byDay: [], byInstanceType: [], regions: [], notEstimated: [] } });
     render(<FootprintEstimateCard />);

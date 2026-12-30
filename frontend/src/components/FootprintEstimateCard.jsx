@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
 import CarbonRoad from './CarbonRoad';
@@ -25,6 +25,7 @@ function DayTooltip({ active, payload }) {
       </div>
       <div className="font-mono text-muted-foreground">{formatWater(d.m3Water)} of cooling water · {averagePower(d.kWh, 1)} on average</div>
       <div className="font-mono text-muted-foreground">{hours(d.nodeHours)} of nodes</div>
+      {d.provisional && <div className="text-muted-foreground">Provisional: at the average electricity mix of the days before</div>}
     </div>
   );
 }
@@ -51,6 +52,9 @@ export default function FootprintEstimateCard() {
   const t = data.totals;
   const share = (kg) => (t.kgCO2e > 0 ? ` · ${formatShare(kg / t.kgCO2e)}` : '');
   const gaps = data.notEstimated || [];
+  const provisional = data.byDay.filter((d) => d.provisional).length;
+  // Faded while the day's own electricity mix is not known.
+  const cells = data.byDay.map((d) => <Cell key={d.day} fillOpacity={d.provisional ? 0.4 : 1} />);
   const gapHours = gaps.reduce((sum, g) => sum + g.nodeHours, 0);
 
   return (
@@ -117,6 +121,7 @@ export default function FootprintEstimateCard() {
                 <p className="text-sm text-muted-foreground">Days estimated</p>
                 <p className="font-mono text-sm">{data.byDay[0].day} → {data.byDay[data.byDay.length - 1].day}</p>
                 <p className="text-xs text-muted-foreground">{data.byDay.length} UTC days, {hours(t.nodeHours)} of nodes</p>
+                {provisional > 0 && <p className="text-xs text-muted-foreground">{provisional} of them provisional</p>}
               </div>
             </div>
 
@@ -130,11 +135,16 @@ export default function FootprintEstimateCard() {
                   <XAxis dataKey="day" tickFormatter={(d) => d.slice(5)} tick={{ fontSize: 10 }} minTickGap={24} />
                   <YAxis tickFormatter={formatCarbon} tick={{ fontSize: 10 }} width={56} />
                   <Tooltip content={<DayTooltip />} cursor={{ fill: 'rgba(217,119,6,0.08)' }} />
-                  <Bar dataKey="kgManufacturing" stackId="a" fill={MANUFACTURING} isAnimationActive={false} />
-                  <Bar dataKey="kgElectricity" stackId="a" fill={ELECTRICITY} isAnimationActive={false} radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="kgManufacturing" stackId="a" fill={MANUFACTURING} isAnimationActive={false}>{cells}</Bar>
+                  <Bar dataKey="kgElectricity" stackId="a" fill={ELECTRICITY} isAnimationActive={false} radius={[2, 2, 0, 0]}>{cells}</Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            {provisional > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Faded days are provisional: how their electricity was made is not published yet, so they use the average of the last week that is known. The nodes and their hours are the real ones.
+              </p>
+            )}
 
             <table className="w-full text-sm">
               <thead>

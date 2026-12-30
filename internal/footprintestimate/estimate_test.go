@@ -331,6 +331,62 @@ func TestCollector(t *testing.T) {
 	}
 }
 
+// countingNodes says how often a day was read.
+type countingNodes struct {
+	stubNodes
+	reads int
+}
+
+func (c *countingNodes) Day(ctx context.Context, day time.Time) ([]NodeDay, bool, error) {
+	c.reads++
+	return c.stubNodes.Day(ctx, day)
+}
+
+func TestProvisionalDays(t *testing.T) {
+	store := NewMemStore(0)
+	store.now = func() time.Time { return testDay }
+	nodes := &countingNodes{stubNodes: stubNodes{ok: true, nodes: []NodeDay{{Name: "a", InstanceType: "m5.large", Region: "eu-west-1", Hours: 10, CPULoad: f(0.9)}}}}
+	c := &Collector{
+		Estimator: &Estimator{Hardware: stubHardware{}, Grid: stubGrid{}, Nodes: nodes},
+		Store:     store, Now: func() time.Time { return testDay.Add(5 * time.Hour) },
+	}
+	if rows, err := c.Provisional(context.Background()); len(rows) != 0 || err != nil {
+		t.Fatalf("nothing to average yet: %+v %v", rows, err)
+	}
+	day := func(day string, grid float64) {
+		row := Row{Day: day, InstanceType: "m5.large", Region: "eu-west-1", GridKgPerKWh: grid}
+		other := Row{Day: day, InstanceType: "m5.xlarge", Region: "eu-west-1", GridKgPerKWh: grid}
+		if err := store.ReplaceDay(day, []Row{row, other, {Day: day, Region: "us-east-1", Reason: ReasonNoGrid}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day("2026-02-20", 9) // more than a week before the last one
+	day("2026-03-06", 0.1)
+	day("2026-03-07", 0.3)
+	rows, err := c.Provisional(context.Background())
+	if err != nil || len(rows) != 2 || rows[0].Day != "2026-03-08" || rows[1].Day != "2026-03-09" || !rows[0].Provisional {
+		t.Fatalf("rows = %+v err=%v", rows, err)
+	}
+	near(t, "electricity", rows[0].KgElectricity, 1*1.10*0.2) // 10 h at 100 W
+	if _, last, _ := store.Bounds(); last != "2026-03-07" {
+		t.Errorf("a provisional day was stored: %s", last)
+	}
+	r := Build(append([]Row{{Day: "2026-03-07", Region: "eu-west-1"}}, rows...))
+	if len(r.ByDay) != 3 || r.ByDay[0].Provisional || !r.ByDay[1].Provisional {
+		t.Errorf("byDay = %+v", r.ByDay)
+	}
+	// Asked again, the days are not read again, until the grid is another.
+	if _, err := c.Provisional(context.Background()); err != nil || nodes.reads != 2 {
+		t.Errorf("%d reads, err=%v", nodes.reads, err)
+	}
+	day("2026-03-08", 0.5)
+	rows, _ = c.Provisional(context.Background())
+	if len(rows) != 1 || nodes.reads != 3 {
+		t.Fatalf("rows = %+v after %d reads", rows, nodes.reads)
+	}
+	near(t, "new average", rows[0].GridKgPerKWh, 0.3)
+}
+
 // TestPostgresStore runs when FOOTPRINT_TEST_DSN is set (see
 // internal/footprint/postgres_test.go).
 func TestPostgresStore(t *testing.T) {

@@ -120,6 +120,7 @@ describe('estimateProblem', () => {
     expect(text).toMatch(/^Days after 2026-03-04 may be missing: energy-charts.info/);
     expect(text).toMatch(/tried again at .*20.* The days shown are not affected\.$/);
     expect(text).not.toContain('https://');
+    expect(estimateProblem({ error: 'energy-charts: ie: HTTP 503', lastDay: '2026-03-04', byDay: [{ day: '2026-03-05', provisional: true }] })).toMatch(/^Days after 2026-03-04 are provisional: energy-charts.info.* tried again later\.$/);
     expect(estimateProblem({ error: 'boavizta: HTTP 500' })).toBe('Nothing is estimated yet: the BoaviztAPI server, which knows the hardware, gave no answer. It is tried again later.');
     expect(estimateProblem({ error: 'nodes of x: down', lastDay: '2026-03-04' })).toContain('the last try failed');
   });

@@ -55,6 +55,9 @@ type Row struct {
 	// (DCGM) and AssumedLoadHours those whose CPU load was not known.
 	MeasuredGPUHours float64
 	AssumedLoadHours float64
+	// Provisional: the grid intensity is the average of earlier days. Such
+	// rows are never stored.
+	Provisional bool
 }
 
 // Store keeps the rows. A day is always written whole.
@@ -90,6 +93,9 @@ func (i *Impact) add(r Row) {
 // DayImpact is one day's estimate.
 type DayImpact struct {
 	Day string `json:"day"`
+	// Provisional is set while the day's own grid intensity is not known: its
+	// electricity is at the average of the last days that have one.
+	Provisional bool `json:"provisional,omitempty"`
 	Impact
 }
 
@@ -152,7 +158,7 @@ func Build(rows []Row) Report {
 		out.MeasuredGPUHours += r.MeasuredGPUHours
 		out.AssumedLoadHours += r.AssumedLoadHours
 		if days[r.Day] == nil {
-			days[r.Day] = &DayImpact{Day: r.Day}
+			days[r.Day] = &DayImpact{Day: r.Day, Provisional: r.Provisional}
 		}
 		days[r.Day].add(r)
 		k := key{r.InstanceType, r.Region, ""}
