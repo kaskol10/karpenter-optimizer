@@ -53,7 +53,10 @@ describe('replicaHeadroom', () => {
   });
 
   test('no headroom when already queueing or at the threshold', () => {
-    expect(replicaHeadroom(series(40, { last: { waiting: 2 } }))).toEqual({ pct: 0, reason: 'at-limit' });
+    const queue = series(40, { last: { waiting: 2 } });
+    expect(replicaHeadroom(queue).pct).toBeGreaterThan(0); // one sample is no queue
+    queue.at(-2).waiting = 1;
+    expect(replicaHeadroom(queue)).toEqual({ pct: 0, reason: 'at-limit' });
     expect(replicaHeadroom(series(40, { last: { kvCachePercent: 90 } }))).toEqual({ pct: 0, reason: 'at-limit' });
   });
 
@@ -87,14 +90,14 @@ describe('modelHeadroom', () => {
   });
 
   test('a replica at the limit wins', () => {
-    const history = { 'llm/a': { points: series(40) }, 'llm/b': { points: series(40, { last: { waiting: 1 } }) } };
+    const history = { 'llm/a': { points: series(40) }, 'llm/b': { points: series(40, { last: { kvCachePercent: 90 } }) } };
     const h = modelHeadroom([pod('a'), pod('b')], history);
     expect(h).toEqual(expect.objectContaining({ pct: 0, reason: 'at-limit', limitedBy: 'llm/b' }));
   });
 
   test('a replica queueing or under KV pressure right now means no headroom', () => {
     const history = { 'llm/a': { points: series(40) } };
-    const queueing = { ...pod('b'), online: true, waiting: 3 };
+    const queueing = { ...pod('b'), online: true, waiting: 3, queuedSeconds: 180 };
     expect(modelHeadroom([pod('a'), queueing], history)).toEqual(
       expect.objectContaining({ pct: 0, reason: 'at-limit', limitedBy: 'llm/b' }),
     );

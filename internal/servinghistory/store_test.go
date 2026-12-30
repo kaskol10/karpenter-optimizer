@@ -105,14 +105,19 @@ func TestLastIssueDetectsUnhealthySamples(t *testing.T) {
 	bad := healthy(now.Add(-10 * time.Minute).Unix())
 	bad.Waiting = 3
 	store.Add("ns", "pod", bad)
+	if last := store.LastIssue("ns", "pod", time.Hour, 85); last != 0 {
+		t.Fatalf("one sample with a request waiting is no issue, got unix %d", last)
+	}
+	bad.Unix = now.Add(-9 * time.Minute).Unix()
+	store.Add("ns", "pod", bad)
 	store.Add("ns", "pod", healthy(now.Unix()))
 
 	// #when
 	last := store.LastIssue("ns", "pod", time.Hour, 85)
 
 	// #then
-	if last != now.Add(-10*time.Minute).Unix() {
-		t.Fatalf("expected last issue at -10m, got unix %d", last)
+	if last != now.Add(-9*time.Minute).Unix() {
+		t.Fatalf("expected last issue at -9m, got unix %d", last)
 	}
 }
 

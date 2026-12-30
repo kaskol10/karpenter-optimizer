@@ -23,9 +23,15 @@ describe('getServingStatus', () => {
   });
 
   test('queued requests mark the server busy', () => {
-    const s = getServingStatus({ ...base, waiting: 3, e2eP95Seconds: 1 }, []);
+    const s = getServingStatus({ ...base, waiting: 3, queuedSeconds: 190, e2eP95Seconds: 1 }, []);
     expect(s.label).toBe('Busy');
+    expect(s.reasons[0]).toBe('3 requests queued, and there has been a queue for 3 min');
     expect(s.neighbours).toBeNull();
+  });
+
+  test('a request that waits a moment does not', () => {
+    expect(getServingStatus({ ...base, waiting: 1, e2eP95Seconds: 1 }, []).label).toBe('OK');
+    expect(getServingStatus({ ...base, waiting: 1, queuedSeconds: 45, e2eP95Seconds: 1 }, []).label).toBe('OK');
   });
 
   test('KV cache over threshold is pressure', () => {
@@ -89,7 +95,7 @@ describe('getServingStatus', () => {
 describe('sortByAttention', () => {
   test('puts the worst server first: offline, pressure, busy, slow, then healthy', () => {
     const pressured = { ...servingPods.r3, name: 'llama-70b-r4', kvCachePercent: 95 };
-    const busy = { ...servingPods.r3, name: 'llama-70b-r5', waiting: 4 };
+    const busy = { ...servingPods.r3, name: 'llama-70b-r5', waiting: 4, queuedSeconds: 300 };
     const pods = [...allServingPods, servingPods.offline, pressured, busy];
     expect(sortByAttention(pods).map((p) => p.name)).toEqual([
       'mistral-0',

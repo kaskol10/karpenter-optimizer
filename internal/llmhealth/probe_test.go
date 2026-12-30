@@ -435,3 +435,21 @@ func TestProbePreemptionsRecent(t *testing.T) {
 		t.Fatalf("after 4 new preemptions: recent=%v; want 4", third.PreemptionsRecent)
 	}
 }
+
+func TestQueueCountsFromItsFirstProbe(t *testing.T) {
+	t.Parallel()
+	p, start := NewProber(), time.Now()
+	probe := func(after time.Duration, waiting int) int {
+		h := PodHealth{Namespace: "ns", Name: "pod", Waiting: waiting}
+		p.updateQueue(&h, start.Add(after))
+		return h.QueuedSeconds
+	}
+	for _, step := range []struct {
+		after         time.Duration
+		waiting, want int
+	}{{0, 1, 0}, {time.Minute, 2, 60}, {3 * time.Minute, 1, 180}, {4 * time.Minute, 0, 0}, {5 * time.Minute, 1, 0}, {6 * time.Minute, 1, 60}} {
+		if got := probe(step.after, step.waiting); got != step.want {
+			t.Errorf("after %v: queued for %d s, want %d", step.after, got, step.want)
+		}
+	}
+}
