@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -75,6 +76,9 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 	} else {
 		b.WriteString("With all the suggestions of the cluster no more nodes could go: they only make room for other pods.\n")
 	}
+	if strings.Contains(b.String(), ", the same in ") {
+		b.WriteString("What is the same in several namespaces has the same requests there, and the suggestion fits the one that uses the most. If one chart installs them all it is one change: look first if it also runs in a namespace where it needs what it requests.\n")
+	}
 	b.WriteString("Used is measured: for CPU the p95 of the busiest day, for memory the highest reading, of the pod that uses the most. Suggested is that plus 20%, never above the limit.\n" +
 		"The room is worth what its part of the node costs. It is only saved when a node goes. An autoscaler that compares use with requests adds pods sooner when requests are smaller.\n")
 	fmt.Fprintf(&b, "See them: %s\n", link("/optimize/requests"))
@@ -86,14 +90,22 @@ func fitList(b *strings.Builder, head string, list []WorkloadFit, money func(flo
 		return
 	}
 	b.WriteString(head + "\n")
-	for i, w := range list {
+	rows, shown := alikeFits(list), 0
+	for i, w := range rows {
 		if i == mcpMaxLines {
-			fmt.Fprintf(b, "...and %s more: ask for one namespace to see them\n", count(len(list)-i, "workload"))
+			fmt.Fprintf(b, "...and %s more: ask for one namespace to see them\n", count(len(list)-shown, "workload"))
 			break
 		}
-		fmt.Fprintf(b, "- %s/%s, %s", w.Namespace, w.Name, count(w.Pods, "pod"))
+		shown += len(w.in)
+		upTo := ""
+		if len(w.in) == 1 {
+			fmt.Fprintf(b, "- %s/%s, %s", w.Namespace, w.Name, count(w.Pods, "pod"))
+		} else {
+			upTo = "up to "
+			fmt.Fprintf(b, "- %s, the same in %d namespaces (%s), %s", w.Name, len(w.in), names(w.in), count(w.Pods, "pod"))
+		}
 		if w.RoomPerMonth > 0 {
-			fmt.Fprintf(b, ", gives back room worth %s a month", money(w.RoomPerMonth))
+			fmt.Fprintf(b, ", gives back room worth %s%s a month", upTo, money(w.RoomPerMonth))
 		}
 		b.WriteString("\n")
 		for _, c := range w.Containers {
@@ -116,6 +128,50 @@ func fitList(b *strings.Builder, head string, list []WorkloadFit, money func(flo
 			fmt.Fprintf(b, "  %s: %s\n", c.Name, strings.Join(parts, ", "))
 		}
 	}
+}
+
+// alikeFit is a workload with the namespaces it stands for.
+type alikeFit struct {
+	WorkloadFit
+	in []string
+}
+
+// alikeFits makes one of the same workload in several namespaces, when it has
+// the same requests in each: mostly one chart, so one change. What it suggests
+// fits the one that uses the most. The most room comes first; without room the
+// order of the list stays.
+func alikeFits(list []WorkloadFit) []alikeFit {
+	var out []alikeFit
+	at := map[string]int{}
+	for _, w := range list {
+		key := w.Name + "/" + w.Type
+		for _, c := range w.Containers {
+			key += fmt.Sprintf("|%s %v %v %v %v", c.Name, c.CPU.Request, c.CPU.Limit, c.Memory.Request, c.Memory.Limit)
+		}
+		i, known := at[key]
+		if !known {
+			at[key] = len(out)
+			w.Containers = slices.Clone(w.Containers) // the report is shared
+			out = append(out, alikeFit{WorkloadFit: w, in: []string{w.Namespace}})
+			continue
+		}
+		x := &out[i]
+		x.in = append(x.in, w.Namespace)
+		x.Pods += w.Pods
+		x.RoomPerMonth += w.RoomPerMonth
+		for j, c := range w.Containers {
+			have := &x.Containers[j]
+			have.OOMKilled = have.OOMKilled || c.OOMKilled
+			for _, r := range []struct {
+				have *ResourceFit
+				fit  ResourceFit
+			}{{&have.CPU, c.CPU}, {&have.Memory, c.Memory}} {
+				r.have.Used, r.have.Suggested = max(r.have.Used, r.fit.Used), max(r.have.Suggested, r.fit.Suggested)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].RoomPerMonth > out[j].RoomPerMonth })
+	return out
 }
 
 // milliCores and mebibytes write a request the way a manifest does.
