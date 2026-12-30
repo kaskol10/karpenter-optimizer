@@ -26,6 +26,27 @@ export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'orphan', 'free']
 
 const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth });
 
+// sharedStarts is, by name, the start that another name has too, up to a dash:
+// "team-" of team-red and team-blue. Cut at the end they would all read "team-…".
+export function sharedStarts(names) {
+  const sorted = [...new Set(names)].sort();
+  const common = (a, b = '') => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(0, i);
+  };
+  const out = {};
+  sorted.forEach((name, i) => {
+    // Next to each other in order are those that share the most.
+    const next = sorted[i + 1] || '';
+    if (next.startsWith(`${name}-`)) return; // the others are named after it
+    const [a, b] = [common(name, sorted[i - 1]), common(name, next)];
+    const start = (a.length > b.length ? a : b).replace(/[^-]*$/, '');
+    if (start.length > 3) out[name] = start;
+  });
+  return out;
+}
+
 // tilesOf is what the map draws: every namespace and the free room of every
 // NodePool, or the workloads of one namespace. short is what a small box has
 // room for: whose free room it is matters more than the words "free room".
@@ -40,7 +61,9 @@ export function tilesOf(data, namespace) {
       ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth })),
       ...data.freeRoom.map((p) => ({ id: `free/${poolLabel(p, '')}`, kind: 'free', short: p.label ? '' : p.nodePool || p.nodeGroup || 'no NodePool', label: p.label || `Free room, ${p.nodePool || (p.nodeGroup ? `node group ${p.nodeGroup}` : 'nodes without a NodePool')}`, value: p.costPerMonth })),
     ];
-  return tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
+  const shown = tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
+  const starts = sharedStarts(shown.filter((t) => !t.kind).map((t) => t.label));
+  return shown.map((t) => (!t.kind && starts[t.label] ? { ...t, start: starts[t.label] } : t));
 }
 
 // foldSmall puts what is too small to name in one tile, with those it is made

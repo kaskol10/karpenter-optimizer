@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, slices, spotGuessNote, tilesOf, treemap, workloadRows } from './costs';
+import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -140,4 +140,16 @@ test('gpuNote says what was measured, and nothing without it', () => {
   expect(gpuNote({ gpu: { ...gpu, nodes: 3, measuredNodes: 2, busyPercent: 37.6 } }, money)).toBe('$900 of it is for 3 GPU nodes. The GPUs worked 38% of the time in the last 24 hours. Measured on 2 of the 3.');
   expect(gpuNote({ gpu: { ...gpu, busyPercent: undefined } }, money)).toBe('');
   expect(gpuNote({}, money)).toBe('');
+});
+
+describe('sharedStarts', () => {
+  test('finds the start that names have in common, up to a dash', () => {
+    expect(sharedStarts(['team-red', 'team-blue', 'team-blue-old', 'shop', 'team', 'team-red'])).toEqual({
+      'team-red': 'team-', 'team-blue-old': 'team-',
+    });
+    expect(sharedStarts(['app-web-1', 'app-web-2', 'app-db', 'a-x', 'a-y', 'webs', 'website'])).toEqual({
+      'app-web-1': 'app-web-', 'app-web-2': 'app-web-', 'app-db': 'app-',
+    });
+    expect(sharedStarts([])).toEqual({});
+  });
 });
