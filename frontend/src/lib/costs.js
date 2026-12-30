@@ -132,6 +132,13 @@ export function percent(value, total) {
 // The same as minPaceShare in the backend.
 const MIN_PACE_SHARE = 0.05;
 
+// spotGuessNote says how far off the month can be when Spot prices are guessed.
+export function spotGuessNote({ spotGuess: g }, money) {
+  if (!g) return '';
+  const one = g.nodes === 1;
+  return `Likely between ${money(g.lowPerMonth)} and ${money(g.highPerMonth)}: the market price of ${one ? '1 Spot node' : `${g.nodes} Spot nodes`} is not known. ${one ? 'It counts' : 'They count'} as ${g.sharePercent}% of the on-demand price, and most types cost ${g.lowPercent}% to ${g.highPercent}%.${g.marketOff ? ' Set SPOT_MARKET_URL to count current prices.' : ''}`;
+}
+
 // paceNotes says when the month at its current size is not what the cluster
 // really costs, because nodes come and go.
 export function paceNotes(data, money) {

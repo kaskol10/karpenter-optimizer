@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, slices, tilesOf, treemap, workloadRows } from './costs';
+import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, slices, spotGuessNote, tilesOf, treemap, workloadRows } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -92,6 +92,14 @@ describe('costs', () => {
   test('percent', () => {
     expect([percent(1, 4), percent(1, 400), percent(0, 4), percent(1, 0)]).toEqual(['25%', '<1%', '0%', '0%']);
   });
+});
+
+test('spotGuessNote gives the range, and nothing with real prices', () => {
+  const money = (v) => `$${v}`;
+  const spotGuess = { nodes: 2, sharePercent: 40, lowPercent: 20, highPercent: 50, lowPerMonth: 80, highPerMonth: 110, marketOff: true };
+  expect(spotGuessNote({ spotGuess }, money)).toBe('Likely between $80 and $110: the market price of 2 Spot nodes is not known. They count as 40% of the on-demand price, and most types cost 20% to 50%. Set SPOT_MARKET_URL to count current prices.');
+  expect(spotGuessNote({ spotGuess: { ...spotGuess, nodes: 1, marketOff: false } }, money)).toMatch(/1 Spot node is not known\. It counts .* 50%\.$/);
+  expect(spotGuessNote({}, money)).toBe('');
 });
 
 describe('paceNotes', () => {

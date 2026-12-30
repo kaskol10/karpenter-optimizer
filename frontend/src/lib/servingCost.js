@@ -111,7 +111,7 @@ export function costInputsText(cost) {
     return 'Not every replica could be priced (no instance type, an unknown price, or no GPU request to apportion), so no total is shown.';
   }
   const lines = cost.replicas.map((r) => {
-    const spot = r.capacityType === 'spot' && r.priceSource !== 'spot-market' && r.priceSource !== 'scaleway-catalog' ? ' (spot ≈ 25% of on-demand)' : '';
+    const spot = r.capacityType === 'spot' && r.priceSource !== 'spot-market' && r.priceSource !== 'scaleway-catalog' ? ' (spot ≈ 40% of on-demand)' : '';
     return `${r.key}: ${formatMoney(r.costPerHour, cost.currency)}/h = ${Math.round(r.share * 100)}% ${SHARE_BASIS_TEXT[r.shareBasis] || ''} × ${r.instanceType} at ${formatMoney(r.nodeCostPerHour, cost.currency)}/h${spot}, ${SOURCE_TEXT[r.priceSource] || r.priceSource}`;
   });
   lines.push(`Total ${formatMoney(cost.costPerHour, cost.currency)}/h over ${Math.round(cost.tokensPerSec)} tokens/s (input + output, right now).`);

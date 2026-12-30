@@ -11,7 +11,7 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, tilesOf, totalOf, workloadRows } from '../lib/costs';
+import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
 import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
 import { KEEPS_NOTE, gpuText, keepsText } from '../lib/workloads';
@@ -215,6 +215,7 @@ export default function CostsPage({ onOpenPath }) {
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
+          {spotGuessNote(data, money) && <p className="text-sm font-medium">{spotGuessNote(data, money)}</p>}
           {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
           {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
           <CostBill data={data} money={money} />
