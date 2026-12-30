@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { byWaste, emptyCost, formatGiB, groupByNamespace, isRoomy, matches, stateText, usedText, volumeKey } from './storage';
+import { byWaste, emptyCost, formatGiB, growthText, groupByNamespace, isRoomy, matches, stateText, usedText, volumeKey } from './storage';
 
 const db = { namespace: 'shop', name: 'db', pv: 'pv-1', sizeGiB: 100, state: 'in-use', workloads: ['postgres'], usedPercent: 10, usedGiB: 10, costPerMonth: 10 };
 const logs = { namespace: 'ops', name: 'logs', pv: 'pv-2', sizeGiB: 20, state: 'in-use', workloads: ['loki'], usedPercent: 92, usedGiB: 18.4, costPerMonth: 2 };
@@ -55,4 +55,12 @@ describe('storage', () => {
     expect(usedText(share)).toBe('not measured');
     expect(volumeKey({ namespace: 'a', name: 'b' })).toBe('a/b');
   });
+});
+
+test('growth is a habit, or what one import added to a volume that is almost full', () => {
+  const v = { usedPercent: 91, sizeGiB: 300, growthPerDayGiB: 0, growthDays: 6, changeGiB: 18 };
+  expect(growthText(v)).toBe('holds 18 GiB more than 6 days ago');
+  expect(growthText({ ...v, usedPercent: 40 })).toBeNull();
+  expect(growthText({ ...v, changeGiB: 1 })).toBeNull();
+  expect(growthText({ ...v, growthPerDayGiB: 2 })).toBe('fills by 2 GiB on a normal day');
 });

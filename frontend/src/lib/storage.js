@@ -92,7 +92,10 @@ export function stateText(v, now = Date.now()) {
 
 // growthText says how fast it fills on a normal day; nothing when it hardly does.
 export function growthText(v) {
-  if (!(v.growthPerDayGiB >= 0.01)) return null;
+  if (!(v.growthPerDayGiB >= 0.01)) {
+    // No habit, but one import can fill what is almost full.
+    return isFull(v) && v.changeGiB >= v.sizeGiB / 100 ? `holds ${formatGiB(v.changeGiB)} more than ${v.growthDays} days ago` : null;
+  }
   const grows = `fills by ${formatGiB(v.growthPerDayGiB)} on a normal day`;
   return isFilling(v) ? `${grows}: at that pace it is full in about ${v.fullInDays} ${v.fullInDays === 1 ? 'day' : 'days'}` : grows;
 }

@@ -338,7 +338,7 @@ func TestPrometheusVolumeDays(t *testing.T) {
 	}))
 	defer srv.Close()
 	got, err := NewPrometheus(srv.URL).VolumeDays(context.Background())
-	if err != nil || len(got) != 1 || len(got["shop/db"]) != 2 || !near(got["shop/db"][0], 1) || !near(got["shop/db"][1], 3) {
+	if err != nil || len(got) != 1 || len(got["shop/db"]) != 3 || !near(got["shop/db"][0], 1) || !near(got["shop/db"][1], 2) || !near(got["shop/db"][2], 3) {
 		t.Errorf("VolumeDays() = %+v, %v", got, err)
 	}
 	kind = "vector"

@@ -33,17 +33,20 @@ const (
 // Volume is one disk the cluster keeps: a claim with its volume, or a volume
 // whose claim is gone.
 type Volume struct {
-	Namespace     string    `json:"namespace"`
-	Name          string    `json:"name"` // the claim; for a released volume, the claim it had
-	PV            string    `json:"pv,omitempty"`
-	Class         string    `json:"class,omitempty"`
-	Driver        string    `json:"driver,omitempty"`
-	EBSType       string    `json:"ebsType,omitempty"` // what it is priced as: gp3, io2... on EBS, sbs-5k or sbs-15k on Scaleway; empty when not known
-	SizeGiB       float64   `json:"sizeGiB"`
-	State         string    `json:"state"`
-	ReclaimPolicy string    `json:"reclaimPolicy,omitempty"`
-	Workloads     []string  `json:"workloads,omitempty"` // that mount it, by name
-	CreatedAt     time.Time `json:"createdAt"`
+	Namespace     string  `json:"namespace"`
+	Name          string  `json:"name"` // the claim; for a released volume, the claim it had
+	PV            string  `json:"pv,omitempty"`
+	Class         string  `json:"class,omitempty"`
+	Driver        string  `json:"driver,omitempty"`
+	EBSType       string  `json:"ebsType,omitempty"` // what it is priced as: gp3, io2... on EBS, sbs-5k or sbs-15k on Scaleway; empty when not known
+	SizeGiB       float64 `json:"sizeGiB"`
+	State         string  `json:"state"`
+	ReclaimPolicy string  `json:"reclaimPolicy,omitempty"`
+	// CanGrow is whether its StorageClass lets a claim ask for more; nil when
+	// not known.
+	CanGrow   *bool     `json:"canGrow,omitempty"`
+	Workloads []string  `json:"workloads,omitempty"` // that mount it, by name
+	CreatedAt time.Time `json:"createdAt"`
 	// ReleasedAt is when the claim went away; nil when Kubernetes did not
 	// record it.
 	ReleasedAt *time.Time `json:"releasedAt,omitempty"`
@@ -246,12 +249,17 @@ func fromPV(v *Volume, pv *corev1.PersistentVolume) {
 	}
 }
 
-// setEBSType reads the type of a volume from its StorageClass, whose
+// setEBSType reads the type of a volume, and whether it can grow, from its
+// StorageClass, whose
 // parameters cannot be changed. Kubernetes does not keep it anywhere else.
 func setEBSType(v *Volume, classes map[string]*storagev1.StorageClass) {
 	class := classes[v.Class]
 	if class == nil {
 		return
+	}
+	if v.PV != "" {
+		grows := class.AllowVolumeExpansion != nil && *class.AllowVolumeExpansion
+		v.CanGrow = &grows
 	}
 	if v.Driver == "" && v.PV != "" {
 		v.Driver = class.Provisioner

@@ -69,8 +69,9 @@ const (
 	// What the kubelet of the node that mounts a volume reports, now.
 	promVolumeUsedQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)`
 	promVolumeSizeQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)`
-	// One reading at each midnight (UTC) of the last week: cheap, also for a small Prometheus.
-	promVolumeDaysQuery = `(max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes))[7d:1d]`
+	// The last reading of each day (UTC) of the last week: a volume can be mounted
+	// in working hours only, and have none at midnight.
+	promVolumeDaysQuery = `(max by (namespace, persistentvolumeclaim) (last_over_time(kubelet_volume_stats_used_bytes[1d])))[7d:1d]`
 )
 
 // Prometheus reads usage from a Prometheus HTTP API.
@@ -254,8 +255,10 @@ func (p *Prometheus) Volumes(ctx context.Context) (map[string]VolumeUsage, error
 	return out, nil
 }
 
-// VolumeDays reads how much each mounted volume held at the midnights (UTC) of
-// the last week, in GiB and the oldest first, keyed "namespace/claim".
+// VolumeDays reads how much each mounted volume held at the end of the days
+// (UTC) of the last week, in GiB and the oldest first, keyed "namespace/claim".
+// A day between two others in which nothing mounted it gets a value between
+// theirs, so that what is one day apart in the list was one day apart.
 func (p *Prometheus) VolumeDays(ctx context.Context) (map[string][]float64, error) {
 	var result []struct {
 		Metric map[string]string `json:"metric"`
@@ -267,10 +270,21 @@ func (p *Prometheus) VolumeDays(ctx context.Context) (map[string][]float64, erro
 	out := map[string][]float64{}
 	for _, r := range result {
 		key := r.Metric["namespace"] + "/" + r.Metric["persistentvolumeclaim"]
+		var last float64 // when the value before was read
 		for _, pair := range r.Values {
-			if v, ok := promValue(pair); ok {
-				out[key] = append(out[key], v/(1<<30))
+			at, timed := pair[0].(float64)
+			v, ok := promValue(pair)
+			if !ok || !timed {
+				continue
 			}
+			v /= 1 << 30
+			if days := out[key]; len(days) > 0 {
+				from, gap := days[len(days)-1], int(math.Round((at-last)/86400))
+				for i := 1; i < gap; i++ {
+					out[key] = append(out[key], from+(v-from)*float64(i)/float64(gap))
+				}
+			}
+			out[key], last = append(out[key], v), at
 		}
 	}
 	return out, nil
