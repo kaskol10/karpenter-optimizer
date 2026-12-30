@@ -230,7 +230,7 @@ export default function NodesPage({ onOpenPath }) {
             {usageText(data)}
           </p>
           {spare.length > 0 && <Named nodes={spare} money={money} link={link}>{spare.length === 1 ? '1 node is' : `${spare.length} nodes are`} mostly free</Named>}
-          {fits.length > 0 && <Named nodes={fits} money={money} link={link}>The pods of {plural(fits.length, 'node')} fit on the others</Named>}
+          {fits.length > 0 && <Named nodes={fits} money={money} link={link}>The pods of {plural(fits.length, 'node')} fit on the others by what they request</Named>}
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
           <Legend />
           <div className="flex flex-wrap items-center gap-2 pt-2">

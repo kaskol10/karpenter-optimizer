@@ -148,6 +148,9 @@ export default function WorkloadsPage({ onOpenPath }) {
       <CardHeader className="pb-3">
         <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
+        {!narrowed && sum.costPerMonth > 0 && data.costPerMonth > sum.costPerMonth && (
+          <p className="text-sm">The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}</p>
+        )}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
         {show === 'quiet' && (
           <p className="text-sm">Each pod received at most 10 MB a day, about what health checks alone make, and hardly used the CPU. A tool opened now and then, a standby or a webhook looks the same: ask who needs it before you stop it.</p>
@@ -211,7 +214,7 @@ export default function WorkloadsPage({ onOpenPath }) {
           Costs are estimated from today&apos;s prices.
           {rows.some((w) => w.keeps) && ` ${KEEPS_NOTE}`}
           {footprint && ` The footprint is an estimate for the nodes at today's size, not for volumes, split like their cost${footprint.notEstimated > 0 ? `; ${footprint.notEstimated} of ${footprint.nodes} nodes have none yet` : ''}.`}
-          {data.costPerMonth > 0 && <> The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}.</>} Workloads without a pod on a node are only listed when one of their pods has a volume.
+          {' '}Workloads without a pod on a node are only listed when one of their pods has a volume.
         </p>
       </CardContent>
     </Card>
