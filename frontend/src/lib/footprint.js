@@ -215,3 +215,15 @@ export function notEstimatedReason(reason) {
       return reason;
   }
 }
+
+// estimateProblem says in words why the newest days are not estimated yet, who
+// did not answer and when it is tried again. The raw error is shown apart.
+export function estimateProblem({ error = '', lastDay, retryAt }) {
+  const who = error.startsWith('energy-charts')
+    ? 'energy-charts.info, which says how the electricity of the country was made, gave no answer'
+    : error.startsWith('boavizta')
+      ? 'the BoaviztAPI server, which knows the hardware, gave no answer'
+      : 'the last try failed';
+  const at = retryAt ? new Date(retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  return `${lastDay ? `Days after ${lastDay} may be missing` : 'Nothing is estimated yet'}: ${who}. It is tried again ${at ? `at ${at}` : 'later'}.${lastDay ? ' The days shown are not affected.' : ''}`;
+}

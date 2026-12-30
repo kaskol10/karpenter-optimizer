@@ -5,7 +5,7 @@ import { SimpleSelect } from './ui/simple-select';
 import CarbonRoad from './CarbonRoad';
 import { FootprintWorkloads } from './FootprintWorkloads';
 import { useFootprintEstimate } from '../hooks/useFootprint';
-import { FOOTPRINT_PERIODS, averagePower, estimateParts, formatCarbon, formatShare, formatWater, notEstimatedReason } from '../lib/footprint';
+import { FOOTPRINT_PERIODS, averagePower, estimateParts, estimateProblem, formatCarbon, formatShare, formatWater, notEstimatedReason } from '../lib/footprint';
 
 // Amber, not the provider card's teal: the two must not read as one chart.
 const ELECTRICITY = '#d97706'; // amber-600
@@ -73,7 +73,15 @@ export default function FootprintEstimateCard() {
       </CardHeader>
       <CardContent className="space-y-5">
         {(error || data.error) && (
-          <p className="text-xs text-amber-600">{error ? `Could not refresh: ${error}` : `Last estimate failed: ${data.error}`}</p>
+          <div className="text-sm text-amber-800 dark:text-amber-300">
+            <p>{error ? `Could not refresh: ${error}` : estimateProblem(data)}</p>
+            {!error && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">The error</summary>
+                <p className="mt-1 break-words">{data.error}</p>
+              </details>
+            )}
+          </div>
         )}
 
         {data.byDay.length === 0 ? (

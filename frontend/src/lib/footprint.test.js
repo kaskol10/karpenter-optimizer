@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { averagePower, estimateParts, footprintParts, periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
+import { averagePower, estimateParts, estimateProblem, footprintParts, periodParams, formatCarbon, formatWater, categoryLabel, providerLabel, dailySeries, gpuModelSegments, formatShare, GPU_IDLE_COLOR } from './footprint';
 
 describe('footprint helpers', () => {
   test('periodParams answers in UTC days', () => {
@@ -112,4 +112,15 @@ test('averagePower spreads energy over whole days', () => {
   expect(averagePower(60, 2)).toBe('1.25 kW');
   expect(averagePower(0, 3)).toBe('0 W');
   expect(averagePower(5, 0)).toBe('0 W');
+});
+
+describe('estimateProblem', () => {
+  test('who did not answer, what is missing and when it is tried again', () => {
+    const text = estimateProblem({ error: 'energy-charts: Get "https://x": timeout', lastDay: '2026-03-04', retryAt: '2026-03-07T10:20:00Z' });
+    expect(text).toMatch(/^Days after 2026-03-04 may be missing: energy-charts.info/);
+    expect(text).toMatch(/tried again at .*20.* The days shown are not affected\.$/);
+    expect(text).not.toContain('https://');
+    expect(estimateProblem({ error: 'boavizta: HTTP 500' })).toBe('Nothing is estimated yet: the BoaviztAPI server, which knows the hardware, gave no answer. It is tried again later.');
+    expect(estimateProblem({ error: 'nodes of x: down', lastDay: '2026-03-04' })).toContain('the last try failed');
+  });
 });
