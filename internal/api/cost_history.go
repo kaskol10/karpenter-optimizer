@@ -55,6 +55,18 @@ type CostPeriod struct {
 	To           string  `json:"to"`
 	Days         int     `json:"days"` // with samples
 	CostPerMonth float64 `json:"costPerMonth"`
+	// Holders is who held it, the most expensive first. Only in recorded of
+	// /costs, when the cluster of now costs something else.
+	Holders []CostHolder `json:"holders,omitempty"`
+}
+
+// CostHolder is a workload, free room or unused volumes, and what it cost over
+// several days with the hours it was not there.
+type CostHolder struct {
+	Kind         string  `json:"kind"` // workload, free, volumes, unsplit
+	Namespace    string  `json:"namespace,omitempty"`
+	Name         string  `json:"name,omitempty"`
+	CostPerMonth float64 `json:"costPerMonth"`
 }
 
 // CostMove is a workload, free room or unused volumes whose cost changed.
@@ -324,7 +336,19 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 		return nil
 	}
 	sort.Strings(days)
-	p, _ := costPeriod(rows, hours, days)
+	p, by := costPeriod(rows, hours, days)
+	for k, v := range by {
+		if v[0] >= 0.01 {
+			p.Holders = append(p.Holders, CostHolder{Kind: k.kind, Namespace: k.namespace, Name: k.name, CostPerMonth: v[0]})
+		}
+	}
+	sort.Slice(p.Holders, func(i, j int) bool {
+		a, b := p.Holders[i], p.Holders[j]
+		if a.CostPerMonth != b.CostPerMonth {
+			return a.CostPerMonth > b.CostPerMonth
+		}
+		return a.Kind+"/"+a.Namespace+"/"+a.Name < b.Kind+"/"+b.Namespace+"/"+b.Name
+	})
 	return p
 }
 

@@ -11,7 +11,8 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
+import { PARTS, SORTS, farFromNow, gpuNote, notUsed, outOf100, paceNotes, percent, readableMap, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
+import { range } from '../lib/costHistory';
 import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
 import { KEEPS_NOTE, gpuText, keepsText } from '../lib/workloads';
@@ -27,7 +28,6 @@ const LIST = 20;
 const GAP = 2;
 // named says whether a box has room for its name.
 const named = (t) => t.w - GAP >= 64 && t.h - GAP >= 30;
-const MEASURES = [{ id: 'cost', label: 'Cost' }, { id: 'footprint', label: 'Footprint' }];
 
 function useWidth() {
   const ref = useRef(null);
@@ -172,7 +172,7 @@ export default function CostsPage({ onOpenPath }) {
   const [sort, setSort] = useUrlParam('sort', 'cost', SORTS.map((s) => s.id));
   const [text, setText] = useUrlParam('find');
   const [showAll, setShowAll] = useState(false);
-  const [by, setBy] = useUrlParam('by', 'cost', MEASURES.map((m) => m.id));
+  const [by, setBy] = useUrlParam('by', '', ['cost', 'recorded', 'footprint']);
 
   const load = useCallback(async () => {
     try {
@@ -199,10 +199,21 @@ export default function CostsPage({ onOpenPath }) {
   }
 
   const money = (v) => formatCurrency(v, data.currency);
-  const picked = namespace && data.namespaces.find((n) => n.name === namespace);
+  const past = recordedCosts(data);
+  const wanted = by || (past && farFromNow(data) ? 'recorded' : 'cost');
+  const find = (costs) => costs?.namespaces.find((n) => n.name === namespace);
+  // One that is gone, or only there by day, is still in the recorded days.
+  const picked = namespace && (find(data) || find(past));
   // A namespace can have a cost and no footprint: volumes are not in it.
   const heavy = carbon && (picked ? carbon.namespaces.find((n) => n.name === picked.name) : carbon);
-  const inCarbon = by === 'footprint' && Boolean(heavy);
+  const inCarbon = wanted === 'footprint' && Boolean(heavy);
+  const inPast = wanted === 'recorded' && Boolean(picked ? find(past) : past);
+  const shown = (inCarbon && 'footprint') || (inPast && 'recorded') || 'cost';
+  const views = [
+    { id: 'cost', label: past ? 'Now' : 'Cost' },
+    past && { id: 'recorded', label: past && range(data.recorded) },
+    heavy && { id: 'footprint', label: 'Footprint' },
+  ].filter(Boolean);
   const kg = (v) => `≈ ${formatCarbon(v)}`;
   const rows = workloadRows(withRooms(data, fits), { namespace: picked?.name, text, sort: order });
   const max = Math.max(...rows.map((r) => r.costPerMonth), 0.01);
@@ -257,7 +268,7 @@ export default function CostsPage({ onOpenPath }) {
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-lg">{picked ? `${picked.name}: ${inCarbon ? `${kg(heavy.costPerMonth)} CO₂e` : money(totalOf(picked))} a month` : 'Who holds it'}</CardTitle>
+            <CardTitle className="text-lg">{picked ? `${picked.name}: ${inCarbon ? `${kg(heavy.costPerMonth)} CO₂e` : money(totalOf(inPast ? find(past) : picked))} a month` : inPast ? 'Who held it' : 'Who holds it'}</CardTitle>
             {picked && (
               <button type="button" onClick={() => setNamespace('')} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm hover:bg-muted">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />All namespaces
@@ -265,13 +276,16 @@ export default function CostsPage({ onOpenPath }) {
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            Each box is as large as {inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.{!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{!picked && ' Select a namespace to see its workloads.'}
+            {inPast
+              ? `What the cluster really ran at, ${money(data.recorded.costPerMonth)} a month: each box is as large as what it cost ${data.recorded.days === 1 ? 'that day' : 'those days'}, at the hours it was there. How much was used is not recorded.`
+              : `Each box is as large as ${inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.`}
+            {!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{!picked && ' Select a namespace to see its workloads.'}
           </p>
-          {heavy && (
+          {views.length > 1 && (
             <div className="flex gap-1 pt-1" role="group" aria-label="What the boxes show">
-              {MEASURES.map((m) => (
-                <button key={m.id} type="button" aria-pressed={(m.id === 'footprint') === inCarbon} onClick={() => setBy(m.id)}
-                  className={cn('rounded-md border px-3 py-1.5 text-sm', (m.id === 'footprint') === inCarbon ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+              {views.map((m) => (
+                <button key={m.id} type="button" aria-pressed={m.id === shown} onClick={() => setBy(m.id)}
+                  className={cn('rounded-md border px-3 py-1.5 text-sm', m.id === shown ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
                   {m.label}
                 </button>
               ))}
@@ -279,14 +293,14 @@ export default function CostsPage({ onOpenPath }) {
           )}
         </CardHeader>
         <CardContent>
-          <CostMap key={`${inCarbon}/${picked?.name}`} data={inCarbon ? carbon : data} namespace={picked?.name} money={inCarbon ? kg : money} onOpen={setNamespace} />
+          <CostMap key={`${shown}/${picked?.name}`} data={(inCarbon && carbon) || (inPast && past) || data} namespace={picked?.name} money={inCarbon ? kg : money} onOpen={setNamespace} />
           {inCarbon && (
             <p className="mt-3 text-xs text-muted-foreground">
               CO₂e of the nodes that run now, for a month, with their manufacturing. An estimate, split like the cost. Volumes are not in it.
               {footprint.notEstimated > 0 && ` ${footprint.notEstimated} of the ${footprint.nodes} nodes left out: their type has no estimate yet.`}
             </p>
           )}
-          {!inCarbon && picked && picked.unusedVolumes > 0 && (
+          {shown === 'cost' && picked && picked.unusedVolumes > 0 && (
             <p className="mt-3 text-sm text-muted-foreground">
               {picked.unusedVolumes === 1 ? '1 volume is' : `${picked.unusedVolumes} volumes are`} not used by any pod. {link(`/cluster/storage?show=unused&find=${encodeURIComponent(picked.name)}`, 'See them')}
             </p>
