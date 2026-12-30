@@ -47,8 +47,8 @@ export function gpuSummaryText(node) {
 export function GpuSummaryBadge({ node }) {
   if (!(node.gpuCapacity > 0 || node.gpuAllocated > 0)) return null;
   return (
-    <Badge variant="outline" className="gap-1 border-purple-500 text-purple-700 dark:text-purple-300" title={node.gpuModel || 'GPU'}>
-      <Gpu className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    <Badge variant="outline" className="items-start gap-1 rounded-md border-purple-500 text-purple-700 dark:text-purple-300" title={node.gpuModel || 'GPU'}>
+      <Gpu className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {gpuSummaryText(node)}
     </Badge>
   );

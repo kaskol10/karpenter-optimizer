@@ -72,7 +72,7 @@ describe('NodesPage', () => {
     });
     render(<NodesPage />);
     expect(await screen.findByText(/It stays because of the disruption budget shop\/db \(for 1 pod\)/)).toBeInTheDocument();
-    expect(screen.getByText(/The pods of 1 node fit on the others, for \$73.00 a month/)).toBeInTheDocument();
+    expect(screen.getByText(/The pods of 1 node fit on the others by what they request, for \$73.00 a month/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Nodes of other' })).toHaveTextContent('Could go without shop/big.');
     expect(screen.getByText(/is still being read/)).toBeInTheDocument();
   });
