@@ -54,7 +54,8 @@ describe('gatewayLineFor', () => {
       {
         model: 'meta-llama/Llama-3.3-70B',
         requestsPerSec: 4.2,
-        errorRatePct: 0.3,
+        requestsTotal: 1000,
+        failedRequests: 3,
         teams: [{ name: 'search' }, { name: 'ads' }, { name: '(unattributed)' }],
         apps: [{ name: 'bot' }],
       },
@@ -63,22 +64,28 @@ describe('gatewayLineFor', () => {
   };
 
   test('sums up the gateway model a served model is reached through', () => {
-    expect(gatewayLineFor('meta-llama/Llama-3.3-70B', gateway)).toEqual({
-      model: 'meta-llama/Llama-3.3-70B',
-      teams: 2,
-      apps: 1,
-      requestsPerSec: 4.2,
-      errorRatePct: 0.3,
-      minutes: null,
-    });
-    expect(gatewayLineFor('Qwen', gateway)).toEqual({ model: 'qwen', teams: 0, apps: 0, requestsPerSec: null, errorRatePct: null, minutes: null });
+    const line = gatewayLineFor('meta-llama/Llama-3.3-70B', gateway);
+    expect(line).toMatchObject({ models: ['meta-llama/Llama-3.3-70B'], teams: 2, apps: 1, requestsPerSec: 4.2, requests: 1000, minutes: null });
+    expect(line.errorRatePct).toBeCloseTo(0.3);
+    expect(gatewayLineFor('Qwen', gateway)).toEqual({ models: ['qwen'], teams: 0, apps: 0, requestsPerSec: null, requests: null, errorRatePct: null, minutes: null });
   });
 
   test('errors are the recent ones when they are known', () => {
-    const line = (recent) => gatewayLineFor('qwen', { recent: { minutes: 60 }, models: [{ model: 'qwen', errorRatePct: 53, recent }] });
-    expect(line({ totalRequests: 9, errorRatePct: 0 })).toMatchObject({ errorRatePct: 0, minutes: 60 });
-    expect(line({ totalRequests: 0 })).toMatchObject({ errorRatePct: null });
+    const line = (recent) => gatewayLineFor('qwen', { recent: { minutes: 60 }, models: [{ model: 'qwen', requestsTotal: 100, failedRequests: 53, recent }] });
+    expect(line({ totalRequests: 9, failedRequests: 0 })).toMatchObject({ requests: 9, errorRatePct: 0, minutes: 60 });
+    expect(line({ totalRequests: 0, failedRequests: 0 })).toMatchObject({ requests: 0, errorRatePct: null });
     expect(line(undefined)).toMatchObject({ errorRatePct: 53, minutes: null });
+  });
+
+  test('a server the gateway knows under two names counts both', () => {
+    const line = gatewayLineFor('speech', {
+      recent: { minutes: 60 },
+      models: [
+        { model: 'openai/speech', requestsPerSec: 0, teams: [{ name: 'ads' }], recent: { totalRequests: 0, failedRequests: 0 } },
+        { model: 'speech', requestsPerSec: 0.5, teams: [{ name: 'ads' }, { name: 'search' }], recent: { totalRequests: 40, failedRequests: 1 } },
+      ],
+    });
+    expect(line).toMatchObject({ models: ['openai/speech', 'speech'], teams: 2, requestsPerSec: 0.5, requests: 40, errorRatePct: 2.5 });
   });
 
   test('null when not behind the gateway', () => {
