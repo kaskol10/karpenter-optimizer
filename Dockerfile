@@ -1,5 +1,6 @@
-# Build stage
-FROM golang:1.26-alpine AS builder
+# Build stage. Runs on the machine's own platform and cross-compiles: under
+# emulation the arm64 image took over 15 minutes.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
 
 WORKDIR /app
 
@@ -20,17 +21,22 @@ COPY . .
 ENV PATH=$PATH:/go/bin
 RUN swag init -g cmd/api/main.go -o ./docs/swagger
 
+# Set by BuildKit, the platform of the image. After the steps that are the same
+# for each, so that those run once.
+ARG TARGETOS
+ARG TARGETARCH
+
 # Build both binaries with BuildKit cache mounts for faster builds
 # Cache mounts persist Go build cache and module cache between builds
 # Using -ldflags="-s -w" strips debug info and reduces binary size
 # Using -trimpath removes file system paths from binaries
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -trimpath -o /app/bin/karpenter-optimizer-api ./cmd/api
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=$TARGETARCH go build -ldflags="-s -w" -trimpath -o /app/bin/karpenter-optimizer-api ./cmd/api
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -trimpath -o /app/bin/karpenter-optimizer ./cmd/cli
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=$TARGETARCH go build -ldflags="-s -w" -trimpath -o /app/bin/karpenter-optimizer ./cmd/cli
 
 # Final stage
 FROM alpine:3.19

@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [ main ]
 
+# A new push to a pull request makes the build of the one before useless. Main
+# and tags publish an image for each commit: never cancelled.
+concurrency:
+  group: docker-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
