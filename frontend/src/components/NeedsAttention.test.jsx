@@ -27,6 +27,27 @@ describe('NeedsAttention', () => {
     expect(onOpenPath).toHaveBeenCalledWith('/cluster/topology?node=n1');
   });
 
+  test('long evidence can be opened, and what is down is never cut', async () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    serve({ items: [item(1, { severity: 'critical' }), item(2)], checks: [] });
+    render(<NeedsAttention onOpenPath={() => {}} />);
+    const more = await screen.findByRole('button', { name: 'More' });
+    expect(screen.getByText('why 1').parentElement).not.toHaveClass('max-sm:line-clamp-3');
+    expect(screen.getByText('why 2').parentElement).toHaveClass('max-sm:line-clamp-3');
+    await userEvent.click(more);
+    expect(screen.getByText('why 2').parentElement).not.toHaveClass('max-sm:line-clamp-3');
+    await userEvent.click(screen.getByRole('button', { name: 'Less' }));
+    expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('aria-expanded', 'false');
+    height.mockRestore();
+  });
+
+  test('evidence that fits has no button', async () => {
+    serve({ items: [item(1)], checks: [] });
+    render(<NeedsAttention onOpenPath={() => {}} />);
+    expect(await screen.findByText('why 1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+  });
+
   test('an empty list says what was checked and what was not', async () => {
     serve({ items: [], checks: [{ name: 'Nodes', ok: true }, { name: 'NodePool sizes', ok: false, note: 'still being worked out' }] });
     render(<NeedsAttention onOpenPath={() => {}} />);
