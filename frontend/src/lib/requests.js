@@ -21,6 +21,32 @@ export function shortfall(w) {
   return w.pods * w.containers.reduce((sum, c) => sum + Math.max(c.memory.used - c.memory.request, 0), 0);
 }
 
+const alike = (w) => JSON.stringify([w.name, w.type, w.containers.map((c) => [c.name, c.cpu.request, c.cpu.limit, c.memory.request, c.memory.limit])]);
+const total = (list, of) => list.reduce((sum, w) => sum + of(w), 0);
+const most = (list, i, resource) => {
+  const fits = list.map((w) => w.containers[i][resource]);
+  return { ...fits[0], used: Math.max(...fits.map((f) => f.used)), suggested: Math.max(...fits.map((f) => f.suggested)) };
+};
+
+// togetherOf makes one row of the same workload in several namespaces, when it
+// has the same requests in each: mostly one chart, so one change. What it
+// suggests fits the one that uses the most. each is the rows it stands for.
+export function togetherOf(rows, view) {
+  const groups = new Map();
+  rows.forEach((w) => groups.set(alike(w), [...(groups.get(alike(w)) || []), w]));
+  const out = [...groups.values()].map((each) => (each.length === 1 ? each[0] : {
+    ...each[0],
+    each,
+    namespace: '*',
+    pods: total(each, (w) => w.pods),
+    days: Math.min(...each.map((w) => w.days)),
+    roomPerMonth: total(each, (w) => w.roomPerMonth),
+    containers: each[0].containers.map((c, i) => ({ ...c, cpu: most(each, i, 'cpu'), memory: most(each, i, 'memory'), oomKilled: each.some((w) => w.containers[i].oomKilled) })),
+  }));
+  const size = view === 'raise' ? (w) => total(w.each || [w], shortfall) : (w) => w.roomPerMonth;
+  return out.sort((a, b) => size(b) - size(a)); // stable: the order of the rows for the same size
+}
+
 const trim = (n, digits) => String(Number(n.toFixed(digits)));
 
 // Quantities as Kubernetes writes them.
