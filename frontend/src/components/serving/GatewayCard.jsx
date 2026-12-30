@@ -24,13 +24,29 @@ const splitDimFor = (key) => SPLIT_DIMS.find((d) => d.key === key) || SPLIT_DIMS
 // The latencies come from counters that never forget.
 const SINCE_START = "Over all requests since the gateway's pods started, not only the last ones.";
 
+const whenOf = (recent) => (recent.minutes >= 60 ? 'last hour' : `last ${recent.minutes} min`);
+
+// latencyTile is a p95 of the last hour, or since the start while the gateway
+// was not watched for long enough.
+function latencyTile({ name, tip, digits, key, timed, gateway }) {
+  const { recent } = gateway;
+  const value = (recent ?? gateway)[key];
+  const n = recent?.[timed] ?? 0;
+  return {
+    // LiteLLM reports its own part for only some requests.
+    note: recent && n > 0 && n < recent.totalRequests / 2 ? `timed in ${n} of ${recent.totalRequests}` : null,
+    label: `${name}, ${recent ? whenOf(recent) : 'since start'}`,
+    tip: `${tip} ${recent ? `Estimated from the histogram of all replicas; timed in ${n} of ${recent.totalRequests} requests.` : `Worst replica and model. ${SINCE_START}`}`,
+    value: value == null ? 'n/a' : `${value.toFixed(digits)}s`,
+  };
+}
+
 // errorTile is the share of requests that failed lately. The counters of the
 // gateway go back to the start of its pods, which says little about now.
 function errorTile({ recent }) {
   if (!recent) return { label: 'Failed lately', tip: 'Shown a few minutes after this app starts to watch the gateway.', value: 'n/a' };
-  const when = recent.minutes >= 60 ? 'last hour' : `last ${recent.minutes} min`;
   return {
-    label: `Failed, ${when}`,
+    label: `Failed, ${whenOf(recent)}`,
     tip: `${recent.failedRequests} of ${recent.totalRequests} requests failed.`,
     value: recent.errorRatePct == null ? 'n/a' : `${recent.errorRatePct.toFixed(1)}%`,
     warn: (recent.errorRatePct ?? 0) >= 5,
@@ -74,8 +90,8 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
     { label: 'Queued', tip: 'Requests held in the gateway admission queue, waiting to be forwarded to a backend. Consistently > 0 means backends can\'t keep up.', value: gateway.admissionQueued, num: true, warn: (gateway.admissionQueued ?? 0) > 0 },
     { label: '503 rejections', tip: 'Requests rejected with HTTP 503 by the gateway admission control (rate/limit exceeded).', value: gateway.admissionRejected, num: true, warn: (gateway.admissionRejected ?? 0) > 0 },
     errorTile(gateway),
-    { label: 'E2E p95 (all)', tip: `95th-percentile end-to-end request latency (model inference + gateway). Worst case across replicas. ${SINCE_START}`, value: gateway.e2eP95Seconds != null ? `${gateway.e2eP95Seconds.toFixed(2)}s` : 'n/a' },
-    { label: 'Overhead p95 (all)', tip: `95th-percentile time the gateway itself spent processing a request (routing/auth/billing), excluding model inference. High values point at the gateway, not the model. ${SINCE_START}`, value: gateway.overheadP95Seconds != null ? `${gateway.overheadP95Seconds.toFixed(3)}s` : 'n/a' },
+    latencyTile({ name: 'E2E p95', tip: '95% of the requests took this long or less, model and gateway together.', digits: 2, key: 'e2eP95Seconds', timed: 'e2eRequests', gateway }),
+    latencyTile({ name: 'Overhead p95', tip: 'The time the gateway itself spent on a request (routing, keys, billing), without the model. High values point at the gateway, not the model.', digits: 3, key: 'overheadP95Seconds', timed: 'overheadRequests', gateway }),
     { label: 'Requests/s', tip: 'Gateway-wide request rate, derived from counter diffs between probes.', value: gateway.requestsPerSec != null ? gateway.requestsPerSec.toFixed(1) : 'n/a' },
   ];
 
@@ -96,8 +112,8 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
         <span className="text-sm font-semibold text-purple-800">LiteLLM Gateway</span>
         <Badge variant="outline" className="text-[11px]">{gateway.pods} replica{gateway.pods === 1 ? '' : 's'}</Badge>
         {gateway.spend != null && (
-          <Badge variant="secondary" className="text-[11px]" title="Cumulative spend attributed by the gateway (USD)">
-            ${gateway.spend.toFixed(2)}
+          <Badge variant="secondary" className="text-[11px]" title="Spend counted by the gateway since its pods started (USD). Usage by day is below.">
+            ${gateway.spend.toFixed(2)} since start
           </Badge>
         )}
       </div>
@@ -109,6 +125,7 @@ export function GatewayCard({ gateway, view = 'apps', onViewChange, split = 'app
               <span className="cursor-help border-b border-dotted border-muted-foreground/40" title={t.tip}>{t.label}</span>
             </p>
             <p className={cn('text-base font-bold font-mono', t.warn && 'text-amber-600')}>{t.value ?? 0}</p>
+            {t.note && <p className="text-[11px] text-muted-foreground">{t.note}</p>}
           </div>
         ))}
       </div>

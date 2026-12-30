@@ -41,21 +41,30 @@ describe('GatewayPage', () => {
     expect(screen.queryByText('The gateway is not answering')).not.toBeInTheDocument();
   });
 
-  test('failures are those of the last hour, not since the pods started', async () => {
-    route({ ...gateway, errorRatePct: 12.7, recent: { minutes: 60, totalRequests: 400, failedRequests: 2, errorRatePct: 0.5, models: [] } });
+  test('failures and latencies are those of the last hour, not since the pods started', async () => {
+    route({ ...gateway, errorRatePct: 12.7, e2eP95Seconds: 55, overheadP95Seconds: 9.75, recent: { minutes: 60, totalRequests: 400, failedRequests: 2, errorRatePct: 0.5, e2eP95Seconds: 4.2, overheadP95Seconds: 0.031, e2eRequests: 390, overheadRequests: 12, models: [] } });
     const { unmount } = render(<GatewayPage />);
     expect(await screen.findByText('Failed, last hour')).toBeInTheDocument();
-    expect(screen.getByText('Overhead p95 (all)')).toHaveAttribute('title', expect.stringContaining('since the gateway\'s pods started'));
+    expect(screen.getByText('E2E p95, last hour')).toHaveAttribute('title', expect.stringContaining('timed in 390 of 400 requests'));
+    expect(screen.getByText('4.20s')).toBeInTheDocument();
+    expect(screen.getByText('0.031s')).toBeInTheDocument();
+    expect(screen.getByText('timed in 12 of 400')).toBeInTheDocument();
+    expect(screen.queryByText('timed in 390 of 400')).not.toBeInTheDocument();
+    expect(screen.queryByText('55.00s')).not.toBeInTheDocument();
+    expect(screen.getByText('$12.50 since start')).toBeInTheDocument();
     expect(screen.getByText('0.5%')).toBeInTheDocument();
     expect(screen.queryByText('12.7%')).not.toBeInTheDocument();
     unmount();
     route({ ...gateway, recent: { minutes: 7, totalRequests: 0, failedRequests: 0, models: [] } });
     const second = render(<GatewayPage />);
     expect(await screen.findByText('Failed, last 7 min')).toBeInTheDocument();
+    expect(screen.getByText('E2E p95, last 7 min')).toBeInTheDocument();
     second.unmount();
-    route(gateway);
+    route({ ...gateway, overheadP95Seconds: 9.75 });
     render(<GatewayPage />);
     expect(await screen.findByText('Failed lately')).toBeInTheDocument();
+    expect(screen.getByText('Overhead p95, since start')).toHaveAttribute('title', expect.stringContaining('since the gateway\'s pods started'));
+    expect(screen.getByText('9.750s')).toBeInTheDocument();
   });
 
   test('shows the gateway card; the split is a URL param', async () => {

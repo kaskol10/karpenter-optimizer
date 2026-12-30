@@ -351,3 +351,36 @@ func (m *Metrics) BucketGroupValues(name string, keys ...string) []BucketGroupSt
 	}
 	return out
 }
+
+// HistogramBuckets returns the cumulative count of each bucket of a histogram,
+// by its upper bound, all label variants added up. Two readings can be
+// subtracted, to know the quantile of what came in between: see
+// BucketsQuantile. nil when the metric is not there.
+func (m *Metrics) HistogramBuckets(name string) map[float64]float64 {
+	var out map[float64]float64
+	for _, s := range m.samples {
+		if s.name != name+"_bucket" {
+			continue
+		}
+		if le, ok := leFromLabels(s.labels); ok {
+			if out == nil {
+				out = map[float64]float64{}
+			}
+			out[le] += s.value
+		}
+	}
+	return out
+}
+
+// BucketsQuantile estimates a quantile from cumulative bucket counts by upper
+// bound. ok is false when they hold nothing.
+func BucketsQuantile(buckets map[float64]float64, q float64) (float64, bool) {
+	if len(buckets) == 0 {
+		return 0, false
+	}
+	h := &histogram{buckets: make([]bucket, 0, len(buckets))}
+	for le, n := range buckets {
+		h.buckets = append(h.buckets, bucket{le: le, count: n})
+	}
+	return histogramVariantQuantile(h, q)
+}

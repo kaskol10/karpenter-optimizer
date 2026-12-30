@@ -657,6 +657,13 @@ func inferenceText(pods []llmhealth.PodHealth, gateway *litellm.GatewayHealth, m
 			for _, m := range failing[:min(len(failing), maxNames)] {
 				fmt.Fprintf(&b, ", %d of %d to %s", m.FailedRequests, m.TotalRequests, m.Model)
 			}
+			if r.E2EP95Seconds != nil {
+				fmt.Fprintf(&b, "; 95%% of the %d that were timed took up to %.1f s", r.E2ERequests, *r.E2EP95Seconds)
+				if r.OverheadP95Seconds != nil {
+					fmt.Fprintf(&b, ", the gateway's own part up to %.2f s in the %d where it was timed", *r.OverheadP95Seconds, r.OverheadRequests)
+				}
+				b.WriteString(" (estimated from buckets)")
+			}
 		}
 		b.WriteString(".\n")
 	}
