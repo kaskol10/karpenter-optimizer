@@ -21,7 +21,7 @@ describe('ModelRow', () => {
     renderRow({ cost: modelCost(llama.replicas) });
     expect(screen.getByText('≈$1.24')).toBeInTheDocument();
     expect(screen.getByText('6.4× hosted $0.20')).toHaveClass('text-amber-700');
-    fireEvent.click(screen.getByRole('button', { name: 'What is Per 1M tok?' }));
+    fireEvent.click(screen.getByRole('button', { name: 'What is Per 1M tok, now?' }));
     expect(screen.getByText(/25% of the node’s GPUs × g6e.12xlarge at \$10.00\/h/)).toBeInTheDocument();
   });
 
@@ -45,12 +45,25 @@ describe('ModelRow', () => {
     expect(screen.getByText('hosted $0.13/$0.39')).toBeInTheDocument();
   });
 
+  test('the last 7 days count and say what they cost; nothing is shown while they are read', () => {
+    const week = { cost: 200, costPerMTok: 0.3, replicaHours: 80, inputTokens: 6e8, cachedTokens: 0, outputTokens: 6e7, requests: 100 };
+    const cost = { ...modelCost(llama.replicas, week), hosted: null };
+    const { unmount } = renderRow({ cost });
+    expect(screen.getByText('≈$0.30')).toBeInTheDocument();
+    expect(screen.getByText('$200 in 7 days')).toBeInTheDocument();
+    expect(screen.getByText('Per 1M tok, 7d')).toBeInTheDocument();
+    unmount();
+    renderRow({ cost: { ...cost, loading: true } });
+    expect(screen.getByText('…')).toBeInTheDocument();
+    expect(screen.queryByText('≈$0.30')).not.toBeInTheDocument();
+  });
+
   test('no prices at all: no cost column', () => {
     const pods = llama.replicas.map((p) => ({ ...p, cost: null, hostedPrice: null }));
     renderRow({ cost: modelCost(pods) });
-    expect(screen.queryByText('Per 1M tok')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Per 1M tok/)).not.toBeInTheDocument();
     renderRow();
-    expect(screen.queryByText('Per 1M tok')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Per 1M tok/)).not.toBeInTheDocument();
   });
 
   test('headroom label and explanation', () => {

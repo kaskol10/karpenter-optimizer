@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { formatMoney, modelCost, comparison, costInputsText } from './servingCost';
+import { formatMoney, modelCost, comparison, costInputsText, weekOf } from './servingCost';
 import { servingPods } from '../test/fixtures';
 
 const llama = [servingPods.r1, servingPods.r2, servingPods.r3];
@@ -122,5 +122,37 @@ describe('costInputsText', () => {
   test('explains why nothing is shown', () => {
     expect(costInputsText(null)).toMatch(/Not every replica could be priced/);
     expect(costInputsText({ unknown: 'unpriced' })).toMatch(/Not every replica could be priced/);
+  });
+});
+
+describe('the last 7 days', () => {
+  const [pod] = llama;
+  const entry = { namespace: pod.namespace, model: pod.model, replicaHours: 80, inputTokens: 90e6, cachedTokens: 45e6, outputTokens: 10e6, requests: 5000, cost: 200, costPerMTok: 2 };
+
+  test('count instead of the tokens of this moment', () => {
+    const quiet = llama.map((p) => ({ ...p, tokensPerSec: 0.1 }));
+    const cost = modelCost(quiet, weekOf([entry], quiet));
+    expect(cost.perMTok).toBeCloseTo(2);
+    expect(cost.hosted.promptShare).toBeCloseTo(0.9);
+    const text = costInputsText(cost);
+    expect(text).toContain('Last 7 days: $200 for 80 hours of its servers, at the price of now.');
+    expect(text).toContain('90.0M input tokens, 50% of them from the prefix cache, and 10.0M output tokens.');
+    expect(text).toContain('5,000 requests, $0.040 each.');
+    expect(text).toContain('all at the full price');
+    expect(modelCost(quiet).perMTok).toBeGreaterThan(1000);
+    expect(costInputsText(modelCost(quiet))).toContain('Over days it needs Prometheus');
+  });
+
+  test('a model in two namespaces is added up, and needs both', () => {
+    const two = [pod, { ...pod, namespace: 'other' }];
+    expect(weekOf([entry], two)).toBeNull();
+    expect(weekOf([entry, { ...entry, namespace: 'other', inputTokens: 290e6 }], two)).toMatchObject({ cost: 400, costPerMTok: 1 });
+    expect(weekOf([{ ...entry, cost: undefined }], [pod])).toBeNull();
+  });
+
+  test('a week without tokens is no traffic; a server that counts none is not idle', () => {
+    const none = weekOf([{ ...entry, inputTokens: 0, outputTokens: 0 }], [pod]);
+    expect(modelCost([pod], none)).toMatchObject({ perMTok: null, unknown: 'no-traffic' });
+    expect(modelCost([{ ...pod, tokensPerSec: undefined }]).unknown).toBe('no-counters');
   });
 });

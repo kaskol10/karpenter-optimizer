@@ -1,0 +1,81 @@
+package usage
+
+import (
+	"context"
+	"fmt"
+	"sort"
+)
+
+// ModelTokenDays is how far back ModelTokens reads.
+const ModelTokenDays = 7
+
+// ModelTokens is what the servers (vLLM, SGLang) of one model did.
+type ModelTokens struct {
+	Namespace string `json:"namespace"`
+	Model     string `json:"model"`
+	Days      int    `json:"days"` // on which a server ran, days being 24 h back from now
+	// ReplicaHours is how long its servers ran, added up, to 5 minutes.
+	ReplicaHours float64 `json:"replicaHours"`
+	InputTokens  float64 `json:"inputTokens"`
+	// CachedTokens are the input tokens the server had in its prefix cache.
+	CachedTokens float64 `json:"cachedTokens"`
+	OutputTokens float64 `json:"outputTokens"`
+	Requests     float64 `json:"requests"`
+}
+
+// ModelTokens reads the counters of the model servers over the last days, a
+// day at a time, so that Prometheus never holds a week of samples.
+func (p *Prometheus) ModelTokens(ctx context.Context) ([]ModelTokens, error) {
+	increase := func(names string) string {
+		return `sum by (namespace, model_name) (increase({__name__=~"` + names + `"}[1d]%s))`
+	}
+	queries := []struct {
+		query string
+		add   func(*ModelTokens, float64)
+	}{
+		// A server has one series per engine and stage: it counts once.
+		{`sum by (namespace, model_name) (count_over_time((max by (namespace, pod, model_name) ({__name__=~"(vllm|sglang):prompt_tokens_total"}))[1d:5m]%s)) / 12`, func(m *ModelTokens, v float64) {
+			m.ReplicaHours += v
+			m.Days++
+		}},
+		{increase("(vllm|sglang):prompt_tokens_total"), func(m *ModelTokens, v float64) { m.InputTokens += v }},
+		{increase("vllm:prompt_tokens_cached_total|sglang:cached_tokens_total"), func(m *ModelTokens, v float64) { m.CachedTokens += v }},
+		{increase("(vllm|sglang):generation_tokens_total"), func(m *ModelTokens, v float64) { m.OutputTokens += v }},
+		{increase("vllm:request_success_total|sglang:num_requests_total"), func(m *ModelTokens, v float64) { m.Requests += v }},
+	}
+	type key struct{ namespace, model string }
+	models := map[key]*ModelTokens{}
+	for ago := range ModelTokenDays {
+		offset := ""
+		if ago > 0 {
+			offset = fmt.Sprintf(" offset %dd", ago)
+		}
+		for _, q := range queries {
+			samples, err := p.query(ctx, fmt.Sprintf(q.query, offset))
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range samples {
+				k := key{s.Metric["namespace"], s.Metric["model_name"]}
+				if k.model == "" || s.Value < 0 {
+					continue
+				}
+				if models[k] == nil {
+					models[k] = &ModelTokens{Namespace: k.namespace, Model: k.model}
+				}
+				q.add(models[k], s.Value)
+			}
+		}
+	}
+	out := make([]ModelTokens, 0, len(models))
+	for _, m := range models {
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Namespace != out[j].Namespace {
+			return out[i].Namespace < out[j].Namespace
+		}
+		return out[i].Model < out[j].Model
+	})
+	return out, nil
+}

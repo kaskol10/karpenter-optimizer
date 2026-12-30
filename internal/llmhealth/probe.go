@@ -69,7 +69,7 @@ type PodHealth struct {
 	// a server is under memory pressure now.
 	PreemptionsRecent *int64   `json:"preemptionsRecent,omitempty"`
 	TokensPerSec      *float64 `json:"tokensPerSec,omitempty"`   // input+output, from counter diffs
-	RequestsPerSec    *float64 `json:"requestsPerSec,omitempty"` // from num_requests_total diffs
+	RequestsPerSec    *float64 `json:"requestsPerSec,omitempty"` // from counter diffs
 	// PromptTokensPerSec and GenerationTokensPerSec split TokensPerSec into
 	// input and output, which hosted APIs price differently. Each is nil when
 	// its counter is missing or on the first sample.
@@ -369,7 +369,10 @@ func (p *Prober) updateRates(h *PodHealth, samples []promSample) {
 	_, counters, _ := splitSamples(samples)
 	prompt, hasPrompt := counterValue(counters, "prompt_tokens_total")
 	gen, hasGen := counterValue(counters, "generation_tokens_total")
-	requests, hasRequests := counterValue(counters, "num_requests_total")
+	requests, hasRequests := counterValue(counters, "num_requests_total") // SGLang
+	if !hasRequests {
+		requests, hasRequests = counterValue(counters, "request_success_total") // vLLM, by finish reason
+	}
 	if !hasPrompt && !hasGen && !hasRequests {
 		return
 	}

@@ -169,6 +169,8 @@ type Server struct {
 	traffic *trafficHistory
 	// gpuHistory is how much the GPUs worked by hour; nil without PROMETHEUS_URL.
 	gpuHistory *gpuHistory
+	// modelTokens is what the model servers did; nil without PROMETHEUS_URL.
+	modelTokens *modelTokenHistory
 }
 
 // learningAgent returns the process-wide LearningAgent, constructing it (once)
@@ -302,6 +304,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.usageHistory = &usageHistory{reader: prom, store: newUsageDayStore(cfg)}
 		server.traffic = &trafficHistory{reader: prom}
 		server.gpuHistory = &gpuHistory{reader: prom}
+		server.modelTokens = &modelTokenHistory{reader: prom}
 	}
 	if k8sClient != nil && server.placementWindow > 0 {
 		server.placementHistory = placementhistory.New(server.placementWindow, placementKeyEvery)
