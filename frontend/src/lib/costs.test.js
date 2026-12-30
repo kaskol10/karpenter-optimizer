@@ -22,6 +22,7 @@ describe('costs', () => {
     expect(tilesOf({ ...data, freeRoom: [{ nodePool: '', costPerMonth: 3 }] }, 'gone').at(-1).label).toBe('Free room, nodes without a NodePool');
     const groups = tilesOf({ ...data, namespaces: [], freeRoom: [{ nodePool: 'gpu', costPerMonth: 3 }, { nodePool: '', nodeGroup: 'gpu', costPerMonth: 2 }] }, '');
     expect(groups.map((t) => t.label)).toEqual(['Free room, gpu', 'Free room, node group gpu']);
+    expect(groups.map((t) => t.short)).toEqual(['gpu', 'gpu']);
     expect(new Set(groups.map((t) => t.id)).size).toBe(2);
   });
 

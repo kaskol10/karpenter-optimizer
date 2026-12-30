@@ -55,6 +55,7 @@ function Tile({ tile, money, onOpen }) {
     tile.gpuIdle > 0 && `${percent(tile.gpuIdle, tile.value)} for GPUs that did nothing`,
     tile.unmeasured > 0 && `${percent(tile.unmeasured, tile.value)} not measured`,
   ].filter(Boolean).join(', ');
+  const amount = h >= 46;
   const Box = onOpen ? 'button' : 'div';
   return (
     <Box
@@ -77,8 +78,8 @@ function Tile({ tile, money, onOpen }) {
       )}
       {named(tile) && (
         <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] rounded-sm bg-card/90 px-1.5 py-0.5 text-xs leading-tight text-foreground">
-          <span className="block truncate font-medium">{tile.label}</span>
-          {h >= 46 && <span className="block truncate tabular-nums">{money(tile.value)}</span>}
+          <span className="block truncate font-medium">{tile.short ? `${tile.short}${amount ? '' : ', free'}` : tile.label}</span>
+          {amount && <span className="block truncate tabular-nums">{money(tile.value)}{tile.short && ' free'}</span>}
         </span>
       )}
     </Box>
@@ -253,7 +254,7 @@ export default function CostsPage({ onOpenPath }) {
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            Each box is as large as {inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.{!picked && ' Select a namespace to see its workloads.'}
+            Each box is as large as {inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.{!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{!picked && ' Select a namespace to see its workloads.'}
           </p>
           {heavy && (
             <div className="flex gap-1 pt-1" role="group" aria-label="What the boxes show">

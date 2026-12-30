@@ -35,7 +35,7 @@ describe('CostsPage', () => {
       'Really used$50.0025%', 'Requested, not used$90.0045%', 'Free room on nodes$55.0028%', 'Volumes no pod uses$5.003%',
     ]);
     expect(screen.getByRole('button', { name: 'shop, $105.00 a month, 29% really used' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Free room, general, $55.00 a month' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Free room, general, $55.00 a month' })).toHaveTextContent('general$55.00 free');
     expect(names()).toEqual(['web', 'metrics', 'orders-db']);
     expect(screen.getByText(/For 1 node the hourly price is an estimate too/)).toBeInTheDocument();
   });
