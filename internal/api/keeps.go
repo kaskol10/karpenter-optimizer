@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"time"
 )
 
 // keepsMost is how many workloads are tried one by one, those that cost the
@@ -31,8 +32,10 @@ func withoutJobs(nodes []TopologyNode) map[string][2]float64 {
 // for the quiet ones together: the nodes whose pods would fit on the others
 // without it, on top of those that could go already. Same rules and limits as
 // nodesToSpare. A job that runs for a minute can fill the last room there is, and
-// the answer would change every other minute, so jobs are left out.
+// the answer would change every other minute, so jobs are left out, and so are nodes
+// that started in the last day.
 func attachKeeps(r *CostReport, nodes []TopologyNode) {
+	nodes, _ = lastingNodes(nodes, time.Now())
 	jobs := withoutJobs(nodes)
 	looked, now := nodesToSpare(nodes, jobs)
 	if looked == 0 {

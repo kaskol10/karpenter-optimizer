@@ -47,8 +47,8 @@ func TestRightSizeText(t *testing.T) {
 	}
 	wantAll(t, rightSizeText(r, "shop", "nope", "$", noLink), "Nothing to change was found for shop/nope", "Namespaces with something to change: data, shop.")
 
-	r.SpareAfter = NodesToSpare{}
-	wantAll(t, rightSizeText(r, "", "", "$", noLink), "the pods of 1 node fit on the others, but with requests that fit the measured use no node could go")
+	r.SpareAfter, r.NewNodes = NodesToSpare{}, 2
+	wantAll(t, rightSizeText(r, "", "", "$", noLink), "started in the last 24 hours are left out of the nodes that could go, as they may leave by themselves: 2.", "the pods of 1 node fit on the others, but with requests that fit the measured use no node could go")
 
 	for i := range mcpMaxLines + 1 {
 		r.Workloads = append(r.Workloads, WorkloadFit{Namespace: "many", Name: fmt.Sprint(i), Raise: true})

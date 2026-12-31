@@ -125,10 +125,12 @@ type RequestReport struct {
 	SpareAfter NodesToSpare `json:"spareAfter"`
 	// Pools is the NodePools that other nodes could hold for less once the
 	// requests fit, the largest saving first.
-	Pools    []FittedPool `json:"pools"`
-	Nodes    int          `json:"nodes"` // the nodes that were looked at
-	Currency string       `json:"currency"`
-	Days     int          `json:"days"` // whole days read so far
+	Pools []FittedPool `json:"pools"`
+	Nodes int          `json:"nodes"` // the nodes that were looked at
+	// NewNodes is the nodes left out because they started in the last day.
+	NewNodes int    `json:"newNodes,omitempty"`
+	Currency string `json:"currency"`
+	Days     int    `json:"days"` // whole days read so far
 	// Since is the oldest reading; empty when it is not known.
 	Since string `json:"since,omitempty"`
 	// Loading is true until every day has been read once; the suggestions can
@@ -481,9 +483,11 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 		}
 		return a.Namespace+"/"+a.Name < b.Namespace+"/"+b.Name
 	})
-	r.Nodes, r.SpareNow = nodesToSpare(nodes, jobs)
-	_, r.SpareAfter = nodesToSpare(nodes, changes)
-	r.SpareNow.Tight = tightFits(nodes, r.SpareNow.Names, jobs, changes)
+	lasting, left := lastingNodes(nodes, now)
+	r.NewNodes = left
+	r.Nodes, r.SpareNow = nodesToSpare(lasting, jobs)
+	_, r.SpareAfter = nodesToSpare(lasting, changes)
+	r.SpareNow.Tight = tightFits(lasting, r.SpareNow.Names, jobs, changes)
 	r.onNode = fitOnNodes(nodes, changes)
 	return r
 }
