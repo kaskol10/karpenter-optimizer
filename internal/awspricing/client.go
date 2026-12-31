@@ -189,7 +189,8 @@ type Client struct {
 	catalogRetryAt time.Time
 	pricingClient  *pricing.Client   // AWS SDK Pricing client (REQUIRED)
 	pricingClients []*pricing.Client // Ordered regional clients for transient-error failover
-	useGetProducts bool              // Always true - GetProducts API is the only option
+	balancers      balancerPrices
+	useGetProducts bool // Always true - GetProducts API is the only option
 }
 
 type cachedPrice struct {

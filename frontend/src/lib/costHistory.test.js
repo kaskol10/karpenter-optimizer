@@ -55,3 +55,10 @@ describe('cost history', () => {
     expect(leftOutText(days(['2025-12-30', 6.5], ['2025-12-31', 3], ['2026-01-15', 9]), now)).toBe('not compared: recorded for less than 6 hours; older; today, not over yet');
   });
 });
+
+test('a load balancer that moved', () => {
+  const m = { kind: 'balancers', namespace: 'gateway', name: 'public', before: 0, after: 18, change: 18, unitsBefore: 0, unitsAfter: 1 };
+  expect(moveName(m)).toBe('Load balancer, public');
+  expect(moveReason(m)).toBe('new');
+  expect(moveReason({ ...m, before: 9, change: 9, unitsBefore: 1 })).toBe('the price changed');
+});

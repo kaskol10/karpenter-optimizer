@@ -83,6 +83,24 @@ func (r *Recommender) VolumePrices(ctx context.Context) (map[string]float64, err
 	return p.VolumePrices(ctx)
 }
 
+// balancerPricer is a price list that also has load balancers.
+type balancerPricer interface {
+	LoadBalancerPrices(context.Context) (map[string]float64, error)
+}
+
+// ErrNoLoadBalancerPrices means the price list in use has no load balancers.
+var ErrNoLoadBalancerPrices = errors.New("the price list in use has no load balancers")
+
+// LoadBalancerPrices is the price of an hour of a load balancer, by type, in
+// Currency.
+func (r *Recommender) LoadBalancerPrices(ctx context.Context) (map[string]float64, error) {
+	p, ok := r.prices.(balancerPricer)
+	if !ok {
+		return nil, ErrNoLoadBalancerPrices
+	}
+	return p.LoadBalancerPrices(ctx)
+}
+
 // spotOffers is the Spot market (spotmarket.Market); nil when not configured.
 type spotOffers interface {
 	Lookup(instanceType string) (spotmarket.Offer, bool)

@@ -122,9 +122,12 @@ type WorkloadCost struct {
 // pod mounts.
 type NamespaceCost struct {
 	CostSplit
-	Name                  string         `json:"name"`
-	UnusedVolumes         int            `json:"unusedVolumes"`
-	UnusedVolumesPerMonth float64        `json:"unusedVolumesPerMonth"` // not in the split
+	Name                  string  `json:"name"`
+	UnusedVolumes         int     `json:"unusedVolumes"`
+	UnusedVolumesPerMonth float64 `json:"unusedVolumesPerMonth"` // not in the split
+	// LoadBalancers have a price, and are not in the split either.
+	LoadBalancers         int            `json:"loadBalancers,omitempty"`
+	LoadBalancersPerMonth float64        `json:"loadBalancersPerMonth,omitempty"`
 	Workloads             []WorkloadCost `json:"workloads"`
 }
 
@@ -169,20 +172,23 @@ func spotGuess(nodes int, cost, total float64) *SpotGuess {
 
 // CostReport is a month of the cluster at its current size, by who holds it.
 // CostPerMonth = the namespaces + free room + volumes no pod mounts +
-// UnsplitPerMonth.
+// load balancers + UnsplitPerMonth.
 type CostReport struct {
-	CostSplit                        // CostPerMonth is everything; the parts are the workloads'
-	Currency              string     `json:"currency"`
-	NodesPerMonth         float64    `json:"nodesPerMonth"`
-	StoragePerMonth       float64    `json:"storagePerMonth"`
-	FreePerMonth          float64    `json:"freePerMonth"`
-	UnusedVolumesPerMonth float64    `json:"unusedVolumesPerMonth"`
-	UnsplitPerMonth       float64    `json:"unsplitPerMonth"` // nodes of unknown size
-	Nodes                 int        `json:"nodes"`
-	UnpricedNodes         int        `json:"unpricedNodes"`
-	UnpricedVolumes       int        `json:"unpricedVolumes"`
-	EstimatedPriceNodes   int        `json:"estimatedPriceNodes"` // price is not a list or market price
-	SpotGuess             *SpotGuess `json:"spotGuess,omitempty"`
+	CostSplit                     // CostPerMonth is everything; the parts are the workloads'
+	Currency              string  `json:"currency"`
+	NodesPerMonth         float64 `json:"nodesPerMonth"`
+	StoragePerMonth       float64 `json:"storagePerMonth"`
+	FreePerMonth          float64 `json:"freePerMonth"`
+	UnusedVolumesPerMonth float64 `json:"unusedVolumesPerMonth"`
+	UnsplitPerMonth       float64 `json:"unsplitPerMonth"` // nodes of unknown size
+	// LoadBalancersPerMonth is their price per hour; traffic is not in it.
+	LoadBalancersPerMonth float64            `json:"loadBalancersPerMonth"`
+	LoadBalancers         []LoadBalancerCost `json:"loadBalancers,omitempty"`
+	Nodes                 int                `json:"nodes"`
+	UnpricedNodes         int                `json:"unpricedNodes"`
+	UnpricedVolumes       int                `json:"unpricedVolumes"`
+	EstimatedPriceNodes   int                `json:"estimatedPriceNodes"` // price is not a list or market price
+	SpotGuess             *SpotGuess         `json:"spotGuess,omitempty"`
 	// NewNodes started in the last 24 hours, and NewNodesPerMonth is what they
 	// count for in NodesPerMonth, as if they ran all month.
 	NewNodes         int     `json:"newNodes"`
@@ -305,8 +311,17 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 		storage    *StorageReport
 		storageErr error
 		snap       *usage.Snapshot
+
+		balancers      []kubernetes.LoadBalancer
+		balancerPrices map[string]float64
+		balancerNotes  []string
+		balancerErr    error
 	)
-	wg.Add(2)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		balancers, balancerPrices, balancerNotes, balancerErr = s.loadBalancers(ctx)
+	}()
 	go func() {
 		defer wg.Done()
 		storage, storageErr = s.storageReport(ctx)
@@ -330,6 +345,8 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	attachTopologyUsage(nodes, snap)
 
 	r := buildCosts(nodes, storage)
+	addLoadBalancers(r, balancers, balancerPrices)
+	r.Notes = append(r.Notes, balancerNotes...)
 	if r.SpotGuess != nil {
 		r.SpotGuess.MarketOff = s.spotMarket == nil
 	}
@@ -366,7 +383,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	} else {
 		r.Notes = append(r.Notes, storage.Notes...)
 		r.PricesLoading = storage.PricesLoading
-		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0
+		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0 && balancerErr == nil
 	}
 	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && !trafficLoading && !hoursLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()

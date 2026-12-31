@@ -37,6 +37,13 @@ rules:
   - apiGroups: ["storage.k8s.io"]
     resources: ["storageclasses"]
     verbs: ["get", "list", "watch"]
+  # Read Services and Ingresses, for what their load balancers cost
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
   # Read workloads: Deployments, StatefulSets, DaemonSets
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "daemonsets"]

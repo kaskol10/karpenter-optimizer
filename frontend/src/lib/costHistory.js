@@ -1,10 +1,11 @@
 // Helpers for "What changed" on the Costs page (GET /costs/history).
 
-const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'] };
+const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'], balancers: ['load balancer', 'load balancers'] };
 
 export function moveName(m) {
   if (m.kind === 'free') return `Free room, ${m.name || 'nodes without a NodePool'}`;
   if (m.kind === 'volumes') return 'Volumes no pod uses';
+  if (m.kind === 'balancers') return `Load balancer, ${m.name}`;
   if (m.kind === 'unsplit') return 'Nodes of unknown size';
   return m.name;
 }
@@ -25,6 +26,7 @@ export function moveReason(m) {
   const more = m.change > 0;
   if (m.kind === 'free') return `as many nodes, pods hold ${more ? 'less' : 'more'} of them or the price changed`;
   if (m.kind === 'volumes') return `as many volumes, ${more ? 'larger' : 'smaller'} ones`;
+  if (m.kind === 'balancers') return 'the price changed';
   return `as many pods, each ${more ? 'holds more or costs more' : 'holds less or costs less'}`;
 }
 

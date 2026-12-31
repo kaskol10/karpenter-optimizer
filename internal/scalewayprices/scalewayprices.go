@@ -71,6 +71,12 @@ type Catalog struct {
 	volumesAt    time.Time
 	volumesRetry time.Time
 	volumesErr   error
+
+	balancerMu     sync.Mutex // held while reading
+	balancers      map[string]float64
+	balancersAt    time.Time
+	balancersRetry time.Time
+	balancersErr   error
 }
 
 // New returns the catalogue of a zone such as "fr-par-2".
