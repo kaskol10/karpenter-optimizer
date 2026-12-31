@@ -73,6 +73,12 @@ type PoolAverage struct {
 	Nodes float64 `json:"nodes"`
 	From  string  `json:"from"` // UTC day
 	To    string  `json:"to"`
+	// Some is set when only some of the nodes of now came in the last day. The
+	// others stay, so the nodes that would hold the pods are needed all month.
+	Some bool `json:"some,omitempty"`
+	// SavePerMonth and SavePercent are the saving for that average.
+	SavePerMonth float64 `json:"savePerMonth"`
+	SavePercent  float64 `json:"savePercent"`
 }
 
 const (
@@ -288,7 +294,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 		// An unpriced node counts as $0 in the current cost, so no saving can be
 		// claimed against it.
 		hasRecommendation := found && !currentCostUnknown && currentCost > 0 &&
-			(currentCost-bestCost)/currentCost*100 >= minSavingsPercent
+			(currentCost-bestCost)/currentCost*100 >= MinSavingsPercent
 		var costSavings, costSavingsPercent float64
 		var reasoning string
 
@@ -341,7 +347,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			case best.fewTypes != "":
 				reasoning += "The list of instance types could not be read. None of the few common ones that were compared is clearly cheaper."
 			default:
-				reasoning += fmt.Sprintf("No instance type the NodePool allows is at least %.0f%% cheaper.", minSavingsPercent)
+				reasoning += fmt.Sprintf("No instance type the NodePool allows is at least %.0f%% cheaper.", MinSavingsPercent)
 			}
 			if nearlyEmpty {
 				what := "the nodes themselves, if their pods"
@@ -394,7 +400,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			FewTypes:                 best.fewTypes,
 		}
 		// bestCost is the current cost without a recommendation.
-		if more != nil && !currentCostUnknown && currentCost > 0 && (bestCost-more.Cost)/currentCost*100 >= minSavingsPercent {
+		if more != nil && !currentCostUnknown && currentCost > 0 && (bestCost-more.Cost)/currentCost*100 >= MinSavingsPercent {
 			rec.MorePods = more
 		}
 		if hasRecommendation && spotShare > 0 {

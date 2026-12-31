@@ -18,8 +18,8 @@ const (
 	// minNodesKept keeps replicas apart: a pool is never packed on fewer nodes
 	// than this unless it already runs on fewer.
 	minNodesKept = 3
-	// minSavingsPercent is the smallest saving worth replacing nodes for.
-	minSavingsPercent = 5.0
+	// MinSavingsPercent is the smallest saving worth replacing nodes for.
+	MinSavingsPercent = 5.0
 	// alternativeMaxExtraCost is how much more than the best type another type
 	// may cost and still be listed as an alternative.
 	alternativeMaxExtraCost = 1.15
