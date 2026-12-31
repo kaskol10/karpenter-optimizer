@@ -849,20 +849,23 @@ func busyText(percentage float64) string {
 func savingItems(in attentionInput) []AttentionItem {
 	var items []AttentionItem
 	for _, r := range in.savings {
-		if !r.HasRecommendation || len(r.RecommendedInstanceTypes) == 0 {
+		if !r.HasRecommendation || len(r.RecommendedInstanceTypes) == 0 || r.Average != nil && savesPerMonth(r) < minSaving {
 			continue
 		}
 		evidence := []string{
 			fmt.Sprintf("Its pods request %s of the CPU and %s of the memory.", percent(r.CurrentCPUUsed, r.CurrentCPUCapacity), percent(r.CurrentMemoryUsed, r.CurrentMemoryCapacity)),
 			fmt.Sprintf("%d × %s would hold them, instead of %s.", r.RecommendedNodes, r.RecommendedInstanceTypes[0], strings.Join(r.CurrentInstanceTypes, ", ")),
 		}
+		if note := averageNote(r); note != "" {
+			evidence = append(evidence, note)
+		}
 		if r.Risk != "" {
 			evidence = append(evidence, "Risk: "+r.Risk+".")
 		}
 		items = append(items, AttentionItem{
 			ID: "saving/" + r.NodePoolName, Kind: "saving", Severity: severitySaving, Basis: basisEstimated,
-			Title:    fmt.Sprintf("NodePool %s could cost %s%s less a month (%.0f%%)", r.NodePoolName, in.currency, whole(r.CostSavings*hoursPerMonth), r.CostSavingsPercent),
-			Evidence: evidence, CostPerHour: r.CostSavings,
+			Title:    fmt.Sprintf("NodePool %s could cost %s%s less a month (%.0f%%)", r.NodePoolName, in.currency, whole(savesPerMonth(r)), r.CostSavingsPercent),
+			Evidence: evidence, CostPerHour: r.CostSavings * ranShare(r),
 			Action: "See the smaller setup", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
 		})
 	}

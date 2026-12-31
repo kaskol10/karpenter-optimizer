@@ -39,6 +39,15 @@ describe('RecommendationsPage', () => {
     expect(screen.queryByRole('button', { name: /language model/ })).not.toBeInTheDocument();
   });
 
+  test('a NodePool that comes and goes saves for the nodes it had on average', async () => {
+    const ci = { ...rec, nodePoolName: 'ci', currentNodes: 1, average: { nodes: 0.0734, from: '2026-01-01', to: '2026-01-02' } };
+    axios.get.mockResolvedValue({ data: { ...data, nodePools: [ci, rec] } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('$10.72 less a month')).toBeInTheDocument();
+    expect(screen.getByText('$156.72 less a month')).toBeInTheDocument();
+    expect(screen.getByText(/come and go: 0.073 on average from Jan 1 to Jan 2, 1 now/)).toBeInTheDocument();
+  });
+
   test('the NodePool change can be read as a diff and copied', async () => {
     axios.get.mockResolvedValue({ data });
     const user = userEvent.setup();

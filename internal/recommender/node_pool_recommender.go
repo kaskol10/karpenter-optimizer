@@ -62,6 +62,17 @@ type NodePoolCapacityRecommendation struct {
 	// MorePods is a setup clearly cheaper than the recommended one, or than the
 	// current one, for nodes that may take more pods. nil without one.
 	MorePods *MorePods `json:"-"`
+	// Average is set when the nodes come and go and there were fewer of them on
+	// the last days: what a month would save is for those, not for the nodes of
+	// now, which the rest of this is about.
+	Average *PoolAverage `json:"average,omitempty"`
+}
+
+// PoolAverage is how many nodes a NodePool had on average, both days included.
+type PoolAverage struct {
+	Nodes float64 `json:"nodes"`
+	From  string  `json:"from"` // UTC day
+	To    string  `json:"to"`
 }
 
 const (

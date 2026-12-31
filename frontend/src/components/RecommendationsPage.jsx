@@ -8,6 +8,7 @@ import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
 import { MetaLine, PricingSourceLabel } from './NodeBits';
 import { API_URL } from '../lib/api';
+import { ranText } from '../lib/costs';
 import { useCurrencyFormatter } from '../lib/currency';
 import { lineDiff } from '../lib/lineDiff';
 import { useUrlParam } from '../hooks/useUrlParam';
@@ -97,6 +98,10 @@ function PatchDiff({ patch }) {
   );
 }
 
+// savesPerMonth is for the nodes a NodePool had on average when they come and
+// go, such as those for CI jobs, and else for the nodes of now.
+const savesPerMonth = (rec) => rec.costSavings * HOURS_PER_MONTH * (rec.average ? Math.min(1, rec.average.nodes / rec.currentNodes) : 1);
+
 function RecommendationCard({ rec, explanation, focused }) {
   const currency = useCurrencyFormatter();
   const ref = useRef(null);
@@ -113,9 +118,14 @@ function RecommendationCard({ rec, explanation, focused }) {
           <Badge variant="outline">{CAPACITY[rec.capacityType] || rec.capacityType}</Badge>
         </div>
         <p className="text-emerald-700 dark:text-emerald-300">
-          <span className="text-xl font-semibold">{currency(rec.costSavings * HOURS_PER_MONTH)} less a month</span>
+          <span className="text-xl font-semibold">{currency(savesPerMonth(rec))} less a month</span>
           <span className="text-sm"> ({rec.costSavingsPercent.toFixed(0)}%)</span>
         </p>
+        {rec.average && (
+          <p className="text-sm">
+            Its nodes come and go: {Number(rec.average.nodes.toPrecision(2))} on average {ranText(rec.average)}, {rec.currentNodes} now. The amount is for that average, the table is for now.
+          </p>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         <BeforeAfter rec={rec} currency={currency} />
@@ -221,7 +231,7 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
   }
 
   const pools = data?.nodePools || [];
-  const found = pools.filter((r) => r.hasRecommendation).sort((a, b) => b.costSavings - a.costSavings);
+  const found = pools.filter((r) => r.hasRecommendation).sort((a, b) => savesPerMonth(b) - savesPerMonth(a));
   const empty = pools.filter((r) => !r.hasRecommendation && r.nearlyEmpty);
   const rest = pools.filter((r) => !r.hasRecommendation && !r.nearlyEmpty);
   const cost = data?.cost;
@@ -260,7 +270,7 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
           {data && (
             <>
               <p className="text-2xl font-semibold">
-                {cost.savings > 0 ? `${currency(cost.savings * HOURS_PER_MONTH)} less a month` : early ? 'No cheaper setup found yet' : 'No cheaper setup found'}
+                {cost.savings > 0 ? `${currency(found.reduce((sum, r) => sum + savesPerMonth(r), 0))} less a month` : early ? 'No cheaper setup found yet' : 'No cheaper setup found'}
               </p>
               {early && <p className="text-sm">The list of instance types is still being downloaded, and only a few common ones were compared. This page looks again by itself.</p>}
               <MetaLine
