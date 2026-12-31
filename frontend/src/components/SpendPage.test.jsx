@@ -38,6 +38,20 @@ describe('SpendPage', () => {
     expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01');
   });
 
+  test('no period that is longer than what is kept', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, retentionDays: 4, retentionBytes: 50 * 1024 ** 3 } });
+    const { unmount } = render(<SpendPage />);
+    expect(await screen.findByText('Days are kept for 4 days, or until all of them take 50 GB, whichever is first.')).toBeInTheDocument();
+    const periods = () => within(screen.getByRole('group', { name: 'Period' })).getAllByRole('button').map((b) => b.textContent);
+    expect(periods()).toEqual(['Today', '7 days']);
+    unmount();
+    window.history.replaceState(null, '', '/cluster/spend?days=90');
+    axios.get.mockResolvedValue({ data: { ...data, retentionDays: 1 } });
+    render(<SpendPage />);
+    expect(await screen.findByText('Days are kept for 1 day.')).toBeInTheDocument();
+    expect(periods()).toEqual(['Today', '90 days']);
+  });
+
   test('a namespace, a period and a regular expression', async () => {
     axios.get.mockResolvedValue({ data });
     const user = userEvent.setup();

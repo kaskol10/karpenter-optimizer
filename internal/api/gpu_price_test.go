@@ -18,7 +18,7 @@ func TestRecordedGPUPrice(t *testing.T) {
 	if got := s.recordedGPUPrice(); got != 0 {
 		t.Errorf("without a store = %v", got)
 	}
-	s.costHistory = costhistory.NewMemStore(30 * 24 * time.Hour)
+	s.costHistory = costhistory.NewMemStore(costhistory.DefaultRetention)
 	if got := s.recordedGPUPrice(); got != 0 {
 		t.Errorf("nothing recorded = %v", got)
 	}

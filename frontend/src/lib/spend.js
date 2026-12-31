@@ -8,6 +8,27 @@ export const PERIODS = [
   { id: '90', label: '90 days' },
 ];
 
+// periodsKept leaves out the periods that only repeat a shorter one, because
+// the history keeps fewer days. The chosen one, from a link, always stays.
+export const periodsKept = (retentionDays, chosen) => PERIODS.filter((p, i) => i === 0 || p.id === chosen || !(retentionDays > 0) || Number(PERIODS[i - 1].id) < retentionDays);
+
+const size = (bytes) => {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let v = bytes;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u += 1;
+  }
+  return `${Number(v.toFixed(1))} ${units[u]}`;
+};
+
+// keptNote says how long days are kept.
+export function keptNote(data) {
+  if (!(data.retentionDays > 0)) return '';
+  return `Days are kept for ${data.retentionDays === 1 ? '1 day' : `${data.retentionDays} days`}${data.retentionBytes > 0 ? `, or until all of them take ${size(data.retentionBytes)}, whichever is first` : ''}.`;
+}
+
 // byNamespace adds the rows up by namespace; what has none keeps its own name.
 export function byNamespace(rows) {
   const groups = new Map();

@@ -58,6 +58,10 @@ type CostSpent struct {
 	Namespaces []string `json:"namespaces"`
 	// Durable is false when a restart loses the history.
 	Durable bool `json:"durable"`
+	// RetentionDays is how many days are kept, fewer when they take more than
+	// RetentionBytes (0 is no limit).
+	RetentionDays  int   `json:"retentionDays"`
+	RetentionBytes int64 `json:"retentionBytes,omitempty"`
 }
 
 // spentFilter says which costs are asked for; all when it is empty.
@@ -213,10 +217,15 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		}
 		return
 	}
-	spent := buildSpent(rows, filter, now, days)
+	c.JSON(200, s.spent(rows, filter, now, days))
+}
+
+func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, days int) *CostSpent {
+	spent := buildSpent(rows, f, now, days)
 	spent.Currency = recommender.Currency(s.config)
 	spent.Durable = s.costHistoryDurable
-	c.JSON(200, spent)
+	spent.RetentionDays, spent.RetentionBytes = s.costRetention.Days(), s.costRetention.Bytes
+	return spent
 }
 
 // spentCSV writes a line per day and workload, so a spreadsheet can add them up
@@ -272,6 +281,9 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	b.WriteString(". That is money for those days, not a rate per month.\n")
 	if s.RecordedHours < s.Hours-1 {
 		fmt.Fprintf(&b, "Only %.0f of the %.0f hours were recorded, and nothing is added for the others: the real cost is higher.\n", s.RecordedHours, s.Hours)
+		if s.RetentionDays > 0 && len(s.Days) > s.RetentionDays {
+			fmt.Fprintf(&b, "The history only keeps %s (COST_HISTORY_RETENTION).\n", count(s.RetentionDays, "day"))
+		}
 	}
 	if len(s.Rows) == 0 {
 		b.WriteString("Nothing with a cost matches in those days.\n")

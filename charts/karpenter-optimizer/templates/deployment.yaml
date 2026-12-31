@@ -131,6 +131,14 @@ spec:
               value: {{ .Values.servingHistory.retentionHours | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.costHistory.retention }}
+            - name: COST_HISTORY_RETENTION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.costHistory.retentionSize }}
+            - name: COST_HISTORY_RETENTION_SIZE
+              value: {{ . | quote }}
+            {{- end }}
             - name: PLACEMENT_HISTORY_HOURS
               value: {{ .Values.placementHistory.hours | quote }}
             - name: PLACEMENT_HISTORY_INTERVAL_SECS

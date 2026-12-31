@@ -254,6 +254,17 @@ database:
       limits:
         memory: 512Mi
 
+# How long the cost per day is kept, behind the Spend page and "What changed" on
+# the Costs page. As in Prometheus: by time, by size, or whichever is first. The
+# oldest days are deleted for good, never today. The size counts the rows and
+# their index, about 200 bytes per workload and day: 1000 workloads for a year are
+# about 70 MB. On disk Postgres can take two or three times that.
+costHistory:
+  # 4d, 2w, 1y
+  retention: 400d
+  # 500MB, 50GB. Empty = no limit of size.
+  retentionSize: ""
+
 # Durable serving history (raw per-pod serving samples, 7d window). Reuses the
 # same CNPG instance as the gateway cost history when database.enabled is true;
 # otherwise set SERVING_HISTORY_DSN via env. When no DSN is available the

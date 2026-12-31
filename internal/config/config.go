@@ -45,6 +45,11 @@ type Config struct {
 	// CostHistoryDSN is the Postgres DSN that keeps the cost per day:
 	// COST_HISTORY_DSN, else the gateway history DSN. "" keeps it in memory.
 	CostHistoryDSN string
+	// CostHistoryRetention (4d, 2w, 1y) and CostHistoryRetentionSize (500MB,
+	// 50GB) are how long it is kept, whichever is first. "" is 400 days and no
+	// limit of size.
+	CostHistoryRetention     string
+	CostHistoryRetentionSize string
 	// Scaleway Environmental Footprint API: a secret key with the
 	// EnvironmentalImpactReadOnly permission set, the organization it
 	// belongs to and, optionally, the projects to keep (comma-separated in
@@ -157,23 +162,25 @@ func Load() *Config {
 	}
 
 	return &Config{
-		KubeconfigPath:       getEnv("KUBECONFIG", ""),
-		KubeContext:          getEnv("KUBE_CONTEXT", ""),
-		APIPort:              getEnv("PORT", "8080"),
-		LLMProvider:          llmProvider,
-		LLMURL:               llmURL,
-		LLMModel:             llmModel,
-		LLMAPIKey:            llmAPIKey,
-		LLMAWSRegion:         getEnv("LLM_AWS_REGION", ""),
-		LLMMaxTokens:         getEnvInt("LLM_MAX_TOKENS", 0),
-		LiteLLMMetricsAPIKey: getEnv("LITELLM_METRICS_API_KEY", ""),
-		GatewayHistoryDSN:    resolveGatewayHistoryDSN(),
-		ServingHistoryDSN:    resolveServingHistoryDSN(),
-		PlacementHistoryDSN:  resolvePlacementHistoryDSN(),
-		FootprintDSN:         resolveFootprintDSN(),
-		CostHistoryDSN:       resolveCostHistoryDSN(),
-		PrometheusURL:        getEnv("PROMETHEUS_URL", ""),
-		PrometheusTenant:     getEnv("PROMETHEUS_TENANT", ""),
+		KubeconfigPath:           getEnv("KUBECONFIG", ""),
+		KubeContext:              getEnv("KUBE_CONTEXT", ""),
+		APIPort:                  getEnv("PORT", "8080"),
+		LLMProvider:              llmProvider,
+		LLMURL:                   llmURL,
+		LLMModel:                 llmModel,
+		LLMAPIKey:                llmAPIKey,
+		LLMAWSRegion:             getEnv("LLM_AWS_REGION", ""),
+		LLMMaxTokens:             getEnvInt("LLM_MAX_TOKENS", 0),
+		LiteLLMMetricsAPIKey:     getEnv("LITELLM_METRICS_API_KEY", ""),
+		GatewayHistoryDSN:        resolveGatewayHistoryDSN(),
+		ServingHistoryDSN:        resolveServingHistoryDSN(),
+		PlacementHistoryDSN:      resolvePlacementHistoryDSN(),
+		FootprintDSN:             resolveFootprintDSN(),
+		CostHistoryDSN:           resolveCostHistoryDSN(),
+		CostHistoryRetention:     os.Getenv("COST_HISTORY_RETENTION"),
+		CostHistoryRetentionSize: os.Getenv("COST_HISTORY_RETENTION_SIZE"),
+		PrometheusURL:            getEnv("PROMETHEUS_URL", ""),
+		PrometheusTenant:         getEnv("PROMETHEUS_TENANT", ""),
 
 		FootprintScalewaySecretKey:      getEnv("FOOTPRINT_SCALEWAY_SECRET_KEY", ""),
 		FootprintScalewayOrganizationID: getEnv("FOOTPRINT_SCALEWAY_ORGANIZATION_ID", ""),

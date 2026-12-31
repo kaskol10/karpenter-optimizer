@@ -3,6 +3,8 @@
 package costhistory
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -10,9 +12,6 @@ import (
 
 // DayLayout is how days are written: UTC dates.
 const DayLayout = "2006-01-02"
-
-// DefaultRetention is a year and a bit, to compare a month with last year's.
-const DefaultRetention = 400 * 24 * time.Hour
 
 // Kinds of rows. Workload, Free, Volumes and Unsplit add up to the whole.
 const (
@@ -59,12 +58,12 @@ type MemStore struct {
 	mu        sync.Mutex
 	rows      map[rowKey]Row
 	last      time.Time
-	retention time.Duration
+	retention Retention
 	now       func() time.Time
 }
 
 // NewMemStore returns an empty in-memory store.
-func NewMemStore(retention time.Duration) *MemStore {
+func NewMemStore(retention Retention) *MemStore {
 	return &MemStore{rows: map[rowKey]Row{}, retention: retention, now: time.Now}
 }
 
@@ -82,13 +81,37 @@ func (m *MemStore) Add(at time.Time, rows []Row) error {
 		r.Units += have.Units
 		m.rows[k] = r
 	}
-	cutoff := m.now().UTC().Add(-m.retention).Format(DayLayout)
+	m.purge()
+	return nil
+}
+
+// purge drops the days that the retention does not keep.
+func (m *MemStore) purge() {
+	first, today := m.retention.firstDay(m.now()), m.now().UTC().Format(DayLayout)
+	sizes := map[string]int64{}
+	for k, r := range m.rows {
+		sizes[k.day] += r.bytes()
+	}
+	if m.retention.Bytes > 0 {
+		var total int64
+		days := slices.Sorted(maps.Keys(sizes))
+		for _, d := range slices.Backward(days) {
+			if total += sizes[d]; total > m.retention.Bytes && d < today {
+				first = max(first, nextDay(d))
+				break
+			}
+		}
+	}
 	for k := range m.rows {
-		if k.day < cutoff {
+		if k.day < first {
 			delete(m.rows, k)
 		}
 	}
-	return nil
+}
+
+func nextDay(d string) string {
+	t, _ := time.Parse(DayLayout, d)
+	return t.AddDate(0, 0, 1).Format(DayLayout)
 }
 
 // Last implements Store.

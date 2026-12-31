@@ -68,7 +68,7 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 		asked = append(asked, fmt.Sprintf("the workloads that match %q", find))
 		q.Set("find", find)
 	}
-	return spentText(buildSpent(rows, filter, now, days), strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
+	return spentText(s.spent(rows, filter, now, days), strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
 }
 
 func costsText(r *CostReport, h *CostHistory, namespace, currency string, link func(string) string) (string, error) {
