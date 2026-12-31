@@ -405,14 +405,6 @@ func sharePercent(part, whole float64) string {
 	return percent(part, whole)
 }
 
-// moneyText keeps cents only where they matter.
-func moneyText(currency string, v float64) string {
-	if v < 10 {
-		return fmt.Sprintf("%s%.2f", currency, v)
-	}
-	return fmt.Sprintf("%s%.0f", currency, v)
-}
-
 // poolText names the NodePool or, without Karpenter, the node group.
 func poolText(p FreeRoom) string {
 	if p.NodePool == "" && p.NodeGroup != "" {

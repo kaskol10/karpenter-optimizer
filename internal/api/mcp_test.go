@@ -222,7 +222,7 @@ func TestSavingsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, text, "Estimated saving: $73 a month, of $1460", "web: 4 nodes to 3 x m6g.xlarge, $73 less a month (10%), medium risk", "No change proposed: fine")
+	wantAll(t, text, "Estimated saving: $73 a month, of $1,460", "web: 4 nodes to 3 x m6g.xlarge, $73 less a month (10%), medium risk", "No change proposed: fine")
 	text, _ = savingsText(res, "web", "$", noLink)
 	wantAll(t, text, "Three hold it.", "Risk: medium. Fewer nodes.", "sized on their requests", "spec.x", "```yaml\n- a\n```", "pool=web")
 	text, _ = savingsText(res, "fine", "$", noLink)

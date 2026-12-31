@@ -150,11 +150,11 @@ describe('CostsPage', () => {
     const recorded = { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 1000, holders };
     axios.get.mockResolvedValue({ data: { ...data, recorded } });
     const { unmount } = render(<CostsPage />);
-    expect(await screen.findByText('$1000.00 a month, as it ran from Jan 1 to Jan 7')).toBeInTheDocument();
+    expect(await screen.findByText('$1,000 a month, as it ran from Jan 1 to Jan 7')).toBeInTheDocument();
     expect(screen.getByText(/If the nodes of now ran all month, it would be \$200\.00\./)).toBeInTheDocument();
     const map = await screen.findByRole('group', { name: 'What the boxes show' });
     expect(within(map).getByRole('button', { name: 'Jan 1 to Jan 7' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/What the cluster really ran at, \$1000\.00 a month/)).toBeInTheDocument();
+    expect(screen.getByText(/What the cluster really ran at, \$1,000 a month/)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Free room, nodes without a NodePool, $200.00 a month' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'llm, $700.00 a month' })); // gone now
     expect(screen.getByText('llm: $700.00 a month')).toBeInTheDocument();

@@ -45,7 +45,7 @@ describe('CostSummary', () => {
     const holders = [{ kind: 'workload', namespace: 'llm', name: 'big', costPerMonth: 700 }, { kind: 'free', costPerMonth: 300 }];
     axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
     render(<CostSummary onOpenPath={() => {}} />);
-    expect(await screen.findByText('$1000.00 a month, as it ran on Jan 1, nodes and volumes')).toBeInTheDocument();
+    expect(await screen.findByText('$1,000 a month, as it ran on Jan 1, nodes and volumes')).toBeInTheDocument();
     expect(screen.getByText('With the nodes that came and went. That is less than a whole week.')).toBeInTheDocument();
     expect(screen.queryByText(/Of every/)).not.toBeInTheDocument(); // that is of now
     expect(within(screen.getByRole('list', { name: 'Held the most' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['llm/big$700.00']);

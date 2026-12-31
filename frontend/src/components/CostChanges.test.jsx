@@ -33,7 +33,7 @@ describe('CostChanges', () => {
     expect(moves[1]).toHaveTextContent('Free room, general');
     expect(moves[1]).toHaveTextContent('-$20.00');
     expect(screen.getByText('Everything else together: -$2.00 a month.')).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Wed, Jan 7: $1118.00 a month, 12 hours recorded' })).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'Wed, Jan 7: $1,118 a month, 12 hours recorded' })).toBeInTheDocument();
     expect(screen.queryByText(/a restart loses it/)).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'shop' }));
     expect(open).toHaveBeenCalledWith('shop');

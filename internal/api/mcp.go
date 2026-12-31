@@ -286,7 +286,7 @@ func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, 
 		b.WriteString(".\n")
 	}
 	if n.CostPerHour != nil {
-		fmt.Fprintf(&b, "Cost: %s%.3f an hour, about %s%.0f a month (%s).\n", currency, *n.CostPerHour, currency, *n.CostPerHour*hoursPerMonth, priceBasis(n.CostSource))
+		fmt.Fprintf(&b, "Cost: %s%.3f an hour, about %s%s a month (%s).\n", currency, *n.CostPerHour, currency, whole(*n.CostPerHour*hoursPerMonth), priceBasis(n.CostSource))
 	} else {
 		b.WriteString("Cost: not known.\n")
 	}
@@ -326,7 +326,7 @@ func explainNodeText(n TopologyNode, problems []AttentionItem, currency string, 
 			fmt.Fprintf(&b, ", %.0f GPU", p.Requests.GPU)
 		}
 		if p.CostPerMonth != nil {
-			fmt.Fprintf(&b, ", holds about %s%.2f a month", currency, *p.CostPerMonth)
+			fmt.Fprintf(&b, ", holds about %s%s a month", currency, amount(*p.CostPerMonth))
 		}
 		b.WriteString("\n")
 	}
@@ -373,7 +373,7 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 		if !r.HasRecommendation && r.NearlyEmpty {
 			cost := ""
 			if !r.CurrentCostUnknown {
-				cost = fmt.Sprintf(", %s%.0f a month", currency, r.CurrentCost*hoursPerMonth)
+				cost = fmt.Sprintf(", %s%s a month", currency, whole(r.CurrentCost*hoursPerMonth))
 			}
 			empty = append(empty, fmt.Sprintf("%s (%s%s)", r.NodePoolName, count(r.CurrentNodes, "node"), cost))
 			continue
@@ -383,15 +383,15 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 			continue
 		}
 		total += r.CostSavings
-		fmt.Fprintf(&b, "- %s: %s to %d x %s, %s%.0f less a month (%.0f%%), %s risk\n", r.NodePoolName, count(r.CurrentNodes, "node"), r.RecommendedNodes,
-			strings.Join(r.RecommendedInstanceTypes, ", "), currency, r.CostSavings*hoursPerMonth, r.CostSavingsPercent, r.Risk)
+		fmt.Fprintf(&b, "- %s: %s to %d x %s, %s%s less a month (%.0f%%), %s risk\n", r.NodePoolName, count(r.CurrentNodes, "node"), r.RecommendedNodes,
+			strings.Join(r.RecommendedInstanceTypes, ", "), currency, whole(r.CostSavings*hoursPerMonth), r.CostSavingsPercent, r.Risk)
 	}
 	head := "No NodePool can run on clearly cheaper nodes.\n"
 	if res.tooEarly() {
 		head = "No clearly cheaper nodes yet: the list of instance types is still being downloaded, and only a few common ones were compared. Ask again in a minute.\n"
 	}
 	if total > 0 {
-		head = fmt.Sprintf("Estimated saving: %s%.0f a month, of %s%.0f the NodePools cost now.\n", currency, total*hoursPerMonth, currency, current*hoursPerMonth)
+		head = fmt.Sprintf("Estimated saving: %s%s a month, of %s%s the NodePools cost now.\n", currency, whole(total*hoursPerMonth), currency, whole(current*hoursPerMonth))
 	}
 	if len(empty) > 0 {
 		fmt.Fprintf(&b, "Nearly empty, and no cheaper type would help: %s. What could be saved is the nodes themselves, if their pods can run somewhere else.\n", strings.Join(empty, ", "))
@@ -409,7 +409,7 @@ func onePoolText(r recommender.NodePoolCapacityRecommendation, asOf time.Time, c
 	if !r.HasRecommendation {
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Estimated saving: %s%.0f a month. Prices: %s.\n", currency, r.CostSavings*hoursPerMonth, priceBasis(string(r.PricingSource)))
+	fmt.Fprintf(&b, "Estimated saving: %s%s a month. Prices: %s.\n", currency, whole(r.CostSavings*hoursPerMonth), priceBasis(string(r.PricingSource)))
 	if len(r.AlternativeInstanceTypes) > 0 {
 		fmt.Fprintf(&b, "Types that can stand in: %s.\n", strings.Join(r.AlternativeInstanceTypes, ", "))
 	}

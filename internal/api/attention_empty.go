@@ -82,7 +82,7 @@ func nearlyEmptyItems(in attentionInput) []AttentionItem {
 			ID: "node-nearly-empty/" + name, Kind: "node-nearly-empty", Severity: severitySaving, Basis: basisMeasured,
 			Action: "See what is on it", Path: pathTo("/cluster/topology", "node", p.nodes[0].Name),
 		}
-		runs, cost := "Besides DaemonSets it runs: ", "It costs %s%.2f an hour, about %s%.0f if it runs all month."
+		runs, cost := "Besides DaemonSets it runs: ", "It costs %s%.2f an hour, about %s%s if it runs all month."
 		if len(p.nodes) == 1 {
 			n := p.nodes[0]
 			item.Title = fmt.Sprintf("Node %s of NodePool %s is nearly empty", shortNode(n.Name), name)
@@ -92,11 +92,11 @@ func nearlyEmptyItems(in attentionInput) []AttentionItem {
 			item.Title = fmt.Sprintf("%d nodes of NodePool %s are nearly empty", len(p.nodes), name)
 			item.Evidence = append(item.Evidence, fmt.Sprintf("On each, pods request less than %.0f%% of the CPU and of the memory.", nearlyEmptyShare*100))
 			item.Action, item.Path = "See the nodes", pathTo("/cluster/topology", "pool", name)
-			runs, cost = "Besides DaemonSets they run: ", "They cost %s%.2f an hour, about %s%.0f if they run all month."
+			runs, cost = "Besides DaemonSets they run: ", "They cost %s%.2f an hour, about %s%s if they run all month."
 		}
 		if p.priced {
 			item.CostPerHour = p.cost
-			item.Evidence = append(item.Evidence, fmt.Sprintf(cost, in.currency, p.cost, in.currency, p.cost*hoursPerMonth))
+			item.Evidence = append(item.Evidence, fmt.Sprintf(cost, in.currency, p.cost, in.currency, whole(p.cost*hoursPerMonth)))
 		}
 		workloads, pinned := map[string]string{}, map[string]map[string]bool{} // what ties pods -> its workloads
 		for _, n := range p.nodes {

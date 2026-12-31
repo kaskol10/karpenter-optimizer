@@ -109,7 +109,7 @@ func unaskedSavings(models []usage.ModelTokens, servers []string, r *CostReport,
 		if len(names) == 0 {
 			continue
 		}
-		what := fmt.Sprintf("%s%.2f a month is what it holds", symbol, held.perMonth)
+		what := fmt.Sprintf("%s%s a month is what it holds", symbol, amount(held.perMonth))
 		if held.recorded {
 			what += " at the hours it ran on the last recorded days"
 		}
