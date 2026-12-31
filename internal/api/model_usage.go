@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,9 @@ const (
 	modelTokensTimeout = 2 * time.Minute
 	// minModelHours: before it a price per token says little.
 	minModelHours = 1.0
+	// fewTokens a request or less: the work is video, images or sound, and a
+	// price per token says nothing.
+	fewTokens = 10
 )
 
 // ModelUsage is what a model did in the last 7 days and what that cost: the
@@ -84,15 +88,32 @@ func (s *Server) modelUsage(pods []llmhealth.PodHealth) (models []ModelUsage, lo
 	return priceModels(tokens, pods), loading
 }
 
+// serves says whether a server is one of those of t. Counters by the name of
+// the weights are matched by pod, or by a pod of the same set: the one that
+// runs now may be newer than the last reading.
+func serves(p llmhealth.PodHealth, t usage.ModelTokens) bool {
+	if p.Namespace != t.Namespace {
+		return false
+	}
+	if !t.Weights {
+		return p.Model == t.Model
+	}
+	set := func(pod string) string { return pod[:max(0, strings.LastIndex(pod, "-"))] }
+	return p.Model != "" && slices.ContainsFunc(t.Pods, func(pod string) bool {
+		return pod == p.Name || (set(pod) != "" && set(pod) == set(p.Name))
+	})
+}
+
 func priceModels(tokens []usage.ModelTokens, pods []llmhealth.PodHealth) []ModelUsage {
 	out := []ModelUsage{}
 	for _, t := range tokens {
 		replicas, priced, perHour, currency := 0, 0, 0.0, ""
 		for _, p := range pods {
-			if p.Namespace != t.Namespace || p.Model != t.Model {
+			if !serves(p, t) {
 				continue
 			}
 			replicas++
+			t.Model = p.Model
 			if p.Cost != nil {
 				priced++
 				perHour += p.Cost.CostPerHour
@@ -122,7 +143,12 @@ func modelUsageText(models []ModelUsage, currency, filter string) string {
 		if filter != "" && !strings.Contains(strings.ToLower(m.Model), strings.ToLower(filter)) {
 			continue
 		}
-		fmt.Fprintf(&b, "- %s: %s input and %s output tokens", m.Model, tokenCount(m.InputTokens), tokenCount(m.OutputTokens))
+		fmt.Fprintf(&b, "- %s: ", m.Model)
+		if tokens := m.InputTokens + m.OutputTokens; tokens >= 1 || m.Requests < 1 {
+			fmt.Fprintf(&b, "%s input and %s output tokens", tokenCount(m.InputTokens), tokenCount(m.OutputTokens))
+		} else {
+			b.WriteString("no tokens")
+		}
 		if m.InputTokens >= 1 && m.CachedTokens >= 1 {
 			fmt.Fprintf(&b, " (%.0f%% of the input from its prefix cache)", min(100, m.CachedTokens/m.InputTokens*100))
 		}
@@ -130,7 +156,9 @@ func modelUsageText(models []ModelUsage, currency, filter string) string {
 		if m.Cost > 0 {
 			fmt.Fprintf(&b, ", about %s%.2f", currency, m.Cost)
 		}
-		if m.CostPerMTok > 0 {
+		if m.Cost > 0 && m.Requests >= 1 && m.InputTokens+m.OutputTokens < fewTokens*m.Requests {
+			fmt.Fprintf(&b, ", %s%s per request", currency, smallAmount(m.Cost/m.Requests))
+		} else if m.CostPerMTok > 0 {
 			fmt.Fprintf(&b, ", %s%s per million tokens", currency, smallAmount(m.CostPerMTok))
 		}
 		b.WriteString("\n")

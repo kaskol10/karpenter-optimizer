@@ -58,6 +58,21 @@ describe('ModelRow', () => {
     expect(screen.queryByText('≈$0.30')).not.toBeInTheDocument();
   });
 
+  test('a model that makes video or sound has a price per request', () => {
+    const pods = llama.replicas.map((p) => ({ ...p, hostedPrice: null }));
+    const week = { cost: 80, costPerMTok: 0, replicaHours: 40, inputTokens: 0, cachedTokens: 0, outputTokens: 0, requests: 1600 };
+    const { unmount } = renderRow({ cost: modelCost(pods, week) });
+    expect(screen.getByText('Per request, 7d')).toBeInTheDocument();
+    expect(screen.getByText('≈$0.050')).toBeInTheDocument();
+    expect(screen.getByText('$80.00 for 1,600')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What is Per request, 7d?' }));
+    expect(screen.getByText(/Measured: 1,600 requests, \$0.050 each/)).toBeInTheDocument();
+    unmount();
+    renderRow({ cost: modelCost(pods, { ...week, requests: 0 }) });
+    expect(screen.getByText('no requests')).toBeInTheDocument();
+    expect(screen.getByText('Per 1M tok, 7d')).toBeInTheDocument();
+  });
+
   test('no prices at all: no cost column', () => {
     const pods = llama.replicas.map((p) => ({ ...p, cost: null, hostedPrice: null }));
     renderRow({ cost: modelCost(pods) });

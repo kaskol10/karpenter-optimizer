@@ -6,6 +6,9 @@
 import { currencySymbol } from './currency';
 import { formatTokens } from './tokens';
 
+// Fewer tokens a request than this: priced by the request (fewTokens in Go).
+const FEW_TOKENS = 10;
+
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
 // formatMoney renders an amount with the currency's symbol and a precision
@@ -23,7 +26,7 @@ export function formatMoney(value, currency = 'USD') {
 }
 
 // modelCost works out a model's self-hosted cost from its replicas:
-//   { costPerHour, perMTok, tokensPerSec, currency, replicas: [...inputs],
+//   { costPerHour, perMTok, perRequest, tokensPerSec, currency, replicas: [...inputs],
 //     hosted: { model, inputPerMTok, outputPerMTok, blendedPerMTok,
 //               promptShare } | null,
 //     week, unknown: null | 'unpriced' | 'no-traffic' | 'no-counters' }
@@ -73,12 +76,15 @@ export function modelCost(replicas, week = null) {
   }));
   let perMTok = tokensPerSec > 0 ? (costPerHour / (tokensPerSec * 3600)) * 1e6 : null;
   if (week) perMTok = week.costPerMTok || null;
+  // Video, images and sound: next to no tokens, so a price per token says nothing.
+  const perRequest = week && !hosted && week.requests >= 1 && week.inputTokens + week.outputTokens < FEW_TOKENS * week.requests ? week.cost / week.requests : null;
   const counted = Boolean(week) || online.some((p) => p.tokensPerSec != null);
   let unknown = null;
   if (perMTok == null) unknown = counted ? 'no-traffic' : 'no-counters';
   return {
     costPerHour,
     perMTok,
+    perRequest,
     tokensPerSec,
     currency,
     replicas: inputs,
@@ -139,8 +145,8 @@ export function costInputsText(cost) {
     const { replicaHours, inputTokens, cachedTokens, outputTokens, requests } = cost.week;
     lines.push(`Last 7 days: ${formatMoney(cost.week.cost, cost.currency)} for ${Math.round(replicaHours)} hours of its servers, at the price of now.`);
     const cached = inputTokens > 0 && cachedTokens > 0 ? `, ${Math.min(100, Math.round((cachedTokens / inputTokens) * 100))}% of them from the prefix cache` : '';
-    lines.push(`Measured: ${formatTokens(inputTokens)} input tokens${cached}, and ${formatTokens(outputTokens)} output tokens.`);
-    if (requests >= 1) lines.push(`${Math.round(requests).toLocaleString('en-US')} requests, ${formatMoney(cost.week.cost / requests, cost.currency)} each.`);
+    if (inputTokens + outputTokens >= 1 || !(requests >= 1)) lines.push(`Measured: ${formatTokens(inputTokens)} input tokens${cached}, and ${formatTokens(outputTokens)} output tokens.`);
+    if (requests >= 1) lines.push(`${inputTokens + outputTokens >= 1 ? '' : 'Measured: '}${Math.round(requests).toLocaleString('en-US')} requests, ${formatMoney(cost.week.cost / requests, cost.currency)} each.`);
   } else {
     lines.push(`Total ${formatMoney(cost.costPerHour, cost.currency)}/h over ${Math.round(cost.tokensPerSec)} tokens/s (input + output, right now). Over days it needs Prometheus with the metrics of the model servers.`);
   }

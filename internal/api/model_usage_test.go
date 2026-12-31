@@ -41,6 +41,25 @@ func TestPriceModels(t *testing.T) {
 	}
 }
 
+func TestPriceModelsByWeights(t *testing.T) {
+	t.Parallel()
+	pod := func(ns, name, model string) llmhealth.PodHealth {
+		return llmhealth.PodHealth{Namespace: ns, Name: name, Model: model, Cost: &llmhealth.ReplicaCost{CostPerHour: 2, Currency: "EUR"}}
+	}
+	week := []usage.ModelTokens{{Namespace: "llm", Model: "example/video-weights", Weights: true, ReplicaHours: 40, Requests: 160, Pods: []string{"video-7d9f-aaaaa", "single"}}}
+	got := priceModels(week, []llmhealth.PodHealth{pod("other", "video-7d9f-aaaaa", "x"), pod("llm", "chat-1", "chat"), pod("llm", "video-7d9f-bbbbb", "video")})
+	if len(got) != 1 || got[0].Model != "video" || got[0].Cost != 80 {
+		t.Fatalf("priceModels() = %+v", got)
+	}
+	wantAll(t, modelUsageText(got, "$", ""), "- video: no tokens in 160 requests over 40 replica hours, about $80.00, $0.50 per request\n")
+	if got := priceModels(week, []llmhealth.PodHealth{pod("llm", "single", "one")}); len(got) != 1 {
+		t.Errorf("a pod without a set: %+v", got)
+	}
+	if got := priceModels(week, []llmhealth.PodHealth{pod("llm", "another", "one"), pod("llm", "video-7d9f-bbbbb", "")}); len(got) != 0 {
+		t.Errorf("no pod of it: %+v", got)
+	}
+}
+
 func TestModelUsageText(t *testing.T) {
 	t.Parallel()
 	models := []ModelUsage{
