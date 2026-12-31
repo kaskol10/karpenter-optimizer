@@ -38,6 +38,19 @@ describe('SpendPage', () => {
     expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01under 1%');
   });
 
+  test('free room can be shared, so that namespaces add up to the cluster', async () => {
+    axios.get.mockResolvedValue({ data });
+    render(<SpendPage />);
+    const box = await screen.findByRole('checkbox', { name: /Share the free room/ });
+    expect(box).not.toBeChecked();
+    axios.get.mockResolvedValue({ data: { ...data, freeShared: true, rows: [{ kind: 'workload', namespace: 'shop', name: 'web', cost: 21, freeCost: 8, volumesCost: 3, units: 2 }] } });
+    await userEvent.click(box);
+    expect(await screen.findByText(/shared over the whole cluster/)).toBeInTheDocument();
+    expect(axios.get.mock.calls.at(-1)[1].params).toEqual({ days: '7', share: 'free' });
+    expect(window.location.search).toBe('?share=free');
+    expect(items()).toEqual(['shop1 workloadnodes $10.00, volumes $3.00, free room $8.00$21.00100%']);
+  });
+
   test('what the money went to, in all and in each row', async () => {
     const rows = [
       { kind: 'workload', namespace: 'shop', name: 'db', cost: 10, volumesCost: 4, units: 1 },

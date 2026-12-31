@@ -282,3 +282,11 @@ export function gpuNote(data, money) {
   const nodes = g.nodes === 1 ? '1 GPU node' : `${g.nodes} GPU nodes`;
   return `${money(g.costPerMonth)} of it is for ${nodes}.${gpuWork(g)}`;
 }
+
+// restText names what the cluster costs besides what workloads hold.
+export function restText(data) {
+  const rest = ['free room on nodes', 'volumes no pod uses'];
+  if (data.loadBalancersPerMonth > 0) rest.push('load balancers');
+  if (data.internetPerMonth > 0) rest.push('internet traffic');
+  return `${rest.slice(0, -1).join(', ')} and ${rest[rest.length - 1]}`;
+}

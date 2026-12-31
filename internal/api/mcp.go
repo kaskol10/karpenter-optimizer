@@ -51,6 +51,7 @@ type explainCostsArgs struct {
 	Month     string `json:"month,omitempty" jsonschema:"What a calendar month really cost, such as 2026-01, instead of the last days"`
 	Day       string `json:"day,omitempty" jsonschema:"What one day really cost, such as 2026-01-31, instead of the last days. Days are UTC."`
 	Find      string `json:"find,omitempty" jsonschema:"Regular expression for the name of the workload, or namespace/name, such as ^web or shop/.*-worker. Looks at the last 7 days unless days, month or day is given. Pods count under their workload."`
+	ShareFree bool   `json:"share_free,omitempty" jsonschema:"Put the free room on nodes into the costs of the workloads, by what each held on nodes, so that namespaces add up to the cluster. For what a team or customer cost in all. Looks at the last 7 days unless days, month or day is given."`
 }
 
 type canItFitArgs struct {

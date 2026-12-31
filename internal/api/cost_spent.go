@@ -44,6 +44,9 @@ type SpentRow struct {
 	Units float64 `json:"units"`
 	// VolumesCost is the part of Cost, of a workload, for the volumes it mounts.
 	VolumesCost float64 `json:"volumesCost,omitempty"`
+	// FreeCost is the part of Cost, of a workload, that is its share of the free
+	// room on nodes. Only when that was asked for.
+	FreeCost float64 `json:"freeCost,omitempty"`
 }
 
 // CostSpent is what the recorded hours of the last days cost: money, not a rate
@@ -71,6 +74,8 @@ type CostSpent struct {
 	// internet traffic (internet) in the cluster, when other costs are there
 	// before it: those days have none, because it was not recorded or not there.
 	LateFrom map[string]string `json:"lateFrom,omitempty"`
+	// FreeShared is true when the free room is in the costs of the workloads.
+	FreeShared bool `json:"freeShared,omitempty"`
 	// Namespaces is all that had a cost in those days, to choose from.
 	Namespaces []string `json:"namespaces"`
 	// Durable is false when a restart loses the history.
@@ -115,7 +120,53 @@ func (f spentFilter) has(r costhistory.Row) bool {
 }
 
 func isCost(r costhistory.Row) bool {
-	return r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage
+	return r.Kind != sharedRoom && r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage
+}
+
+// sharedRoom is a row of shareFree, never of the history: Units is how much of
+// the free room is in the cost of a workload that day.
+const sharedRoom = "shared"
+
+// shareFree puts the free room of each day into the costs of the workloads of
+// that day, in proportion to what each held on nodes, so that namespaces add up
+// to what the cluster cost. The history does not say which NodePool a workload
+// was on, so it is shared over the whole cluster. A day without workloads keeps
+// its free room apart.
+func shareFree(rows []costhistory.Row) []costhistory.Row {
+	free, held, volumes := map[string]float64{}, map[string]float64{}, map[costhistory.Row]float64{}
+	key := func(r costhistory.Row) costhistory.Row {
+		return costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}
+	}
+	for _, r := range rows {
+		if r.Kind == costhistory.Storage {
+			volumes[key(r)] += r.Units
+		}
+	}
+	onNodes := func(r costhistory.Row) float64 { return max(r.Cost-volumes[key(r)], 0) }
+	for _, r := range rows {
+		switch r.Kind {
+		case costhistory.Free:
+			free[r.Day] += r.Cost
+		case costhistory.Workload:
+			held[r.Day] += onNodes(r)
+		}
+	}
+	out := make([]costhistory.Row, 0, len(rows))
+	for _, r := range rows {
+		if held[r.Day] > 0 {
+			switch r.Kind {
+			case costhistory.Free:
+				continue
+			case costhistory.Workload:
+				if part := free[r.Day] * onNodes(r) / held[r.Day]; part > 0 {
+					r.Cost += part
+					out = append(out, costhistory.Row{Day: r.Day, Kind: sharedRoom, Namespace: r.Namespace, Name: r.Name, Units: part})
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // spentPeriod is the UTC days asked for, both included.
@@ -178,7 +229,7 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 		at[s.Days[i].Day] = &s.Days[i]
 	}
 	by := map[moveKey]*SpentRow{}
-	volumes := map[moveKey]float64{}
+	volumes, shared := map[moveKey]float64{}, map[moveKey]float64{}
 	namespaces, late := map[string]bool{}, map[string]string{}
 	for _, r := range rows {
 		day := at[r.Day]
@@ -194,6 +245,9 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 			if s.VolumesFrom == "" || r.Day < s.VolumesFrom {
 				s.VolumesFrom = r.Day
 			}
+		}
+		if r.Kind == sharedRoom {
+			shared[moveKey{costhistory.Workload, r.Namespace, r.Name}] += r.Units
 		}
 		if !isCost(r) {
 			continue
@@ -227,7 +281,8 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 	// Two samples can overlap by minutes.
 	s.RecordedHours = min(s.RecordedHours, s.Hours)
 	for k, r := range by {
-		r.VolumesCost = min(volumes[k], r.Cost)
+		r.FreeCost = shared[k]
+		r.VolumesCost = min(volumes[k], r.Cost-r.FreeCost)
 		if s.RecordedHours > 0 {
 			r.Units /= s.RecordedHours
 		}
@@ -262,6 +317,7 @@ func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 // @Param        day        query     string  false  "One day instead of the last days, such as 2026-01-31"
 // @Param        namespace  query     string  false  "Only this namespace"
 // @Param        find       query     string  false  "Regular expression (RE2) for the name of the workload, or namespace/name; upper and lower case alike"
+// @Param        share      query     string  false  "free puts the free room on nodes into the costs of the workloads, in proportion to what each held on nodes that day"
 // @Param        format     query     string  false  "csv for a file"
 // @Success      200  {object}  CostSpent
 // @Failure      400  {object}  map[string]interface{}  "the period or the regular expression is not valid"
@@ -290,6 +346,14 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	share := c.Query("share")
+	if share != "" && share != "free" {
+		c.JSON(400, gin.H{"error": fmt.Sprintf("share can only be free, not %q", share)})
+		return
+	}
+	if share != "" {
+		rows = shareFree(rows)
+	}
 	if c.Query("format") == "csv" {
 		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=costs-%s-%s.csv", period.from.Format(costhistory.DayLayout), period.to.Format(costhistory.DayLayout)))
 		c.Header("Content-Type", "text/csv; charset=utf-8")
@@ -298,7 +362,9 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		}
 		return
 	}
-	c.JSON(200, s.spent(rows, filter, now, period))
+	spent := s.spent(rows, filter, now, period)
+	spent.FreeShared = share != ""
+	c.JSON(200, spent)
 }
 
 func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPeriod) *CostSpent {
@@ -316,32 +382,38 @@ func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, p s
 
 // spentCSV writes a line per day and workload, so a spreadsheet can add them up
 // any way. recorded_hours is of the whole day. volumes_cost is the part of cost
-// for the volumes that a workload mounts, empty when that was not recorded.
+// for the volumes that a workload mounts, empty when that was not recorded, and
+// free_cost the part for free room, empty when that is not shared.
 func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row, f spentFilter, currency string) error {
-	hours, volumes := map[string]float64{}, map[costhistory.Row]float64{}
+	hours, volumes, shared := map[string]float64{}, map[costhistory.Row]float64{}, map[costhistory.Row]float64{}
 	for _, r := range rows {
 		switch r.Kind {
 		case costhistory.Hours:
 			hours[r.Day] += r.Units
 		case costhistory.Storage:
 			volumes[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}] += r.Units
+		case sharedRoom:
+			shared[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}] += r.Units
 		}
 	}
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost"})
+	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost", "free_cost"})
 	number := func(v float64, digits int) string { return strconv.FormatFloat(v, 'f', digits, 64) }
 	for _, r := range rows {
 		if !isCost(r) || !f.has(r) {
 			continue
 		}
-		units, mounted := 0.0, ""
+		units, mounted, room := 0.0, "", ""
+		if part := shared[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}]; part > 0 && r.Kind == costhistory.Workload {
+			room = number(part, 6)
+		}
 		if _, known := volumes[costhistory.Row{Day: r.Day}]; known && r.Kind == costhistory.Workload {
 			mounted = number(volumes[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}], 6)
 		}
 		if h := hours[r.Day]; h > 0 {
 			units = r.Units / h
 		}
-		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1), mounted})
+		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1), mounted, room})
 	}
 	out.Flush()
 	return out.Error()
@@ -370,7 +442,8 @@ func partsText(s *CostSpent, money func(float64) string) string {
 	for _, r := range s.Rows {
 		switch r.Kind {
 		case costhistory.Workload:
-			nodes += r.Cost - r.VolumesCost
+			nodes += r.Cost - r.VolumesCost - r.FreeCost
+			free += r.FreeCost
 			volumes += r.VolumesCost
 		case costhistory.Volumes:
 			unused += r.Cost
@@ -454,6 +527,9 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 		b.WriteString("Nothing with a cost matches in those days.\n")
 	}
 	b.WriteString(partsText(s, money))
+	if s.FreeShared {
+		b.WriteString("The free room on nodes is in the amounts below, shared over the whole cluster by what each workload held on nodes.\n")
+	}
 	byNamespace := map[string]float64{}
 	var order []string
 	for _, r := range s.Rows {

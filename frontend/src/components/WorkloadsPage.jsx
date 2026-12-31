@@ -8,7 +8,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
-import { holderCosts, ranText, realMonth } from '../lib/costs';
+import { holderCosts, ranText, realMonth, restText } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
@@ -165,7 +165,7 @@ export default function WorkloadsPage({ onOpenPath }) {
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
         {past && <p className="text-sm">Costs are what each one really held {ranText(real)}, at the hours its pods were there; pods, use and requests are of now.{!narrowed && ` The cluster ran at ${money(real.costPerMonth)} a month in all: the rest is free room, unused volumes and what is gone since.`} {link('/cluster/costs', 'See the costs')}</p>}
         {!real && !narrowed && sum.costPerMonth > 0 && data.costPerMonth > sum.costPerMonth && (
-          <p className="text-sm">The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes, volumes no pod uses{data.loadBalancersPerMonth > 0 && ' and load balancers'}. {link('/cluster/costs', 'See the costs')}</p>
+          <p className="text-sm">The cluster costs {money(data.costPerMonth)} in all: the rest is {restText(data)}. {link('/cluster/costs', 'See the costs')}</p>
         )}
         {oldNote(data) && <p role="status" className="text-sm text-muted-foreground">{oldNote(data)}</p>}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
