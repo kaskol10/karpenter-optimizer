@@ -188,6 +188,7 @@ test('load balancers are a part of the month and of their namespace', async () =
   expect(tiles(report, 'gateway')).toEqual([{ id: 'balancer', kind: 'balancer', label: 'Load balancers', value: 30 }]);
   expect(tiles(report)[0]).toMatchObject({ value: 30, balancer: 30 });
   expect(balancersOf(report).map((b) => `${b.name}: ${b.what}`)).toEqual(['a: Network Load Balancer', 'b: LB-S', 'web: Application Load Balancer, shared by 3 Ingresses']);
+  expect(balancersOf({ loadBalancers: [{ namespace: 'shop', name: 'old', type: 'network', sharedBy: 1, costPerMonth: 18, empty: true }] })[0].what).toBe('Network Load Balancer, no pod behind it');
   expect(balancersOf(report, 'shop')).toHaveLength(1);
   expect(balancersOf({})).toEqual([]);
   expect([countedText(report), countedText({ ...report, storagePerMonth: 1 }), countedText({ ...report, storagePerMonth: 1 }, {}), countedText({})])

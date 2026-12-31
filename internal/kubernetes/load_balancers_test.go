@@ -160,3 +160,54 @@ func TestPodsBehindLoadBalancers(t *testing.T) {
 		t.Error("pods could not be read and there is no error")
 	}
 }
+
+// Only what is known to have no pod behind it is empty.
+func TestEmptyLoadBalancers(t *testing.T) {
+	service := func(name string, selector map[string]string, ports ...int32) *corev1.Service {
+		s := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name}, Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Selector: selector}}
+		s.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{Hostname: name + ".elb.eu-west-1.amazonaws.com"}}
+		for _, p := range ports {
+			s.Spec.Ports = append(s.Spec.Ports, corev1.ServicePort{Port: p})
+		}
+		return s
+	}
+	ingress := func(name string, services ...string) *networkingv1.Ingress {
+		i := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name}}
+		i.Status.LoadBalancer.Ingress = []networkingv1.IngressLoadBalancerIngress{{Hostname: name + ".eu-west-1.elb.amazonaws.com"}}
+		r := networkingv1.IngressRule{}
+		r.HTTP = &networkingv1.HTTPIngressRuleValue{}
+		for _, s := range services {
+			r.HTTP.Paths = append(r.HTTP.Paths, networkingv1.HTTPIngressPath{Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{Name: s}}})
+		}
+		i.Spec.Rules = []networkingv1.IngressRule{r}
+		return i
+	}
+	pod := func(app string, phase corev1.PodPhase) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: app + "-1", Labels: map[string]string{"app": app}}, Status: corev1.PodStatus{Phase: phase}}
+	}
+	app := func(name string) map[string]string { return map[string]string{"app": name} }
+	l, err := NewClientWithClientset(fake.NewClientset(
+		pod("web", corev1.PodRunning), pod("waits", corev1.PodPending), pod("done", corev1.PodSucceeded),
+		service("web", app("web"), 80, 443), service("waits", app("waits"), 443), service("done", app("done"), 443),
+		service("gone", app("gone"), 5432), service("elsewhere", nil, 443, 8443),
+		ingress("i-gone", "gone"), ingress("i-half", "gone", "web"), ingress("i-action", "gone", "ssl-redirect"), ingress("i-none"),
+	)).ListLoadBalancers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, web := map[string]bool{}, map[string]bool{}
+	for _, b := range l.Items {
+		if b.Empty {
+			empty[b.Name] = true
+		}
+		if b.Web {
+			web[b.Name] = true
+		}
+	}
+	if want := map[string]bool{"done": true, "gone": true, "i-gone": true}; !reflect.DeepEqual(empty, want) {
+		t.Errorf("empty %v, want %v", empty, want)
+	}
+	if want := map[string]bool{"web": true, "waits": true, "done": true, "i-gone": true, "i-half": true, "i-action": true, "i-none": true}; !reflect.DeepEqual(web, want) {
+		t.Errorf("web %v, want %v", web, want)
+	}
+}

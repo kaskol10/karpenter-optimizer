@@ -176,7 +176,7 @@ const BALANCERS = { network: 'Network Load Balancer', application: 'Application 
 // most expensive first.
 export const balancersOf = (data, namespace) => (data.loadBalancers || [])
   .filter((b) => b.costPerMonth > 0 && (!namespace || b.namespace === namespace))
-  .map((b) => ({ ...b, what: `${BALANCERS[b.type] || b.type}${b.sharedBy > 1 ? `, shared by ${b.sharedBy} Ingresses` : ''}` }))
+  .map((b) => ({ ...b, what: `${BALANCERS[b.type] || b.type}${b.sharedBy > 1 ? `, shared by ${b.sharedBy} Ingresses` : ''}${b.empty ? ', no pod behind it' : ''}` }))
   .sort((a, b) => b.costPerMonth - a.costPerMonth || a.name.localeCompare(b.name));
 
 // countedText is what the amount in the title is for.
