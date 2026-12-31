@@ -1,0 +1,291 @@
+package api
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/karpenter-optimizer/internal/awspricing"
+	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/usage"
+)
+
+const (
+	networkTTL     = time.Hour
+	networkRetry   = 5 * time.Minute
+	networkTimeout = 2 * time.Minute
+	daysPerMonth   = hoursPerMonth / 24
+	bytesPerGB     = 1 << 30 // as AWS bills them
+	goneName       = "pods that are gone"
+)
+
+// NetworkSender is a workload and what its pods send.
+type NetworkSender struct {
+	Namespace string  `json:"namespace"`
+	Name      string  `json:"name"`
+	GBPerDay  float64 `json:"gbPerDay"`
+}
+
+// RouteCost is an HTTPRoute and what it answers to the internet.
+type RouteCost struct {
+	Namespace    string  `json:"namespace"`
+	Name         string  `json:"name"`
+	GBPerDay     float64 `json:"gbPerDay"`
+	CostPerMonth float64 `json:"costPerMonth"`
+}
+
+// NetworkCost is the traffic of the last 24 hours. Bytes are measured. Where
+// they went is only known for routes of Envoy Gateway, so only those have a
+// cost that counts in the totals; the others are limits.
+type NetworkCost struct {
+	GBPerDay float64         `json:"gbPerDay"` // sent by all pods
+	Senders  []NetworkSender `json:"senders"`  // the most first
+	// Routes are those of gateways that the internet can reach.
+	Routes         []RouteCost `json:"routes"`
+	InternetPerDay float64     `json:"internetGBPerDay"`
+	// Exposed is workloads right behind a load balancer of the internet, without
+	// Envoy's metrics: what they sent, which may have gone there or not.
+	Exposed []NetworkSender `json:"exposed,omitempty"`
+	// ExposedAtMost and ZonesAtMost are a month if all of it went to the
+	// internet, or all other traffic to another zone. Not in any total.
+	ExposedAtMost float64 `json:"exposedAtMostPerMonth"`
+	ZonesAtMost   float64 `json:"zonesAtMostPerMonth"`
+	Zones         int     `json:"zones"` // that the nodes are in
+	// Prices is nil when the list in use has none for traffic.
+	Prices *awspricing.TransferPrices `json:"prices,omitempty"`
+}
+
+type networkReader interface {
+	Network(context.Context) (*usage.NetworkDay, error)
+}
+
+// networkHistory reads the traffic in the background.
+type networkHistory struct {
+	reader networkReader
+
+	mu      sync.Mutex
+	day     *usage.NetworkDay
+	next    time.Time
+	running bool
+	err     error
+}
+
+// get returns what is known now, nil before the first reading, and starts
+// reading when that is old.
+func (h *networkHistory) get(now time.Time) (day *usage.NetworkDay, loading bool) {
+	if h == nil {
+		return nil, false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.running && !now.Before(h.next) {
+		h.running = true
+		go h.read()
+	}
+	return h.day, h.day == nil && h.err == nil
+}
+
+func (h *networkHistory) read() {
+	ctx, cancel := context.WithTimeout(context.Background(), networkTimeout)
+	defer cancel()
+	day, err := h.reader.Network(ctx)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.running, h.err, h.next = false, err, time.Now().Add(networkTTL)
+	if err != nil {
+		log.Printf("network traffic could not be read, trying again in %s: %v", networkRetry, err)
+		h.next = time.Now().Add(networkRetry) // what was read before still holds
+		return
+	}
+	h.day = day
+}
+
+// template is the name of a pod without its last part, which the pods of one
+// ReplicaSet or DaemonSet share. The name may have its namespace before it.
+func template(pod string) string {
+	if i := strings.LastIndexByte(pod, '-'); i > strings.IndexByte(pod, '/')+1 {
+		return pod[:i]
+	}
+	return pod
+}
+
+// buildNetwork says who sent what. Pods on the network of their node are left
+// out, also those that are gone and had the name of one: each has the traffic
+// of the whole node.
+func buildNetwork(day *usage.NetworkDay, nodes []TopologyNode, balancers []kubernetes.LoadBalancer, prices *awspricing.TransferPrices) *NetworkCost {
+	n := &NetworkCost{Senders: []NetworkSender{}, Routes: []RouteCost{}, Prices: prices}
+	workload, onHost, zones := map[string]string{}, map[string]bool{}, map[string]bool{}
+	for i := range nodes {
+		if nodes[i].Zone != "" {
+			zones[nodes[i].Zone] = true
+		}
+		for _, p := range nodes[i].Pods {
+			for _, name := range []string{p.Name, template(p.Name)} {
+				key := p.Namespace + "/" + name
+				workload[key] = cmp.Or(p.WorkloadName, p.Name)
+				onHost[key] = onHost[key] || p.HostNetwork
+			}
+		}
+	}
+	n.Zones = len(zones)
+
+	public := map[string]bool{} // pods and templates that the internet can reach
+	for _, b := range balancers {
+		if b.Internal {
+			continue
+		}
+		for _, pod := range b.Pods {
+			public[b.Namespace+"/"+pod], public[b.Namespace+"/"+template(pod)] = true, true
+		}
+	}
+	isPublic := func(key string) bool { return public[key] || public[template(key)] }
+
+	routed := map[string]bool{} // gateways whose routes are measured
+	routes := map[[2]string]float64{}
+	for _, r := range day.Routes {
+		routed[r.Gateway], routed[template(r.Gateway)] = true, true
+		if isPublic(r.Gateway) {
+			routes[[2]string{r.Namespace, r.Name}] += r.Bytes / bytesPerGB
+		}
+	}
+	for k, gb := range routes {
+		c := RouteCost{Namespace: k[0], Name: k[1], GBPerDay: gb}
+		if prices != nil {
+			c.CostPerMonth = gb * daysPerMonth * prices.Internet
+		}
+		n.InternetPerDay += gb
+		n.Routes = append(n.Routes, c)
+	}
+
+	sent, exposed := map[[2]string]float64{}, map[[2]string]float64{}
+	for key, bytes := range day.Sent {
+		same := template(key)
+		if onHost[key] || onHost[same] || bytes <= 0 {
+			continue
+		}
+		namespace, _, _ := strings.Cut(key, "/")
+		k := [2]string{namespace, cmp.Or(workload[key], workload[same], goneName)}
+		sent[k] += bytes / bytesPerGB
+		n.GBPerDay += bytes / bytesPerGB
+		if isPublic(key) && !routed[key] && !routed[same] {
+			exposed[k] += bytes / bytesPerGB
+		}
+	}
+	n.Senders = sendersOf(sent)
+	var open float64
+	for _, gb := range exposed {
+		open += gb
+	}
+	if open > 0 {
+		n.Exposed = sendersOf(exposed)
+	}
+	if prices != nil {
+		n.ExposedAtMost = open * daysPerMonth * prices.Internet
+		if n.Zones > 1 {
+			n.ZonesAtMost = n.GBPerDay * daysPerMonth * prices.Zone * 2 // both sides pay
+		}
+	}
+	slices.SortFunc(n.Routes, func(a, b RouteCost) int {
+		return cmp.Or(cmp.Compare(b.GBPerDay, a.GBPerDay), cmp.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name))
+	})
+	return n
+}
+
+func sendersOf(gb map[[2]string]float64) []NetworkSender {
+	out := make([]NetworkSender, 0, len(gb))
+	for k, v := range gb {
+		out = append(out, NetworkSender{Namespace: k[0], Name: k[1], GBPerDay: v})
+	}
+	slices.SortFunc(out, func(a, b NetworkSender) int {
+		return cmp.Or(cmp.Compare(b.GBPerDay, a.GBPerDay), cmp.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name))
+	})
+	return out
+}
+
+// addNetwork adds the traffic to the report, and what routes answered to the
+// internet to the namespace of each.
+func addNetwork(r *CostReport, n *NetworkCost) {
+	r.Network = n
+	for _, route := range n.Routes {
+		if route.CostPerMonth <= 0 {
+			continue
+		}
+		r.namespace(route.Namespace).InternetPerMonth += route.CostPerMonth
+		r.InternetPerMonth += route.CostPerMonth
+	}
+	r.grow(r.InternetPerMonth)
+	r.sortNamespaces()
+}
+
+// networkCost is nil until the traffic is read, or without Prometheus.
+func (s *Server) networkCost(ctx context.Context, nodes []TopologyNode, balancers []kubernetes.LoadBalancer) (n *NetworkCost, loading bool) {
+	day, loading := s.network.get(time.Now())
+	if day == nil || len(day.Sent) == 0 {
+		return nil, loading
+	}
+	var prices *awspricing.TransferPrices
+	if s.recommender != nil {
+		prices = s.recommender.TransferPrices(ctx)
+	}
+	return buildNetwork(day, nodes, balancers, prices), false
+}
+
+const networkTextLines = 8
+
+// networkText says who sends the most and what is known of its cost.
+func networkText(b *strings.Builder, n *NetworkCost, namespace string, money func(float64) string) {
+	if n == nil {
+		return
+	}
+	of := func(list []NetworkSender) (out []NetworkSender) {
+		for _, s := range list {
+			if namespace == "" || s.Namespace == namespace {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	senders := of(n.Senders)
+	if len(senders) == 0 {
+		return
+	}
+	total := 0.0
+	for _, s := range senders {
+		total += s.GBPerDay
+	}
+	fmt.Fprintf(b, "Network, measured in the last 24 hours: pods sent %s GB. Where to is not measured. The most:\n", gbText(total))
+	for _, s := range senders[:min(len(senders), networkTextLines)] {
+		fmt.Fprintf(b, "- %s/%s: %s GB a day\n", s.Namespace, s.Name, gbText(s.GBPerDay))
+	}
+	if n.Prices == nil {
+		b.WriteString("The price list in use has no price for traffic, so it is in no amount.\n")
+		return
+	}
+	shown := 0
+	for _, r := range n.Routes {
+		if (namespace == "" || r.Namespace == namespace) && shown < networkTextLines && r.CostPerMonth >= 0.01 {
+			fmt.Fprintf(b, "- route %s/%s answered %s GB a day to the internet: %s a month\n", r.Namespace, r.Name, gbText(r.GBPerDay), money(r.CostPerMonth))
+			shown++
+		}
+	}
+	if namespace == "" {
+		if n.ZonesAtMost > 0 {
+			fmt.Fprintf(b, "If all that pods sent went to another zone it would be %s a month more: a limit, not an estimate, and in no total.\n", money(n.ZonesAtMost))
+		}
+		if n.ExposedAtMost > 0 {
+			fmt.Fprintf(b, "Workloads right behind a public load balancer sent more, at most %s a month if all of it went to the internet. Not in any total.\n", money(n.ExposedAtMost))
+		}
+	}
+}
+
+func gbText(gb float64) string {
+	if gb >= 10 {
+		return fmt.Sprintf("%.0f", gb)
+	}
+	return fmt.Sprintf("%.2g", gb)
+}

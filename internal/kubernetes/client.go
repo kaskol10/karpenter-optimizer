@@ -1450,6 +1450,8 @@ type PodInfo struct {
 	GPUDevices       []GPUDevice  `json:"gpuDevices,omitempty"`         // Devices actually allocated per hami.io/vgpu-devices-allocated
 	// NodeSelector is the labels the pod asks of its node.
 	NodeSelector map[string]string `json:"-"`
+	// HostNetwork is set for a pod on the network of its node.
+	HostNetwork bool `json:"-"`
 }
 
 // GPUDeviceMemoryMiB returns the total GPU memory (MiB) actually allocated to the
@@ -2555,6 +2557,7 @@ func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 		GPUMemRequestMiB: gpuMemRequestedMiB,
 		GPUDevices:       parseHamiVGPUDevices(pod.Annotations[hamiVGPUDevicesAnnotation]),
 		NodeSelector:     pod.Spec.NodeSelector,
+		HostNetwork:      pod.Spec.HostNetwork,
 	}
 	return &podInfo, podCheckInfoFromObject(pod)
 }

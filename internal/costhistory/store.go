@@ -13,7 +13,7 @@ import (
 // DayLayout is how days are written: UTC dates.
 const DayLayout = "2006-01-02"
 
-// Kinds of rows. Workload, Free, Volumes, Balancers and Unsplit add up to the whole.
+// Kinds of rows. Workload, Free, Volumes, Balancers, Internet and Unsplit add up to the whole.
 const (
 	Workload = "workload"
 	Free     = "free"    // room of a NodePool that no pod holds; Units are its nodes
@@ -21,7 +21,10 @@ const (
 	// Balancers is a load balancer of the cloud, by the Service or Ingress that
 	// asked for it; Units are load balancers. Older days have none.
 	Balancers = "balancers"
-	Unsplit   = "unsplit" // nodes of unknown size
+	// Internet is what an HTTPRoute answered to the internet; Units are GB a day
+	// times the hours. Older days have none.
+	Internet = "internet"
+	Unsplit  = "unsplit" // nodes of unknown size
 	// Hours is how much of the day was sampled: Units are hours, without cost.
 	Hours = "hours"
 	// GPU is what the GPU nodes cost, to know a price while there are none.

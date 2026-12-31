@@ -32,7 +32,7 @@ type SpentDay struct {
 
 // SpentRow is a workload, free room or unused volumes, and what it cost.
 type SpentRow struct {
-	Kind      string  `json:"kind"` // workload, free, volumes, balancers, unsplit
+	Kind      string  `json:"kind"` // workload, free, volumes, balancers, internet, unsplit
 	Namespace string  `json:"namespace,omitempty"`
 	Name      string  `json:"name,omitempty"`
 	Cost      float64 `json:"cost"`
@@ -88,13 +88,13 @@ func newSpentFilter(namespace, find string) (spentFilter, error) {
 	return f, nil
 }
 
-// has matches the name of the workload or load balancer, or "namespace/name".
+// has matches the name of the workload, load balancer or route, or "namespace/name".
 // Free room and unused volumes have no name of their own, so a regular expression leaves them out.
 func (f spentFilter) has(r costhistory.Row) bool {
 	if f.namespace != "" && r.Namespace != f.namespace {
 		return false
 	}
-	return f.find == nil || (r.Kind == costhistory.Workload || r.Kind == costhistory.Balancers) && (f.find.MatchString(r.Name) || f.find.MatchString(r.Namespace+"/"+r.Name))
+	return f.find == nil || r.Kind != costhistory.Free && r.Kind != costhistory.Volumes && r.Kind != costhistory.Unsplit && (f.find.MatchString(r.Name) || f.find.MatchString(r.Namespace+"/"+r.Name))
 }
 
 func isCost(r costhistory.Row) bool {
@@ -263,6 +263,8 @@ func spentName(r SpentRow) string {
 		return r.Namespace + ": volumes no pod uses"
 	case costhistory.Balancers:
 		return r.Namespace + "/" + r.Name + ", load balancer"
+	case costhistory.Internet:
+		return r.Namespace + "/" + r.Name + ", internet traffic of the route"
 	case costhistory.Unsplit:
 		return "nodes of unknown size"
 	}
@@ -322,6 +324,6 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 		}
 		fmt.Fprintf(&b, "- %s: %s\n", spentName(r), money(r.Cost))
 	}
-	fmt.Fprintf(&b, "Estimated from list and Spot prices at the hours each one was there. It is not the bill: discounts, traffic, snapshots and the control plane are not in it. See it: %s\n", path)
+	fmt.Fprintf(&b, "Estimated from list and Spot prices at the hours each one was there. It is not the bill: discounts, traffic between zones, snapshots and the control plane are not in it. See it: %s\n", path)
 	return b.String()
 }

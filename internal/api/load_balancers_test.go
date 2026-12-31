@@ -83,10 +83,10 @@ func TestHistoryWithoutLoadBalancersAtFirst(t *testing.T) {
 		}
 		return buildCostHistory(rows, now)
 	}
-	if h := history(2); h.BalancersFrom != "2026-01-03" || len(h.Moves) != 0 || !near(h.Before.CostPerMonth, h.After.CostPerMonth) {
+	if h := history(2); h.LeftOut[costhistory.Balancers] != "2026-01-03" || len(h.Moves) != 0 || !near(h.Before.CostPerMonth, h.After.CostPerMonth) {
 		t.Errorf("some days: %+v", h)
 	}
-	if h := history(0); h.BalancersFrom != "" || !near(h.After.CostPerMonth, 15.0/24*hoursPerMonth) {
+	if h := history(0); h.LeftOut != nil || !near(h.After.CostPerMonth, 15.0/24*hoursPerMonth) {
 		t.Errorf("all days: %+v", h)
 	}
 	r := &CostReport{LoadBalancersPerMonth: 50}

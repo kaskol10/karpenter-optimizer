@@ -130,6 +130,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			{"free room on nodes", r.FreePerMonth},
 			{"volumes no pod uses", r.UnusedVolumesPerMonth},
 			{"load balancers, without their traffic", r.LoadBalancersPerMonth},
+			{"answers of routes to the internet", r.InternetPerMonth},
 			{"not split, size of the node unknown", r.UnsplitPerMonth},
 		} {
 			if part.value > 0 {
@@ -173,7 +174,8 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		carbonText(&b, r.carbon)
 	}
 
-	b.WriteString("Estimated from today's prices for 730 hours. It is not the bill: discounts, traffic, snapshots and the control plane are not in it.\n")
+	networkText(&b, r.Network, namespace, money)
+	b.WriteString("Estimated from today's prices for 730 hours. It is not the bill: discounts, traffic between zones, snapshots and the control plane are not in it.\n")
 	if r.UsageWindow != "" {
 		fmt.Fprintf(&b, "Really used is measured: %s for CPU and memory, the data in them now for volumes.\n", r.UsageWindow)
 	}
@@ -299,8 +301,10 @@ func (r *CostReport) ranOtherwise() bool {
 		return false
 	}
 	now := r.CostPerMonth
-	if !slices.ContainsFunc(r.Recorded.Holders, func(h CostHolder) bool { return h.Kind == costhistory.Balancers }) {
-		now -= r.LoadBalancersPerMonth // not recorded on those days
+	for kind, cost := range map[string]float64{costhistory.Balancers: r.LoadBalancersPerMonth, costhistory.Internet: r.InternetPerMonth} {
+		if !slices.ContainsFunc(r.Recorded.Holders, func(h CostHolder) bool { return h.Kind == kind }) {
+			now -= cost // not recorded on those days
+		}
 	}
 	return math.Abs(r.Recorded.CostPerMonth-now) >= now*minPaceShare
 }
@@ -377,8 +381,10 @@ func changeText(b *strings.Builder, h *CostHistory, money func(float64) string) 
 		b.WriteString("\n")
 		return
 	}
-	if h.BalancersFrom != "" {
-		fmt.Fprintf(b, " Load balancers are recorded since %s and left out of it.", h.BalancersFrom)
+	for _, kind := range lateKinds {
+		if from := h.LeftOut[kind]; from != "" {
+			fmt.Fprintf(b, " %s recorded since %s and left out of it.", map[string]string{costhistory.Balancers: "Load balancers are", costhistory.Internet: "Internet traffic is"}[kind], from)
+		}
 	}
 	b.WriteString(" What moved it most:\n")
 	for i, m := range h.Moves {
@@ -427,6 +433,8 @@ func moveName(m CostMove) string {
 		return "volumes no pod uses, " + orText(m.Namespace, "no namespace")
 	case costhistory.Balancers:
 		return "load balancer, " + orText(m.Namespace, "no namespace") + "/" + m.Name
+	case costhistory.Internet:
+		return "internet traffic, " + orText(m.Namespace, "no namespace") + "/" + m.Name
 	case costhistory.Workload:
 		return orText(m.Namespace, "no namespace") + "/" + m.Name
 	}
@@ -441,6 +449,8 @@ func moveUnit(kind string) string {
 		return "volumes"
 	case costhistory.Balancers:
 		return "load balancers"
+	case costhistory.Internet:
+		return "GB a day"
 	case costhistory.Workload:
 		return "pods"
 	}

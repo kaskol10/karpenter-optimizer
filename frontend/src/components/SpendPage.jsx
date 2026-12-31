@@ -189,7 +189,7 @@ export default function SpendPage() {
             <button type="button" className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setShowAll(true)}>Show all {rows.length}</button>
           )}
           <p className="mt-4 text-xs text-muted-foreground">
-            An estimate, not your bill: list and Spot prices of nodes, volumes and load balancers at the hours each one was there. Discounts, traffic, snapshots and the control plane are not in it.
+            An estimate, not your bill: list and Spot prices of nodes, volumes and load balancers at the hours each one was there, and what routes answered to the internet where that is measured. Discounts, traffic between zones, snapshots and the control plane are not in it.
           </p>
         </CardContent>
       </Card>

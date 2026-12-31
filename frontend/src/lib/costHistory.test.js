@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { changeHeadline, comparedText, leftOutText, longDay, movedCost, moveName, moveReason, periodOf, recordedText } from './costHistory';
+import { changeHeadline, comparedText, leftOutText, longDay, movedCost, moveName, moveReason, periodOf, recordedText, lateText } from './costHistory';
 
 const move = (m) => ({ kind: 'workload', name: 'web', before: 10, after: 20, change: 10, unitsBefore: 2, unitsAfter: 2, ...m });
 const money = (v) => `$${v}`;
@@ -54,6 +54,14 @@ describe('cost history', () => {
     expect(leftOutText(days(['2026-01-02', 17]), now)).toBe('');
     expect(leftOutText(days(['2025-12-30', 6.5], ['2025-12-31', 3], ['2026-01-15', 9]), now)).toBe('not compared: recorded for less than 6 hours; older; today, not over yet');
   });
+});
+
+test('internet traffic, and what was not recorded from the start', () => {
+  const m = { kind: 'internet', namespace: 'shop', name: 'web', before: 5, after: 10, change: 5, unitsBefore: 2, unitsAfter: 4 };
+  expect(moveName(m)).toBe('Internet traffic, web');
+  expect(moveReason(m)).toBe('2 to 4 GB a day on average');
+  expect(lateText({})).toBe('');
+  expect(lateText({ leftOut: { balancers: '2026-01-02', internet: '2026-01-03' } })).toBe('Load balancers: recorded since Jan 2, and left out here until every day shown has it. Internet traffic: recorded since Jan 3, and left out here until every day shown has it.');
 });
 
 test('a load balancer that moved', () => {

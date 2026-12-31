@@ -6,6 +6,7 @@ import { EmptyState } from './ui/empty-state';
 import { SkeletonRows } from './ui/skeleton';
 import { CostBill, FILL, hatch } from './CostBill';
 import CostChanges from './CostChanges';
+import NetworkCard from './NetworkCard';
 import GpuHours from './GpuHours';
 import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
@@ -221,7 +222,7 @@ export default function CostsPage({ onOpenPath }) {
   const share = outOf100(data);
   const symbol = money(0).replace('0.00', '');
   const split = `${money(data.nodesPerMonth)} is for ${data.nodes - data.unpricedNodes} nodes${data.storagePerMonth > 0 || !data.unpricedVolumes
-    ? `${data.loadBalancersPerMonth > 0 ? ',' : ' and'} ${money(data.storagePerMonth)} for volumes${data.loadBalancersPerMonth > 0 ? ` and ${money(data.loadBalancersPerMonth)} for load balancers` : ''}.`
+    ? `${data.loadBalancersPerMonth > 0 ? ',' : ' and'} ${money(data.storagePerMonth)} for volumes${data.loadBalancersPerMonth > 0 ? ` and ${money(data.loadBalancersPerMonth)} for load balancers` : ''}.${data.internetPerMonth > 0 ? ` ${money(data.internetPerMonth)} is internet traffic.` : ''}`
     : `. ${data.unpricedVolumes === 1 ? '1 volume is' : `${data.unpricedVolumes} volumes are`} not in it, without a known price.`}`;
   const balancers = balancersOf(data, picked?.name);
   const link = (path, label) => (
@@ -254,7 +255,7 @@ export default function CostsPage({ onOpenPath }) {
             <summary className="cursor-pointer">How this is worked out</summary>
             <div className="mt-2 max-w-3xl space-y-2">
               <p>
-                Today&apos;s hourly price of the nodes and load balancers and list price of the volumes, for 730 hours. It is an estimate, not your bill: discounts, traffic,
+                Today&apos;s hourly price of the nodes and load balancers and list price of the volumes, for 730 hours. It is an estimate, not your bill: discounts, traffic between zones,
                 snapshots and the control plane are not in it.
                 {real && ` At the size of now, ${split}`}
                 {data.estimatedPriceNodes > 0 && ` For ${data.estimatedPriceNodes} ${data.estimatedPriceNodes === 1 ? 'node' : 'nodes'} the hourly price is an estimate too.`}
@@ -286,7 +287,7 @@ export default function CostsPage({ onOpenPath }) {
             {inPast
               ? `What the cluster really ran at, ${money(data.recorded.costPerMonth)} a month: each box is as large as what it cost ${data.recorded.days === 1 ? 'that day' : 'those days'}, at the hours it was there. How much was used is not recorded.`
               : `Each box is as large as ${inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.`}
-            {!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{shown === 'cost' && balancers.length > 0 && ' Green is load balancers.'}{!picked && ' Select a namespace to see its workloads.'}
+            {!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{shown === 'cost' && balancers.length > 0 && ' Green is load balancers.'}{shown === 'cost' && (picked || data).internetPerMonth > 0 && ' Pink is internet traffic.'}{!picked && ' Select a namespace to see its workloads.'}
           </p>
           {views.length > 1 && (
             <div className="flex gap-1 pt-1" role="group" aria-label="What the boxes show">
@@ -327,6 +328,8 @@ export default function CostsPage({ onOpenPath }) {
           )}
         </CardContent>
       </Card>
+
+      {shown === 'cost' && <NetworkCard key={picked?.name} data={data} namespace={picked?.name} money={money} />}
 
       {!picked && <GpuHours />}
 

@@ -4,7 +4,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { changeHeadline, comparedText, leftOutText, longDay, moveName, moveReason, periodOf, recordedText, shortDay } from '../lib/costHistory';
+import { changeHeadline, comparedText, lateText, leftOutText, longDay, moveName, moveReason, periodOf, recordedText, shortDay } from '../lib/costHistory';
 import { usePolling } from '../hooks/usePolling';
 import { cn } from '../lib/utils';
 
@@ -112,7 +112,7 @@ export default function CostChanges({ onOpenNamespace }) {
             )}
           </div>
         )}
-        {history.balancersFrom && <p className="text-xs text-muted-foreground">Load balancers are recorded since {shortDay(history.balancersFrom)}. They are left out here until every day shown has them.</p>}
+        {lateText(history) && <p className="text-xs text-muted-foreground">{lateText(history)}</p>}
         {!history.durable && <p className="text-xs text-amber-800 dark:text-amber-300">Kept in memory: a restart loses it. Set GATEWAY_HISTORY_DSN or COST_HISTORY_DSN to keep it in Postgres.</p>}
       </CardContent>
     </Card>

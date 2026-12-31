@@ -190,6 +190,7 @@ type Client struct {
 	pricingClient  *pricing.Client   // AWS SDK Pricing client (REQUIRED)
 	pricingClients []*pricing.Client // Ordered regional clients for transient-error failover
 	balancers      balancerPrices
+	transfer       transferCache
 	useGetProducts bool // Always true - GetProducts API is the only option
 }
 

@@ -48,24 +48,15 @@ func (s *Server) loadBalancers(ctx context.Context) (list []kubernetes.LoadBalan
 // addLoadBalancers adds them to the report, to the namespace that asked for
 // each. Ingresses that share one pay the same part.
 func addLoadBalancers(r *CostReport, list []kubernetes.LoadBalancer, prices map[string]float64) {
-	at := map[string]int{}
-	for i, ns := range r.Namespaces {
-		at[ns.Name] = i
-	}
 	unpriced := 0
 	for _, b := range list {
 		c := LoadBalancerCost{LoadBalancer: b}
 		if price := prices[b.Type]; price > 0 && b.Type != "" && b.SharedBy > 0 {
 			cost := price * hoursPerMonth / float64(b.SharedBy)
 			c.CostPerMonth = &cost
-			i, ok := at[b.Namespace]
-			if !ok {
-				i = len(r.Namespaces)
-				at[b.Namespace] = i
-				r.Namespaces = append(r.Namespaces, NamespaceCost{Name: b.Namespace, Workloads: []WorkloadCost{}})
-			}
-			r.Namespaces[i].LoadBalancers++
-			r.Namespaces[i].LoadBalancersPerMonth += cost
+			ns := r.namespace(b.Namespace)
+			ns.LoadBalancers++
+			ns.LoadBalancersPerMonth += cost
 			r.LoadBalancersPerMonth += cost
 		} else {
 			unpriced++
@@ -75,15 +66,36 @@ func addLoadBalancers(r *CostReport, list []kubernetes.LoadBalancer, prices map[
 	if unpriced > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("%s no known price and %s left out.", have(unpriced, "load balancer"), isAre(unpriced)))
 	}
-	r.CostPerMonth += r.LoadBalancersPerMonth
-	if r.SpotGuess != nil {
-		r.SpotGuess.LowPerMonth += r.LoadBalancersPerMonth
-		r.SpotGuess.HighPerMonth += r.LoadBalancersPerMonth
+	r.grow(r.LoadBalancersPerMonth)
+	r.sortNamespaces()
+}
+
+// namespace is that of the report, a new one when it held nothing.
+func (r *CostReport) namespace(name string) *NamespaceCost {
+	for i := range r.Namespaces {
+		if r.Namespaces[i].Name == name {
+			return &r.Namespaces[i]
+		}
 	}
+	r.Namespaces = append(r.Namespaces, NamespaceCost{Name: name, Workloads: []WorkloadCost{}})
+	return &r.Namespaces[len(r.Namespaces)-1]
+}
+
+// grow adds what the namespaces already got to the whole.
+func (r *CostReport) grow(perMonth float64) {
+	r.CostPerMonth += perMonth
+	if r.SpotGuess != nil {
+		r.SpotGuess.LowPerMonth += perMonth
+		r.SpotGuess.HighPerMonth += perMonth
+	}
+}
+
+// sortNamespaces puts those that hold the most first.
+func (r *CostReport) sortNamespaces() {
 	sort.SliceStable(r.Namespaces, func(i, j int) bool { return r.Namespaces[i].total() > r.Namespaces[j].total() })
 }
 
 // total is everything the namespace holds.
 func (n *NamespaceCost) total() float64 {
-	return n.CostPerMonth + n.UnusedVolumesPerMonth + n.LoadBalancersPerMonth
+	return n.CostPerMonth + n.UnusedVolumesPerMonth + n.LoadBalancersPerMonth + n.InternetPerMonth
 }
