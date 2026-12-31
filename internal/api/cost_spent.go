@@ -1,0 +1,313 @@
+package api
+
+import (
+	"encoding/csv"
+	"fmt"
+	"math"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/costhistory"
+	"github.com/karpenter-optimizer/internal/recommender"
+)
+
+const (
+	spentDays    = 7   // when not asked
+	spentMaxDays = 366 // the history keeps a bit more
+	spentMaxFind = 200 // characters
+)
+
+// SpentDay is what one day cost. Hours is how much of it was recorded: 0 for a
+// day without any.
+type SpentDay struct {
+	Day   string  `json:"day"`
+	Hours float64 `json:"hours"`
+	Cost  float64 `json:"cost"`
+}
+
+// SpentRow is a workload, free room or unused volumes, and what it cost.
+type SpentRow struct {
+	Kind      string  `json:"kind"` // workload, free, volumes, unsplit
+	Namespace string  `json:"namespace,omitempty"`
+	Name      string  `json:"name,omitempty"`
+	Cost      float64 `json:"cost"`
+	// Units is the average number of pods, nodes or volumes in the recorded hours.
+	Units float64 `json:"units"`
+}
+
+// CostSpent is what the recorded hours of the last days cost: money, not a rate
+// per month, and nothing is added for hours that were not recorded.
+type CostSpent struct {
+	Currency string `json:"currency"`
+	From     string `json:"from"` // UTC day
+	To       string `json:"to"`   // today
+	// RecordedHours is how many of the Hours since the start of From are in it.
+	RecordedHours float64 `json:"recordedHours"`
+	Hours         float64 `json:"hours"`
+	// Cost is of what was asked for, ClusterCost of everything.
+	Cost        float64    `json:"cost"`
+	ClusterCost float64    `json:"clusterCost"`
+	Days        []SpentDay `json:"days"`
+	Rows        []SpentRow `json:"rows"` // the most expensive first
+	// Namespaces is all that had a cost in those days, to choose from.
+	Namespaces []string `json:"namespaces"`
+	// Durable is false when a restart loses the history.
+	Durable bool `json:"durable"`
+}
+
+// spentFilter says which costs are asked for; all when it is empty.
+type spentFilter struct {
+	namespace string
+	find      *regexp.Regexp
+}
+
+// newSpentFilter reads find as a regular expression, upper and lower case
+// alike. The error is for the person who wrote it.
+func newSpentFilter(namespace, find string) (spentFilter, error) {
+	f := spentFilter{namespace: strings.TrimSpace(namespace)}
+	if find = strings.TrimSpace(find); find == "" {
+		return f, nil
+	}
+	if len(find) > spentMaxFind {
+		return f, fmt.Errorf("the regular expression is longer than %d characters", spentMaxFind)
+	}
+	re, err := regexp.Compile("(?i)" + find)
+	if err != nil {
+		return f, fmt.Errorf("%q is not a valid regular expression: %s", find, strings.TrimPrefix(err.Error(), "error parsing regexp: "))
+	}
+	f.find = re
+	return f, nil
+}
+
+// has matches the name of the workload, or "namespace/name". Free room and
+// unused volumes have no workload, so a regular expression leaves them out.
+func (f spentFilter) has(r costhistory.Row) bool {
+	if f.namespace != "" && r.Namespace != f.namespace {
+		return false
+	}
+	return f.find == nil || r.Kind == costhistory.Workload && (f.find.MatchString(r.Name) || f.find.MatchString(r.Namespace+"/"+r.Name))
+}
+
+func isCost(r costhistory.Row) bool {
+	return r.Kind != costhistory.Hours && r.Kind != costhistory.GPU
+}
+
+// spentFrom is the first of the last days, today included.
+func spentFrom(now time.Time, days int) time.Time {
+	return now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
+}
+
+func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) *CostSpent {
+	from := spentFrom(now, days)
+	s := &CostSpent{
+		From: from.Format(costhistory.DayLayout), To: now.UTC().Format(costhistory.DayLayout), Hours: now.Sub(from).Hours(),
+		Days: make([]SpentDay, days), Rows: []SpentRow{}, Namespaces: []string{},
+	}
+	at := map[string]*SpentDay{}
+	for i := range s.Days {
+		s.Days[i].Day = from.AddDate(0, 0, i).Format(costhistory.DayLayout)
+		at[s.Days[i].Day] = &s.Days[i]
+	}
+	by := map[moveKey]*SpentRow{}
+	namespaces := map[string]bool{}
+	for _, r := range rows {
+		day := at[r.Day]
+		if day == nil {
+			continue
+		}
+		if r.Kind == costhistory.Hours {
+			day.Hours += r.Units
+			s.RecordedHours += r.Units
+		}
+		if !isCost(r) {
+			continue
+		}
+		s.ClusterCost += r.Cost
+		if r.Namespace != "" {
+			namespaces[r.Namespace] = true
+		}
+		if !f.has(r) {
+			continue
+		}
+		day.Cost += r.Cost
+		s.Cost += r.Cost
+		k := moveKey{r.Kind, r.Namespace, r.Name}
+		if by[k] == nil {
+			by[k] = &SpentRow{Kind: r.Kind, Namespace: r.Namespace, Name: r.Name}
+		}
+		by[k].Cost += r.Cost
+		by[k].Units += r.Units
+	}
+	// Two samples can overlap by minutes.
+	s.RecordedHours = min(s.RecordedHours, s.Hours)
+	for _, r := range by {
+		if s.RecordedHours > 0 {
+			r.Units /= s.RecordedHours
+		}
+		s.Rows = append(s.Rows, *r)
+	}
+	sort.Slice(s.Rows, func(i, j int) bool {
+		a, b := s.Rows[i], s.Rows[j]
+		if a.Cost != b.Cost {
+			return a.Cost > b.Cost
+		}
+		return a.Kind+"/"+a.Namespace+"/"+a.Name < b.Kind+"/"+b.Namespace+"/"+b.Name
+	})
+	for ns := range namespaces {
+		s.Namespaces = append(s.Namespaces, ns)
+	}
+	sort.Strings(s.Namespaces)
+	return s
+}
+
+func (s *Server) spentRows(now time.Time, days int) ([]costhistory.Row, error) {
+	return s.costHistory.Rows(spentFrom(now, days).Format(costhistory.DayLayout), now.UTC().Format(costhistory.DayLayout))
+}
+
+// getCostSpent godoc
+// @Summary      What the last days cost, by namespace and workload
+// @Description  Money for the recorded hours of the last days, today included: not a rate per month, and hours that were not recorded are not in it. Pods count under their workload. With format=csv there is one line per day and workload.
+// @Tags         cluster
+// @Produce      json
+// @Produce      text/csv
+// @Param        days       query     int     false  "How many days, today included (1 to 366)"  default(7)
+// @Param        namespace  query     string  false  "Only this namespace"
+// @Param        find       query     string  false  "Regular expression (RE2) for the name of the workload, or namespace/name; upper and lower case alike"
+// @Param        format     query     string  false  "csv for a file"
+// @Success      200  {object}  CostSpent
+// @Failure      400  {object}  map[string]interface{}  "days or the regular expression are not valid"
+// @Failure      500  {object}  map[string]interface{}
+// @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
+// @Router       /costs/spent [get]
+func (s *Server) getCostSpent(c *gin.Context) {
+	if s.k8sClient == nil || s.costHistory == nil {
+		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	days, err := strconv.Atoi(c.DefaultQuery("days", strconv.Itoa(spentDays)))
+	if err != nil || days < 1 || days > spentMaxDays {
+		c.JSON(400, gin.H{"error": fmt.Sprintf("days has to be a number from 1 to %d", spentMaxDays)})
+		return
+	}
+	filter, err := newSpentFilter(c.Query("namespace"), c.Query("find"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	now := time.Now()
+	rows, err := s.spentRows(now, days)
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	if c.Query("format") == "csv" {
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=costs-%s-%s.csv", spentFrom(now, days).Format(costhistory.DayLayout), now.UTC().Format(costhistory.DayLayout)))
+		c.Header("Content-Type", "text/csv; charset=utf-8")
+		if err := spentCSV(c.Writer, rows, filter, recommender.Currency(s.config)); err != nil {
+			_ = c.Error(err)
+		}
+		return
+	}
+	spent := buildSpent(rows, filter, now, days)
+	spent.Currency = recommender.Currency(s.config)
+	spent.Durable = s.costHistoryDurable
+	c.JSON(200, spent)
+}
+
+// spentCSV writes a line per day and workload, so a spreadsheet can add them up
+// any way. recorded_hours is of the whole day.
+func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row, f spentFilter, currency string) error {
+	hours := map[string]float64{}
+	for _, r := range rows {
+		if r.Kind == costhistory.Hours {
+			hours[r.Day] += r.Units
+		}
+	}
+	out := csv.NewWriter(w)
+	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours"})
+	number := func(v float64, digits int) string { return strconv.FormatFloat(v, 'f', digits, 64) }
+	for _, r := range rows {
+		if !isCost(r) || !f.has(r) {
+			continue
+		}
+		units := 0.0
+		if h := hours[r.Day]; h > 0 {
+			units = r.Units / h
+		}
+		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1)})
+	}
+	out.Flush()
+	return out.Error()
+}
+
+// spentName says what a row is.
+func spentName(r SpentRow) string {
+	switch r.Kind {
+	case costhistory.Free:
+		return "free room on nodes of " + orText(r.Name, "no NodePool")
+	case costhistory.Volumes:
+		return r.Namespace + ": volumes no pod uses"
+	case costhistory.Unsplit:
+		return "nodes of unknown size"
+	}
+	return r.Namespace + "/" + r.Name
+}
+
+// spentText answers explain_costs for some days.
+func spentText(s *CostSpent, asked, currency, path string) string {
+	money := func(v float64) string { return moneyText(currency, v) }
+	var b strings.Builder
+	if s.RecordedHours <= 0 {
+		return fmt.Sprintf("Nothing was recorded from %s to %s: costs are recorded every half hour from when this first ran.\n", s.From, s.To)
+	}
+	fmt.Fprintf(&b, "From %s to %s (UTC, today so far included) %s cost %s", s.From, s.To, orText(asked, "the cluster"), money(s.Cost))
+	if asked != "" {
+		fmt.Fprintf(&b, ", %s of the %s of the whole cluster", sharePercent(s.Cost, s.ClusterCost), money(s.ClusterCost))
+	}
+	b.WriteString(". That is money for those days, not a rate per month.\n")
+	if s.RecordedHours < s.Hours-1 {
+		fmt.Fprintf(&b, "Only %.0f of the %.0f hours were recorded, and nothing is added for the others: the real cost is higher.\n", s.RecordedHours, s.Hours)
+	}
+	if len(s.Rows) == 0 {
+		b.WriteString("Nothing with a cost matches in those days.\n")
+	}
+	byNamespace := map[string]float64{}
+	var order []string
+	for _, r := range s.Rows {
+		if r.Namespace == "" {
+			continue
+		}
+		if _, ok := byNamespace[r.Namespace]; !ok {
+			order = append(order, r.Namespace)
+		}
+		byNamespace[r.Namespace] += r.Cost
+	}
+	if len(order) > 1 {
+		sort.SliceStable(order, func(i, j int) bool { return byNamespace[order[i]] > byNamespace[order[j]] })
+		b.WriteString("By namespace:\n")
+		for i, ns := range order {
+			if i == mcpMaxLines {
+				fmt.Fprintf(&b, "...and %s more\n", count(len(order)-i, "namespace"))
+				break
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", ns, money(byNamespace[ns]))
+		}
+	}
+	if len(s.Rows) > 0 {
+		b.WriteString("What cost the most:\n")
+	}
+	for i, r := range s.Rows {
+		if i == mcpMaxLines {
+			fmt.Fprintf(&b, "...and %d more\n", len(s.Rows)-i)
+			break
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", spentName(r), money(r.Cost))
+	}
+	fmt.Fprintf(&b, "Estimated from list and Spot prices at the hours each one was there. It is not the bill: discounts, traffic, load balancers, snapshots and the control plane are not in it. See it: %s\n", path)
+	return b.String()
+}

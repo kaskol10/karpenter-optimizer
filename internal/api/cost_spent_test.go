@@ -1,0 +1,127 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/karpenter-optimizer/internal/config"
+	"github.com/karpenter-optimizer/internal/costhistory"
+	"github.com/karpenter-optimizer/internal/kubernetes"
+)
+
+func spentTestRows(day string) []costhistory.Row {
+	return []costhistory.Row{
+		{Day: day, Kind: costhistory.Hours, Units: 12},
+		{Day: day, Kind: costhistory.Workload, Namespace: "shop", Name: "web", Cost: 3, Units: 24},
+		{Day: day, Kind: costhistory.Workload, Namespace: "shop", Name: "orders-worker", Cost: 1, Units: 12},
+		{Day: day, Kind: costhistory.Workload, Namespace: "search", Name: "Web-index", Cost: 2, Units: 12},
+		{Day: day, Kind: costhistory.Volumes, Namespace: "shop", Cost: 0.5, Units: 12},
+		{Day: day, Kind: costhistory.Free, Name: "general", Cost: 4, Units: 36},
+		{Day: day, Kind: costhistory.GPU, Name: costhistory.GPUMoney, Units: 99},
+	}
+}
+
+func TestSpent(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	rows := append(spentTestRows("2030-01-06"), spentTestRows("2030-01-07")...)
+	rows = append(rows, spentTestRows("2029-12-31")...) // before the first day
+
+	all := buildSpent(rows, spentFilter{}, now, 7)
+	if all.From != "2030-01-01" || all.To != "2030-01-07" || len(all.Days) != 7 || !near(all.Hours, 156) || !near(all.RecordedHours, 24) {
+		t.Errorf("days: %+v", all)
+	}
+	if !near(all.Cost, 21) || !near(all.ClusterCost, 21) || all.Days[0].Hours != 0 || !near(all.Days[6].Cost, 10.5) || strings.Join(all.Namespaces, " ") != "search shop" {
+		t.Errorf("all: %+v", all)
+	}
+	if first := all.Rows[0]; first.Kind != costhistory.Free || !near(first.Cost, 8) || !near(first.Units, 3) {
+		t.Errorf("the most expensive: %+v", first)
+	}
+
+	for _, c := range []struct {
+		namespace, find string
+		cost            float64
+		rows            int
+	}{
+		{"shop", "", 9, 3},
+		{"", "^web", 10, 2},    // both, whatever the case
+		{"shop", "^web", 6, 1}, // and only that namespace
+		{"", "shop/.*worker", 2, 1},
+		{"", "general", 0, 0}, // free room has no workload
+		{"none", "", 0, 0},
+	} {
+		f, err := newSpentFilter(c.namespace, c.find)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := buildSpent(rows, f, now, 7); !near(s.Cost, c.cost) || len(s.Rows) != c.rows || !near(s.ClusterCost, 21) || len(s.Namespaces) != 2 {
+			t.Errorf("%q %q: %v in %d rows, want %v in %d", c.namespace, c.find, s.Cost, len(s.Rows), c.cost, c.rows)
+		}
+	}
+	if _, err := newSpentFilter("", "web("); err == nil || !strings.Contains(err.Error(), "missing closing )") {
+		t.Errorf("not valid: %v", err)
+	}
+	if _, err := newSpentFilter("", strings.Repeat("a", spentMaxFind+1)); err == nil {
+		t.Error("too long")
+	}
+}
+
+func TestGetCostSpent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := costhistory.NewMemStore(costhistory.DefaultRetention)
+	if err := store.Add(time.Now(), spentTestRows(time.Now().UTC().Format(costhistory.DayLayout))); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{config: &config.Config{}, k8sClient: &kubernetes.Client{}, costHistory: store}
+	r := gin.New()
+	r.GET("/spent", s.getCostSpent)
+	get := func(q string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/spent"+q, nil))
+		return w
+	}
+	var got CostSpent
+	if w := get("?days=30&namespace=shop&find=web"); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !near(got.Cost, 3) || len(got.Days) != 30 || got.Currency != "USD" {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	for _, q := range []string{"?days=0", "?days=400", "?days=x", "?find=%5B"} {
+		if w := get(q); w.Code != 400 || !strings.Contains(w.Body.String(), "error") {
+			t.Errorf("%s: %d %s", q, w.Code, w.Body)
+		}
+	}
+	w := get("?format=csv&namespace=shop")
+	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
+	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0") ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), "attachment; filename=costs-") {
+		t.Errorf("csv: %v\n%s", w.Header(), w.Body)
+	}
+	if w := httptest.NewRecorder(); true {
+		r := gin.New()
+		r.GET("/spent", (&Server{config: &config.Config{}}).getCostSpent)
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/spent", nil))
+		if w.Code != 503 {
+			t.Errorf("without a cluster: %d", w.Code)
+		}
+	}
+
+	text, err := s.mcpSpent(explainCostsArgs{Find: "^web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, text, `the workloads that match "^web" cost $5.00, 48% of the $10 of the whole cluster`, "nothing is added for the others", "- shop: $3.00", "- shop/web: $3.00", "not a rate per month", "/cluster/spend?days=7&find=%5Eweb")
+	text, _ = s.mcpSpent(explainCostsArgs{Days: 30, Namespace: "none"})
+	wantAll(t, text, "namespace none cost $0.00", "Nothing with a cost matches")
+	for _, in := range []explainCostsArgs{{Days: 999}, {Find: "("}} {
+		if _, err := s.mcpSpent(in); err == nil {
+			t.Errorf("%+v: no error", in)
+		}
+	}
+	if text := spentText(buildSpent(nil, spentFilter{}, time.Now(), 7), "", "$", ""); !strings.Contains(text, "Nothing was recorded") {
+		t.Errorf("without a history: %s", text)
+	}
+}

@@ -572,6 +572,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/storage", s.getStorage)
 		protected.GET("/costs", s.getCosts)
 		protected.GET("/costs/history", s.getCostHistory)
+		protected.GET("/costs/spent", s.getCostSpent)
 		protected.GET("/costs/gpu-hours", s.getGPUHours)
 		protected.GET("/requests", s.getRequests)
 		protected.GET("/history", s.getHistory)

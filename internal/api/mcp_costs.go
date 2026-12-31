@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +20,9 @@ import (
 const minPaceShare = 0.05
 
 func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (string, error) {
+	if in.Days != 0 || strings.TrimSpace(in.Find) != "" {
+		return s.mcpSpent(in)
+	}
 	s.awaitUsage(ctx)
 	report, err := s.costReport(ctx)
 	if err != nil {
@@ -29,6 +34,41 @@ func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (stri
 		history, _ = s.costHistoryReport(time.Now().UTC())
 	}
 	return costsText(report, history, strings.TrimSpace(in.Namespace), recommender.CurrencySymbol(s.config), s.link)
+}
+
+// mcpSpent answers for some recorded days.
+func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
+	if s.costHistory == nil {
+		return "", errors.New("no costs are recorded here")
+	}
+	days := in.Days
+	if days == 0 {
+		days = spentDays
+	}
+	if days < 1 || days > spentMaxDays {
+		return "", fmt.Errorf("days has to be from 1 to %d", spentMaxDays)
+	}
+	filter, err := newSpentFilter(in.Namespace, in.Find)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	rows, err := s.spentRows(now, days)
+	if err != nil {
+		return "", err
+	}
+	var asked []string
+	q := url.Values{"days": {strconv.Itoa(days)}}
+	if filter.namespace != "" {
+		asked = append(asked, "namespace "+filter.namespace)
+		q.Set("namespace", filter.namespace)
+	}
+	if filter.find != nil {
+		find := strings.TrimSpace(in.Find)
+		asked = append(asked, fmt.Sprintf("the workloads that match %q", find))
+		q.Set("find", find)
+	}
+	return spentText(buildSpent(rows, filter, now, days), strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
 }
 
 func costsText(r *CostReport, h *CostHistory, namespace, currency string, link func(string) string) (string, error) {

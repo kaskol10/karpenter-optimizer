@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import React from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axios from 'axios';
+import SpendPage from './SpendPage';
+
+vi.mock('axios', () => ({ default: { get: vi.fn() } }));
+
+const data = {
+  currency: 'USD', from: '2026-01-05', to: '2026-01-07', hours: 60, recordedHours: 36, cost: 21, clusterCost: 21, durable: true, namespaces: ['search', 'shop'],
+  days: [{ day: '2026-01-05', hours: 0, cost: 0 }, { day: '2026-01-06', hours: 24, cost: 14 }, { day: '2026-01-07', hours: 12, cost: 7 }],
+  rows: [
+    { kind: 'free', name: 'general', cost: 8, units: 3 },
+    { kind: 'workload', namespace: 'shop', name: 'web', cost: 7, units: 2 },
+    { kind: 'workload', namespace: 'shop', name: 'orders-worker', cost: 2, units: 0.5 },
+    { kind: 'workload', namespace: 'search', name: 'index', cost: 3.996, units: 12 },
+    { kind: 'volumes', namespace: 'search', cost: 0.004, units: 1 },
+  ],
+};
+const items = () => within(screen.getByRole('list', { name: 'Costs' })).getAllByRole('listitem').map((li) => li.textContent);
+
+describe('SpendPage', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/cluster/spend'));
+  afterEach(() => vi.clearAllMocks());
+
+  test('what the days cost, by namespace, and what was not recorded', async () => {
+    axios.get.mockResolvedValue({ data });
+    render(<SpendPage />);
+    expect(await screen.findByText('$21.00 from Jan 5 to Jan 7')).toBeInTheDocument();
+    expect(axios.get.mock.calls[0][1].params).toEqual({ days: '7' });
+    expect(screen.getByText(/Only 36 of these 60 hours/)).toHaveTextContent('the real cost is higher. The first day with costs is Jan 6.');
+    expect(screen.getByRole('listitem', { name: 'Mon, Jan 5: not recorded' })).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'Wed, Jan 7: $7.00, 12 hours recorded' })).toBeInTheDocument();
+    expect(items()).toEqual(['shop2 workloads$9.00', 'Free room, general$8.00', 'search1 workload$4.00']);
+    await userEvent.click(screen.getByRole('button', { name: 'Workload' }));
+    expect(items()[2]).toBe('orders-workershop, 0.5 pods on average$2.00');
+    expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01');
+  });
+
+  test('a namespace, a period and a regular expression', async () => {
+    axios.get.mockResolvedValue({ data });
+    const user = userEvent.setup();
+    render(<SpendPage />);
+    await user.click(await screen.findByRole('button', { name: '30 days' }));
+    axios.get.mockResolvedValue({ data: { ...data, cost: 7, rows: data.rows.slice(1, 2) } });
+    await user.click(screen.getByRole('button', { name: 'shop' }));
+    await user.type(screen.getByRole('searchbox'), '^web');
+    await waitFor(() => expect(axios.get.mock.calls.at(-1)[1].params).toEqual({ days: '30', namespace: 'shop', find: '^web' }));
+    expect(axios.get.mock.calls.length).toBeLessThan(7); // not one for each key
+    expect(window.location.search).toBe('?days=30&namespace=shop&find=%5Eweb');
+    expect(await screen.findByText(/33% of the \$21.00 of the whole cluster/)).toBeInTheDocument();
+    expect(items()).toEqual(['webshop, 2 pods on average$7.00']); // by workload once it is narrowed
+  });
+
+  test('a regular expression that is not valid keeps what was shown', async () => {
+    axios.get.mockResolvedValue({ data });
+    render(<SpendPage />);
+    await screen.findByText('$21.00 from Jan 5 to Jan 7');
+    axios.get.mockRejectedValue({ response: { data: { error: '"web(" is not a valid regular expression: missing closing )' } } });
+    await userEvent.type(screen.getByRole('searchbox'), 'web(');
+    expect(await screen.findByRole('alert')).toHaveTextContent('missing closing ). Shown is what was asked before.');
+    expect(screen.getByText('$21.00 from Jan 5 to Jan 7')).toBeInTheDocument();
+  });
+
+  test('the CSV of what is shown', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, durable: false, recordedHours: 60 } });
+    render(<SpendPage />);
+    const button = await screen.findByRole('button', { name: 'CSV' });
+    expect(screen.queryByText(/hours were recorded/)).not.toBeInTheDocument();
+    expect(screen.getByText(/a restart loses it/)).toBeInTheDocument();
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    axios.get.mockResolvedValue({ data: new Blob(['day']) });
+    await userEvent.click(button);
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(axios.get.mock.calls.at(-1)[1]).toEqual({ params: { days: '7', format: 'csv' }, responseType: 'blob' });
+    axios.get.mockRejectedValue(new Error('Network Error'));
+    await userEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network Error');
+    click.mockRestore();
+  });
+
+  test('nothing to show, or not read', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, cost: 0, rows: [] } });
+    const { unmount } = render(<SpendPage />);
+    expect(await screen.findByText('Nothing with a cost matches in those days.')).toBeInTheDocument();
+    unmount();
+    axios.get.mockRejectedValue(new Error('Network Error'));
+    render(<SpendPage />);
+    expect(await screen.findByText('The costs could not be read')).toBeInTheDocument();
+  });
+});

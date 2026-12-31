@@ -409,7 +409,7 @@ Clients with a JSON file (the name of the keys differs a little between clients)
 |------|----------|-----------|
 | `whats_wrong` | What needs attention, the most urgent first? | |
 | `explain_node` | What is this node, is it healthy, what runs on it, what does it cost? | `node` |
-| `explain_costs` | Where does the money go, how much of it is really used, what is its footprint, and what changed? | `namespace` (optional) |
+| `explain_costs` | Where does the money go, how much of it is really used, what is its footprint, and what changed? Or what did the last days cost? | `namespace`, `days`, `find` (a regular expression) (optional) |
 | `find_savings` | Where can I pay less, which NodePools can run on cheaper nodes, and what do I change? | `nodepool` (optional) |
 | `right_size` | Which workloads ask for more or less than they use, and what should they ask for? | `namespace`, `workload` (optional) |
 | `explain_storage` | Which volumes are filling up, unused or far too large, and what do they cost? | `namespace` (optional) |
