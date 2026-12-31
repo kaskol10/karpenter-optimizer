@@ -119,7 +119,7 @@ func poolsThatFit(sized savingsResult) []FittedPool {
 		default:
 			continue
 		}
-		p.ToCostPerMonth = cost * ranShare(r) * hoursPerMonth
+		p.ToCostPerMonth = cost * neededShare(r) * hoursPerMonth
 		if note := averageNote(r); note != "" {
 			p.Risks = append(p.Risks, note)
 		}
@@ -162,12 +162,12 @@ func fittedPoolSaving(p FittedPool, days int, held []HeldNode) Saving {
 // too low: "" when requests that fit leave as much of the saving.
 func lessWhenFitted(r recommender.NodePoolCapacityRecommendation, fitted []recommender.NodePoolCapacityRecommendation) string {
 	for _, f := range fitted {
-		if f.NodePoolName != r.NodePoolName || f.CostSavings*hoursPerMonth > r.CostSavings*hoursPerMonth-minSaving {
+		if f.NodePoolName != r.NodePoolName || savesPerMonth(f) > savesPerMonth(r)-minSaving {
 			continue
 		}
 		left := "nothing would be left of it"
 		if f.HasRecommendation {
-			left = fmt.Sprintf("%.0f%% of it would be left", f.CostSavings/r.CostSavings*100)
+			left = fmt.Sprintf("%.0f%% of it would be left", savesPerMonth(f)/savesPerMonth(r)*100)
 		}
 		return "Some of its pods use more than they request: with requests that fit, " + left + ". See Requests."
 	}

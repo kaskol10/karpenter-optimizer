@@ -864,8 +864,8 @@ func savingItems(in attentionInput) []AttentionItem {
 		}
 		items = append(items, AttentionItem{
 			ID: "saving/" + r.NodePoolName, Kind: "saving", Severity: severitySaving, Basis: basisEstimated,
-			Title:    fmt.Sprintf("NodePool %s could cost %s%s less a month (%.0f%%)", r.NodePoolName, in.currency, whole(savesPerMonth(r)), r.CostSavingsPercent),
-			Evidence: evidence, CostPerHour: r.CostSavings * ranShare(r),
+			Title:    fmt.Sprintf("NodePool %s could cost %s%s less a month (%.0f%%)", r.NodePoolName, in.currency, whole(savesPerMonth(r)), savesPercent(r)),
+			Evidence: evidence, CostPerHour: savesPerMonth(r) / hoursPerMonth,
 			Action: "See the smaller setup", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
 		})
 	}

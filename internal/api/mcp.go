@@ -388,7 +388,7 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 			note = ". " + n
 		}
 		fmt.Fprintf(&b, "- %s: %s to %d x %s, %s less a month (%.0f%%), %s risk%s\n", r.NodePoolName, count(r.CurrentNodes, "node"), r.RecommendedNodes,
-			strings.Join(r.RecommendedInstanceTypes, ", "), moneyText(currency, savesPerMonth(r)), r.CostSavingsPercent, r.Risk, note)
+			strings.Join(r.RecommendedInstanceTypes, ", "), moneyText(currency, savesPerMonth(r)), savesPercent(r), r.Risk, note)
 	}
 	head := "No NodePool can run on clearly cheaper nodes.\n"
 	if res.tooEarly() {

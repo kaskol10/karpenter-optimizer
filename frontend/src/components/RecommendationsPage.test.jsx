@@ -40,12 +40,21 @@ describe('RecommendationsPage', () => {
   });
 
   test('a NodePool that comes and goes saves for the nodes it had on average', async () => {
-    const ci = { ...rec, nodePoolName: 'ci', currentNodes: 1, average: { nodes: 0.0734, from: '2026-01-01', to: '2026-01-02' } };
+    const ci = { ...rec, nodePoolName: 'ci', currentNodes: 1, average: { nodes: 0.0734, from: '2026-01-01', to: '2026-01-02', savePerMonth: 10.72, savePercent: 20 } };
     axios.get.mockResolvedValue({ data: { ...data, nodePools: [ci, rec] } });
     render(<RecommendationsPage />);
     expect(await screen.findByText('$10.72 less a month')).toBeInTheDocument();
     expect(screen.getByText('$156.72 less a month')).toBeInTheDocument();
     expect(screen.getByText(/come and go: 0.073 on average from Jan 1 to Jan 2, 1 now/)).toBeInTheDocument();
+  });
+
+  test('a NodePool with more nodes than usual saves against the usual number', async () => {
+    const busy = { ...rec, currentNodes: 6, average: { nodes: 5, from: '2026-01-01', to: '2026-01-02', some: true, savePerMonth: 31.5, savePercent: 13 } };
+    axios.get.mockResolvedValue({ data: { ...data, nodePools: [busy] } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('$31.50 less a month', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('(13%)')).toBeInTheDocument();
+    expect(screen.getByText(/Some of its nodes came in the last day: 5 on average from Jan 1 to Jan 2, 6 now/)).toHaveTextContent('less nodes that hold all its pods of now');
   });
 
   test('the NodePool change can be read as a diff and copied', async () => {

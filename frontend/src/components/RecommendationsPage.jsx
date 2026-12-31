@@ -100,7 +100,7 @@ function PatchDiff({ patch }) {
 
 // savesPerMonth is for the nodes a NodePool had on average when they come and
 // go, such as those for CI jobs, and else for the nodes of now.
-const savesPerMonth = (rec) => rec.costSavings * HOURS_PER_MONTH * (rec.average ? Math.min(1, rec.average.nodes / rec.currentNodes) : 1);
+const savesPerMonth = (rec) => rec.average?.savePerMonth ?? rec.costSavings * HOURS_PER_MONTH;
 
 function RecommendationCard({ rec, explanation, focused }) {
   const currency = useCurrencyFormatter();
@@ -119,11 +119,14 @@ function RecommendationCard({ rec, explanation, focused }) {
         </div>
         <p className="text-emerald-700 dark:text-emerald-300">
           <span className="text-xl font-semibold">{currency(savesPerMonth(rec))} less a month</span>
-          <span className="text-sm"> ({rec.costSavingsPercent.toFixed(0)}%)</span>
+          <span className="text-sm"> ({(rec.average?.savePercent ?? rec.costSavingsPercent).toFixed(0)}%)</span>
         </p>
         {rec.average && (
           <p className="text-sm">
-            Its nodes come and go: {Number(rec.average.nodes.toPrecision(2))} on average {ranText(rec.average)}, {rec.currentNodes} now. The amount is for that average, the table is for now.
+            {rec.average.some ? 'Some of its nodes came in the last day' : 'Its nodes come and go'}: {Number(rec.average.nodes.toPrecision(2))} on average {ranText(rec.average)}, {rec.currentNodes} now.{' '}
+            {rec.average.some
+              ? 'The amount is what that average costs, less nodes that hold all its pods of now. The table is for now.'
+              : 'The amount is for that average, the table is for now.'}
           </p>
         )}
       </CardHeader>

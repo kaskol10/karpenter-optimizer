@@ -22,7 +22,7 @@ func TestPoolsThatComeAndGo(t *testing.T) {
 		{Name: "steady", ActualNodes: []kubernetes.NodeInfo{node(time.Hour), node(80 * time.Hour)}},
 		{Name: "none"},
 	}, now)
-	if len(isNew) != 3 || isNew["steady"] || isNew["none"] {
+	if all, some := isNew["steady"]; len(isNew) != 4 || !isNew["ci"] || all || !some {
 		t.Fatalf("new pools: %v", isNew)
 	}
 
@@ -41,7 +41,7 @@ func TestPoolsThatComeAndGo(t *testing.T) {
 	recs := []recommender.NodePoolCapacityRecommendation{}
 	for _, name := range []string{"ci", "replaced", "added"} {
 		recs = append(recs, recommender.NodePoolCapacityRecommendation{
-			NodePoolName: name, HasRecommendation: true, CurrentNodes: 1, RecommendedNodes: 1, CurrentCost: 100.0 / hoursPerMonth, CostSavings: 20.0 / hoursPerMonth,
+			NodePoolName: name, HasRecommendation: true, CurrentNodes: 1, RecommendedNodes: 1, CurrentCost: 100.0 / hoursPerMonth, RecommendedCost: 80.0 / hoursPerMonth, CostSavings: 20.0 / hoursPerMonth,
 			CostSavingsPercent: 20, CurrentInstanceTypes: []string{"m7g.xlarge (1)"}, RecommendedInstanceTypes: []string{"m6g.xlarge"}, Risk: "low",
 		})
 	}
@@ -72,11 +72,51 @@ func TestPoolsThatComeAndGo(t *testing.T) {
 	if items := savingItems(attentionInput{currency: "$", savings: recs[:1]}); len(items) != 1 || !strings.Contains(items[0].Title, "$2 less") {
 		t.Errorf("attention: %+v", items)
 	}
-	recs[0].Average.Nodes = 0.01
+	recs[0].Average.SavePerMonth = 0.2
 	if items := savingItems(attentionInput{currency: "$", savings: recs[:1]}); len(items) != 0 {
 		t.Errorf("too little to need attention: %+v", items)
 	}
 	if got := (&Server{}).poolAverages(isNew, now); got != nil {
 		t.Errorf("without a history: %v", got)
+	}
+}
+
+// More nodes than usual for a few hours do not make the saving larger.
+func TestPoolsWithMoreNodesThanUsual(t *testing.T) {
+	pool := func(perMonth, to float64) recommender.NodePoolCapacityRecommendation {
+		return recommender.NodePoolCapacityRecommendation{
+			NodePoolName: "general", HasRecommendation: true, CurrentNodes: 6, CurrentInstanceTypes: []string{"m7g.xlarge (6)"}, CurrentCost: perMonth / hoursPerMonth,
+			RecommendedNodes: 4, RecommendedInstanceTypes: []string{"m6g.xlarge"}, RecommendedCost: to / hoursPerMonth,
+			CostSavings: (perMonth - to) / hoursPerMonth, CostSavingsPercent: (perMonth - to) / perMonth * 100, Risk: "low",
+		}
+	}
+	averages := map[string]*recommender.PoolAverage{"general": {Nodes: 5, From: "2030-01-01", To: "2030-01-02", Some: true}}
+
+	recs := []recommender.NodePoolCapacityRecommendation{pool(600, 400)}
+	setAverages(recs, averages)
+	if r := recs[0]; !near(savesPerMonth(r), 100) || !near(savesPercent(r), 20) || !strings.Contains(averageNote(r), "Some of its nodes came in the last day: 5 on average from 2030-01-01 to 2030-01-02, 6 now.") {
+		t.Errorf("saving: %v a month, %v%%, %q", savesPerMonth(r), savesPercent(r), averageNote(r))
+	}
+	if averages["general"].SavePerMonth != 0 {
+		t.Error("the average is shared by two sizings and must not change")
+	}
+	// Once the requests fit: 500 as usual, 300 with other nodes, 100 of it already.
+	fitted := []recommender.NodePoolCapacityRecommendation{pool(600, 300)}
+	setAverages(fitted, averages)
+	if got := poolsThatFit(savingsResult{recs: recs, fitted: fitted}); len(got) != 1 || !near(got[0].CostPerMonth, 500) || !near(got[0].ToCostPerMonth, 300) || !near(got[0].AlreadyPerMonth, 100) {
+		t.Errorf("requests that fit: %+v", got)
+	}
+
+	recs = []recommender.NodePoolCapacityRecommendation{pool(600, 490)}
+	setAverages(recs, averages)
+	if r := recs[0]; r.HasRecommendation || savesPerMonth(r) != 0 || r.RecommendedCost != r.CurrentCost || !strings.Contains(r.Reasoning, "at least 5% cheaper than that average") {
+		t.Errorf("only cheaper than the nodes of now: %+v", r)
+	}
+
+	averages["general"].Nodes = 5.8
+	recs = []recommender.NodePoolCapacityRecommendation{pool(600, 400)}
+	setAverages(recs, averages)
+	if recs[0].Average != nil || !near(savesPerMonth(recs[0]), 200) {
+		t.Errorf("about as many as usual: %+v", recs[0].Average)
 	}
 }
