@@ -67,6 +67,26 @@ describe('StoragePage', () => {
     expect(screen.getByText(/Used by loki/)).toBeInTheDocument();
   });
 
+  test('names the volume that is full first, and sorts by it', async () => {
+    const [db, logs, old] = data.volumes;
+    const filling = (name, fullInDays) => ({ ...db, name, pv: `pv-${name}`, usedPercent: 60, usedGiB: 60, growthPerDayGiB: 1, fullInDays });
+    axios.get.mockResolvedValue({ data: { ...data, volumes: [filling('later', 40), filling('sooner', 27), { ...logs, usedPercent: 60 }, old] } });
+    const { unmount } = render(<StoragePage />);
+    expect(await screen.findByText(/2 are filling up/)).toHaveTextContent('sooner is full in about 27 days at the pace of a normal day (estimated).');
+    expect(screen.getByText('Where free space costs the most')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(window.location.search).toBe('?show=filling');
+    expect(screen.getByText('What runs out of room first')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent).filter((t) => /^(sooner|later)/.test(t)).map((t) => t[0])).toEqual(['s', 'l']);
+    unmount();
+
+    window.history.replaceState(null, '', '/cluster/storage');
+    axios.get.mockResolvedValue({ data: { ...data, volumes: [filling('tomorrow', 1), old] } });
+    render(<StoragePage />);
+    expect(await screen.findByText(/1 is filling up/)).toHaveTextContent('tomorrow is full in about 1 day at');
+    expect(screen.getByRole('button', { name: 'Show it' })).toBeInTheDocument();
+  });
+
   test('without prices or readings it says so and claims no saving', async () => {
     const bare = data.volumes.map(({ usedPercent, usedGiB, costPerMonth, ...v }) => v);
     axios.get.mockResolvedValue({ data: { ...data, volumes: bare, notes: ['It needs Prometheus.'], summary: { ...data.summary, costPerMonth: 0, unpriced: 3, measured: 0, measuredGiB: 0, usedGiB: 0, emptyCostPerMonth: 0 } } });

@@ -48,6 +48,14 @@ export function byWaste(a, b) {
   return (emptyCost(b) ?? -1) - (emptyCost(a) ?? -1) || b.sizeGiB - a.sizeGiB || volumeKey(a).localeCompare(volumeKey(b));
 }
 
+// byRoom sorts what runs out of room first: the fullest of those that are almost
+// full, then by the days until they are full.
+export function byRoom(a, b) {
+  const days = (v) => (isFull(v) ? -1 : v.fullInDays ?? Infinity);
+  if (days(a) !== days(b)) return days(a) < days(b) ? -1 : 1;
+  return (b.usedPercent ?? -1) - (a.usedPercent ?? -1) || volumeKey(a).localeCompare(volumeKey(b));
+}
+
 export function matches(v, filter, text) {
   const t = text.trim().toLowerCase();
   const named = !t || [v.namespace, v.name, ...(v.workloads || [])].some((s) => (s || '').toLowerCase().includes(t));
