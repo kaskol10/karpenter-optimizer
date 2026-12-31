@@ -175,8 +175,29 @@ export function realMonth({ recorded: r, costPerMonth }) {
 // ranText is when that was: "on Jan 1".
 export const ranText = (r) => `${r.from === r.to ? 'on' : 'from'} ${range(r)}`;
 
-// ranNote goes with the amount of realMonth.
-export const ranNote = (r) => `With the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`;
+// The same as minPaceShare in the backend.
+const MIN_PACE_SHARE = 0.05;
+
+// atPace is the month with the GPU nodes at the hours they ran in a week.
+const atPace = ({ costPerMonth, gpuPace: g }) => costPerMonth - g.nowPerMonth + g.costPerMonth;
+
+// ranNote goes with the amount of realMonth. Of less than a week it says what
+// the hours of the GPU nodes make of it, which are known for a whole one.
+export function ranNote(data, money) {
+  const { recorded: r, gpuPace: g } = data;
+  const start = 'With the nodes that came and went.';
+  if (r.days >= 7) return start;
+  if (!g || Math.abs(atPace(data) - r.costPerMonth) < r.costPerMonth * MIN_PACE_SHARE) return `${start} That is less than a whole week.`;
+  return `${start} That is less than a whole week: with the GPU nodes at their hours of the last ${g.days} days it is about ${money(atPace(data))}.`;
+}
+
+// nowNote goes with the bar when realMonth comes first: the bar is of now.
+export function nowNote(data, money) {
+  const { gpu, gpuPace } = data;
+  const start = `If the nodes of now ran all month, it would be ${money(data.costPerMonth)}`;
+  if (gpu?.nodes > 0) return `${start}, ${money(gpu.costPerMonth)} of it for ${gpu.nodes === 1 ? '1 GPU node' : `${gpu.nodes} GPU nodes`}.${gpuWork(gpu)}`;
+  return `${start}${gpuPace ? ', without a GPU node' : ''}.`;
+}
 
 // holderCosts is what each workload cost on those days, by namespace/name.
 export const holderCosts = (r) => Object.fromEntries((r?.holders || []).filter((h) => h.kind === 'workload').map((h) => [`${h.namespace || ''}/${h.name}`, h.costPerMonth]));
@@ -194,9 +215,6 @@ export function percent(value, total) {
   return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`;
 }
 
-// The same as minPaceShare in the backend.
-const MIN_PACE_SHARE = 0.05;
-
 // spotGuessNote says how far off the month can be when Spot prices are guessed.
 export function spotGuessNote({ spotGuess: g }, money) {
   if (!g) return '';
@@ -207,16 +225,17 @@ export function spotGuessNote({ spotGuess: g }, money) {
 // paceNotes says when the month at its current size is not what the cluster
 // really costs, because nodes come and go.
 export function paceNotes(data, money) {
+  if (realMonth(data)) return []; // ranNote and nowNote say it
   const notes = [];
   const { recorded: r, newNodes, newNodesPerMonth, gpuPace: g } = data;
   const least = data.costPerMonth * MIN_PACE_SHARE;
   // The hours of a week of the GPU nodes say more than fewer days of all.
-  if (r && !realMonth(data) && (!g || r.days >= 7) && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
+  if (r && (!g || r.days >= 7) && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
     notes.push(`It really ran at ${money(r.costPerMonth)} a month ${ranText(r)}, with the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`);
   }
   if (r?.days >= 7) return notes;
   if (g) {
-    const total = money(data.costPerMonth - g.nowPerMonth + g.costPerMonth);
+    const total = money(atPace(data));
     notes.push(g.nowPerMonth > 0
       ? `Closer to ${total} a month: at the hours they ran in the last ${g.days} days, the GPU nodes cost ${money(g.costPerMonth)}, not ${money(g.nowPerMonth)}.`
       : `No GPU node runs now, so none is counted. At the hours they ran in the last ${g.days} days they cost ${money(g.costPerMonth)} a month, about ${total} in all.`);
@@ -228,12 +247,17 @@ export function paceNotes(data, money) {
   return notes;
 }
 
+function gpuWork(g) {
+  if (g.busyPercent == null) return '';
+  const part = g.measuredNodes < g.nodes ? ` Measured on ${g.measuredNodes} of the ${g.nodes}.` : '';
+  return ` The GPUs worked ${busyText(g.busyPercent)} of the time in the last 24 hours.${part}`;
+}
+
 // gpuNote says what the GPU nodes cost and how much their GPUs work. Empty
 // when that is not measured.
 export function gpuNote(data, money) {
   const g = data.gpu;
   if (g?.busyPercent == null) return '';
   const nodes = g.nodes === 1 ? '1 GPU node' : `${g.nodes} GPU nodes`;
-  const part = g.measuredNodes < g.nodes ? ` Measured on ${g.measuredNodes} of the ${g.nodes}.` : '';
-  return `${money(g.costPerMonth)} of it is for ${nodes}. The GPUs worked ${busyText(g.busyPercent)} of the time in the last 24 hours.${part}`;
+  return `${money(g.costPerMonth)} of it is for ${nodes}.${gpuWork(g)}`;
 }

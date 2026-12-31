@@ -46,9 +46,20 @@ describe('CostSummary', () => {
     axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
     render(<CostSummary onOpenPath={() => {}} />);
     expect(await screen.findByText('$1000.00 a month, as it ran on Jan 1, nodes and volumes')).toBeInTheDocument();
-    expect(screen.getByText(/less than a whole week\. If the nodes of now ran all month, it would be \$200\.00\./)).toBeInTheDocument();
+    expect(screen.getByText('With the nodes that came and went. That is less than a whole week.')).toBeInTheDocument();
+    expect(screen.queryByText(/Of every/)).not.toBeInTheDocument(); // that is of now
     expect(within(screen.getByRole('list', { name: 'Held the most' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['llm/big$700.00']);
-    expect(screen.getByText('What the $200.00 of now pays for')).toBeInTheDocument();
+    expect(screen.getByText('If the nodes of now ran all month, it would be $200.00.')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Most requested and not used' })).toBeInTheDocument();
+  });
+
+  test('does not name the same workloads twice', async () => {
+    const holders = data.namespaces.flatMap((n) => n.workloads.map((w) => ({ kind: 'workload', namespace: n.name, name: w.name, costPerMonth: 300 }))).slice(0, 3);
+    const namespaces = data.namespaces.map((n) => ({ ...n, workloads: n.workloads.filter((w) => holders.some((h) => h.namespace === n.name && h.name === w.name)) }));
+    axios.get.mockResolvedValue({ data: { ...data, namespaces, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 1000, holders } } });
+    render(<CostSummary onOpenPath={() => {}} />);
+    expect(await screen.findByRole('list', { name: 'Held the most' })).toBeInTheDocument();
+    expect(screen.queryByText('Most requested and not used')).not.toBeInTheDocument();
   });
 
   test('without measurements it claims no share', async () => {

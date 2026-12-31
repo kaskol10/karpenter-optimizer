@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { foldSmall, gpuNote, outOf100, paceNotes, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth } from './costs';
+import { foldSmall, gpuNote, outOf100, nowNote, paceNotes, ranNote, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -135,6 +135,16 @@ describe('paceNotes', () => {
     expect(realMonth(month)).toBeNull();
     expect(holderCosts({ holders: [{ kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 5 }, { kind: 'free', costPerMonth: 9 }] })).toEqual({ 'shop/web': 5 });
     expect(holderCosts(null)).toEqual({});
+  });
+  test('one line for the recorded days and one for now', () => {
+    const real = { costPerMonth: 1000, recorded: { ...week, days: 2, costPerMonth: 600 }, gpuPace: { days: 7, costPerMonth: 300, nowPerMonth: 900 }, gpu: { nodes: 1, measuredNodes: 1, costPerMonth: 900, busyPercent: 5 } };
+    expect(paceNotes(real, money)).toEqual([]);
+    expect(ranNote(real, money)).toBe('With the nodes that came and went. That is less than a whole week: with the GPU nodes at their hours of the last 7 days it is about $400.');
+    expect(ranNote({ ...real, gpuPace: { ...real.gpuPace, costPerMonth: 490 } }, money)).toMatch(/a whole week\.$/); // next to the same
+    expect(ranNote({ ...real, recorded: week }, money)).toBe('With the nodes that came and went.');
+    expect(nowNote(real, money)).toBe('If the nodes of now ran all month, it would be $1000, $900 of it for 1 GPU node. The GPUs worked 5% of the time in the last 24 hours.');
+    expect(nowNote({ ...real, gpu: { nodes: 2, costPerMonth: 900 } }, money)).toBe('If the nodes of now ran all month, it would be $1000, $900 of it for 2 GPU nodes.');
+    expect(nowNote({ ...real, gpu: null }, money)).toBe('If the nodes of now ran all month, it would be $1000, without a GPU node.');
   });
   test('says nothing about small differences', () => {
     expect(paceNotes({ costPerMonth: 1000, newNodes: 1, newNodesPerMonth: 20, recorded: { ...week, costPerMonth: 980 } }, money)).toEqual([]);

@@ -6,7 +6,7 @@ import { Skeleton } from './ui/skeleton';
 import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { gpuNote, notUsed, outOf100, paceNotes, ranNote, ranText, realMonth, workloadRows, spotGuessNote } from '../lib/costs';
+import { gpuNote, notUsed, nowNote, outOf100, paceNotes, ranNote, ranText, realMonth, workloadRows, spotGuessNote } from '../lib/costs';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 
@@ -47,7 +47,9 @@ export function CostSummary({ onOpenPath }) {
   const share = outOf100(data);
   const real = realMonth(data);
   const held = (real?.holders || []).filter((h) => h.kind === 'workload').slice(0, TOP);
-  const idle = workloadRows(data, { sort: 'idle' }).slice(0, TOP);
+  const named = new Set(held.map((h) => `${h.namespace}/${h.name}`));
+  let idle = workloadRows(data, { sort: 'idle' }).slice(0, TOP);
+  if (idle.every((w) => named.has(`${w.namespace}/${w.name}`))) idle = []; // the list above has them
   const link = (path, children, className) => (
     <a href={path} className={className} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{children}</a>
   );
@@ -57,9 +59,9 @@ export function CostSummary({ onOpenPath }) {
       <CardHeader className="flex-col gap-3 space-y-0 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <CardTitle className="text-lg">{real ? `${money(real.costPerMonth)} a month, as it ran ${ranText(real)}` : `${money(data.costPerMonth)} a month at today's size`}, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
-          {real && <p className="text-sm text-muted-foreground">{ranNote(real)} If the nodes of now ran all month, it would be {money(data.costPerMonth)}.</p>}
+          {real && <p className="text-sm text-muted-foreground">{ranNote(data, money)}</p>}
           <p className="text-sm text-muted-foreground">
-            {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
+            {!real && share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
             Estimated from today&apos;s prices.
           </p>
         </div>
@@ -83,10 +85,10 @@ export function CostSummary({ onOpenPath }) {
             </ul>
           </div>
         )}
-        {real && <p className="text-sm font-medium">What the {money(data.costPerMonth)} of now pays for</p>}
+        {real && <p className="text-sm font-medium">{nowNote(data, money)}</p>}
         {spotGuessNote(data, money) && <p className="text-sm font-medium">{spotGuessNote(data, money)}</p>}
         {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
-        {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
+        {!real && gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
         <CostBill data={data} money={money} />
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         {idle.length > 0 && (
