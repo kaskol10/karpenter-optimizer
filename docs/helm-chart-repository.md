@@ -54,10 +54,7 @@ helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer
 
 ## Automated Publishing
 
-The GitHub Actions workflow (`.github/workflows/helm-chart-ci.yml`) automatically:
-- Packages the chart when changes are pushed
-- Generates/updates the `index.yaml` file
-- Publishes to the `gh-pages` branch
+The release workflow (`.github/workflows/release.yml`) publishes the chart when a tag `v*` is pushed: it sets the version of the chart and of its images, packages it and commits it to the `gh-pages` branch. A merge to `main` publishes nothing; `.github/workflows/helm-chart-ci.yml` only checks the chart and installs it in a test cluster.
 
 ## Manual Publishing
 
