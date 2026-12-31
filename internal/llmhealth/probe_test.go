@@ -453,3 +453,37 @@ func TestQueueCountsFromItsFirstProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestOmniMetrics(t *testing.T) {
+	t.Parallel()
+	const omni = `vllm_omni:num_requests_running{model_name="example/video"} 1
+vllm_omni:num_requests_waiting{model_name="example/video"} 2
+vllm_omni:requests_success_total{model_name="example/video",finished_reason="stop"} 4
+vllm_omni:prompt_tokens_total{model_name="example/video"} 0
+vllm_omni:generation_tokens_total{model_name="example/video"} %d
+vllm_omni:e2e_request_latency_s_bucket{model_name="example/video",le="10.0"} 4
+vllm_omni:e2e_request_latency_s_bucket{model_name="example/video",le="+Inf"} 4
+vllm_omni:e2e_request_latency_s_sum{model_name="example/video"} 20
+vllm_omni:e2e_request_latency_s_count{model_name="example/video"} 4
+process_resident_memory_bytes 1
+`
+	p := NewProber()
+	h := PodHealth{Namespace: "llm", Name: "video-1"}
+	p.applyVLLMMetrics(&h, parsePrometheus(fmt.Sprintf(omni, 0)))
+	if h.Running != 1 || h.Waiting != 2 || h.E2ESeconds == nil || *h.E2ESeconds != 5 || h.E2EP95Seconds == nil {
+		t.Errorf("a video server: %+v", h)
+	}
+	last := p.last[podKey("llm", "video-1")]
+	if last == nil || !last.hasRequests || last.requests != 4 || last.hasTokens {
+		t.Errorf("its counters: %+v", last)
+	}
+	p.applyVLLMMetrics(&h, parsePrometheus(fmt.Sprintf(omni, 9)))
+	if last := p.last[podKey("llm", "video-1")]; !last.hasGen || last.gen != 9 {
+		t.Errorf("one that makes tokens: %+v", last)
+	}
+	both := PodHealth{Namespace: "llm", Name: "speech-1"}
+	p.applyVLLMMetrics(&both, parsePrometheus("vllm_omni:num_requests_running 1\nvllm:num_requests_running 1\nvllm:request_success_total 3\nvllm_omni:e2e_request_latency_s_count 3\n"))
+	if both.Running != 1 || p.last[podKey("llm", "speech-1")].requests != 3 {
+		t.Errorf("a server with both counts once: %+v", both)
+	}
+}

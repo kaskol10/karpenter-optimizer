@@ -151,6 +151,9 @@ describe('the last 7 days', () => {
   });
 
   test('a week without tokens is no traffic; a server that counts none is not idle', () => {
+    const words = weekOf([{ ...entry, inputTokens: 5000, outputTokens: 20000 }], [pod]);
+    expect(modelCost([{ ...pod, hostedPrice: null }], words).perRequest).toBeCloseTo(0.04);
+    expect(modelCost([{ ...pod, hostedPrice: null }], weekOf([entry], [pod])).perRequest).toBeNull();
     const none = weekOf([{ ...entry, inputTokens: 0, outputTokens: 0 }], [pod]);
     expect(modelCost([pod], none)).toMatchObject({ perMTok: null, unknown: 'no-traffic' });
     expect(modelCost([{ ...pod, tokensPerSec: undefined }]).unknown).toBe('no-counters');

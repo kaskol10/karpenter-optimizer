@@ -312,6 +312,7 @@ func (p *Prober) getJSON(ctx context.Context, url string, out interface{}) error
 
 // applyVLLMMetrics extracts the known vLLM metrics and updates rates.
 func (p *Prober) applyVLLMMetrics(h *PodHealth, samples []promSample) {
+	samples = withOmniNames(samples)
 	gauges, counters, histograms := splitSamples(samples)
 
 	// KV cache usage: vllm:kv_cache_usage_perc (current) or the deprecated
@@ -361,6 +362,47 @@ func (p *Prober) applyVLLMMetrics(h *PodHealth, samples []promSample) {
 		}
 	}
 	p.updateRates(h, samples)
+}
+
+// omniPrefix is that of the metrics of vLLM-Omni, which serves models that
+// make video, images or speech.
+const omniPrefix = "vllm_omni:"
+
+// withOmniNames gives the metrics of vLLM-Omni the names of those of vLLM, on
+// a server that only has the former. One with a language model inside has both
+// and would count twice. Tokens stay out while there are none: a video model
+// has no token rate, not one of 0.
+func withOmniNames(samples []promSample) []promSample {
+	var out []promSample
+	for _, s := range samples {
+		if s.name == "num_requests_running" {
+			return samples
+		}
+		name, omni := strings.CutPrefix(s.name, omniPrefix)
+		if !omni {
+			continue
+		}
+		s.name = name
+		if rest, ok := strings.CutPrefix(name, "e2e_request_latency_s_"); ok {
+			s.name = "e2e_request_latency_seconds_" + rest
+			if rest == "count" {
+				out = append(out, promSample{name: "request_success_total", labels: s.labels, value: s.value})
+			}
+		}
+		switch name {
+		case "requests_success_total":
+			continue // only there after the first request: the count above is it
+		case "prompt_tokens_total", "generation_tokens_total":
+			if s.value == 0 {
+				continue
+			}
+		}
+		out = append(out, s)
+	}
+	if out == nil {
+		return samples
+	}
+	return out
 }
 
 // updateRates derives tokens/sec and requests/sec from counter diffs between

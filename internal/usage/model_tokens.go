@@ -27,6 +27,9 @@ type ModelTokens struct {
 	// Counted says that its servers counted requests on every day they ran:
 	// without the counter no requests means nothing.
 	Counted bool `json:"-"`
+	// Weights says that Model is the name of the weights, as vLLM-Omni counts
+	// by, and not the name the model is served under.
+	Weights bool `json:"-"`
 }
 
 // ModelTokens reads the counters of the model servers over the last days, a
@@ -84,13 +87,19 @@ func (p *Prometheus) ModelTokens(ctx context.Context) ([]ModelTokens, error) {
 			}
 		}
 	}
-	out := make([]ModelTokens, 0, len(models))
+	omni, err := p.omniModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ModelTokens, 0, len(models)+len(omni))
 	for k, m := range models {
 		m.Days = len(ran[k])
 		m.Counted = m.Days > 0 && counted[k] == m.Days
 		sort.Strings(m.Pods)
+		omni = withOmni(m, omni)
 		out = append(out, *m)
 	}
+	out = append(out, omni...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Namespace != out[j].Namespace {
 			return out[i].Namespace < out[j].Namespace

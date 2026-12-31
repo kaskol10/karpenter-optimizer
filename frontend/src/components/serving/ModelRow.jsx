@@ -40,8 +40,9 @@ function costStat(cost) {
   const vs = cost.loading ? null : comparison(cost);
   let value = '–';
   if (cost.loading) value = '…';
+  else if (cost.perRequest != null) value = `≈${formatMoney(cost.perRequest, cost.currency)}`;
   else if (cost.perMTok != null) value = `≈${formatMoney(cost.perMTok, cost.currency)}`;
-  else if (cost.unknown === 'no-traffic') value = cost.week ? 'no tokens' : 'idle';
+  else if (cost.unknown === 'no-traffic') value = !cost.week ? 'idle' : cost.week.requests >= 1 ? 'no tokens' : 'no requests';
   let sub = null;
   let subClassName = null;
   if (vs) {
@@ -50,11 +51,12 @@ function costStat(cost) {
   } else if (cost.hosted) {
     sub = `hosted ${formatMoney(cost.hosted.inputPerMTok)}/${formatMoney(cost.hosted.outputPerMTok)}`;
   } else if (cost.week?.cost > 0) {
-    sub = `${formatMoney(cost.week.cost, cost.currency)} in 7 days`;
+    sub = `${formatMoney(cost.week.cost, cost.currency)} ${cost.perRequest != null ? `for ${Math.round(cost.week.requests).toLocaleString('en-US')}` : 'in 7 days'}`;
   } else if (cost.costPerHour != null) {
     sub = `${formatMoney(cost.costPerHour, cost.currency)}/h`;
   }
-  return { value, sub, subClassName, tip: costInputsText(cost) };
+  const label = `Per ${cost.perRequest != null && !cost.loading ? 'request' : '1M tok'}, ${cost.week || cost.loading ? '7d' : 'now'}`;
+  return { label, value, sub, subClassName, tip: costInputsText(cost) };
 }
 
 // ModelRow is one model in the Serving tab: a header that answers "is this
@@ -148,7 +150,7 @@ export function ModelRow({ group, cost, headroom, gateway, onOpenGateway, expand
           <Stat label="KV max" value={group.kvMax == null ? '–' : `${group.kvMax.toFixed(0)}%`} title="Fullest replica's KV cache" />
           <Stat label="Queue" value={`${group.running} / ${group.waiting}`} title="Running / waiting requests, all replicas" />
           {costInfo && (
-            <Stat label={cost.week || cost.loading ? 'Per 1M tok, 7d' : 'Per 1M tok, now'} value={costInfo.value} sub={costInfo.sub} subClassName={costInfo.subClassName} tip={costInfo.tip} />
+            <Stat label={costInfo.label} value={costInfo.value} sub={costInfo.sub} subClassName={costInfo.subClassName} tip={costInfo.tip} />
           )}
           {headroomInfo && <Stat label="Headroom" value={headroomInfo.label} tip={headroomInfo.title} />}
         </div>

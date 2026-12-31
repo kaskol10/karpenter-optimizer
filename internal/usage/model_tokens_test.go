@@ -16,6 +16,10 @@ func TestPrometheusModelTokens(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked++
 		q := r.URL.Query().Get("query")
+		if strings.Contains(q, "vllm_omni") {
+			_, _ = fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+			return
+		}
 		value := map[bool]string{true: "10"}[strings.Contains(q, "count_over_time")]
 		for name, v := range map[string]string{"cached": "600", ":generation": "50", "request_success": "4"} {
 			if strings.Contains(q, name) {
@@ -43,7 +47,7 @@ func TestPrometheusModelTokens(t *testing.T) {
 	}))
 	defer srv.Close()
 	got, err := NewPrometheus(srv.URL).ModelTokens(context.Background())
-	if err != nil || len(got) != 3 || asked != 5*ModelTokenDays {
+	if err != nil || len(got) != 3 || asked != 6*ModelTokenDays {
 		t.Fatalf("ModelTokens() = %+v, %v after %d queries", got, err, asked)
 	}
 	if want := (ModelTokens{Namespace: "llm", Model: "big", Days: 2, ReplicaHours: 20, InputTokens: 2000, CachedTokens: 1200, OutputTokens: 100, Requests: 8, Pods: []string{"big-1"}, Counted: true}); !reflect.DeepEqual(got[0], want) {
