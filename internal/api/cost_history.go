@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -95,9 +96,9 @@ type CostHistory struct {
 	Moves  []CostMove  `json:"moves"`
 	// OtherChange is the sum of the changes not in Moves.
 	OtherChange float64 `json:"otherChange"`
-	// BalancersFrom is the day load balancers are recorded from, when the first
-	// days have none: they are then in none of the amounts here.
-	BalancersFrom string `json:"balancersFrom,omitempty"`
+	// LeftOut is the kinds that the first days have none of, and the day each is
+	// recorded from: they are in none of the amounts here.
+	LeftOut map[string]string `json:"leftOut,omitempty"`
 	// Durable is false when a restart loses the history.
 	Durable bool `json:"durable"`
 }
@@ -240,6 +241,11 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 			add(costhistory.Balancers, b.Namespace, b.Name, *b.CostPerMonth, 1/float64(b.SharedBy))
 		}
 	}
+	if r.Network != nil {
+		for _, route := range r.Network.Routes {
+			add(costhistory.Internet, route.Namespace, route.Name, route.CostPerMonth, route.GBPerDay)
+		}
+	}
 	// One row for all nodes without a NodePool, as the days before node groups
 	// had a name have it: a new name would show as new cost.
 	var other FreeRoom
@@ -374,28 +380,33 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 
 type moveKey struct{ kind, namespace, name string }
 
-// sameKinds leaves the load balancers out when the first day has none and a
-// later one does, and says from when they are there: they were not recorded
-// before, and would look like a cost that went up.
-func sameKinds(rows []costhistory.Row) (same []costhistory.Row, from string) {
+// lateKinds were not recorded from the start of the history.
+var lateKinds = []string{costhistory.Balancers, costhistory.Internet}
+
+// sameKinds leaves out the late kinds that the first day has none of and a
+// later one does, and says from when they are there: they would look like a
+// cost that went up.
+func sameKinds(rows []costhistory.Row) (same []costhistory.Row, left map[string]string) {
 	first := ""
+	from := map[string]string{}
 	for _, r := range rows {
 		if first == "" || r.Day < first {
 			first = r.Day
 		}
-		if r.Kind == costhistory.Balancers && (from == "" || r.Day < from) {
-			from = r.Day
+		if slices.Contains(lateKinds, r.Kind) && (from[r.Kind] == "" || r.Day < from[r.Kind]) {
+			from[r.Kind] = r.Day
 		}
 	}
-	if from == "" || from == first {
-		return rows, ""
+	maps.DeleteFunc(from, func(_, day string) bool { return day == first })
+	if len(from) == 0 {
+		return rows, nil
 	}
-	return slices.DeleteFunc(slices.Clone(rows), func(r costhistory.Row) bool { return r.Kind == costhistory.Balancers }), from
+	return slices.DeleteFunc(slices.Clone(rows), func(r costhistory.Row) bool { return from[r.Kind] != "" }), from
 }
 
 func buildCostHistory(rows []costhistory.Row, now time.Time) *CostHistory {
 	h := &CostHistory{Days: []CostDay{}, Moves: []CostMove{}}
-	rows, h.BalancersFrom = sameKinds(rows)
+	rows, h.LeftOut = sameKinds(rows)
 	hours := map[string]float64{}
 	cost := map[string]float64{}
 	var order []string // rows come by day

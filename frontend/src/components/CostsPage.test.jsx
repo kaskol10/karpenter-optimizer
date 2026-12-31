@@ -200,4 +200,23 @@ describe('CostsPage', () => {
     expect(await screen.findByText(/and \$18.00 for load balancers/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Load balancers' })).getByRole('listitem')).toHaveTextContent('gateway/public Network Load Balancer$18.00');
   });
+
+  test('what the network costs, and its limits', async () => {
+    axios.get.mockResolvedValue({ data: {
+      ...data, costPerMonth: data.costPerMonth + 11, internetPerMonth: 11,
+      network: {
+        gbPerDay: 14, zones: 3, zonesAtMostPerMonth: 8, exposedAtMostPerMonth: 0, prices: { internet: 0.09, zone: 0.01 },
+        senders: Array.from({ length: 10 }, (_, i) => ({ namespace: 'shop', name: `web-${i}`, gbPerDay: 1.4 })),
+        routes: [{ namespace: 'shop', name: 'public', gbPerDay: 4, costPerMonth: 11 }],
+      },
+    } });
+    render(<CostsPage />);
+    expect(await screen.findByText('Network: $11.00 a month to the internet')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Routes that answer the internet' })).getByRole('listitem')).toHaveTextContent('public shop4 GB a day, $11.00 a month');
+    const sent = screen.getByRole('list', { name: 'Sent the most' });
+    expect(within(sent).getAllByRole('listitem')).toHaveLength(8);
+    await userEvent.click(screen.getByRole('button', { name: 'Show all 10' }));
+    expect(within(sent).getAllByRole('listitem')).toHaveLength(10);
+    expect(screen.getByText(/between the 3 zones it would be \$8.00 a month: a limit/)).toBeInTheDocument();
+  });
 });

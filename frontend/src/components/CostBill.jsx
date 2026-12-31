@@ -13,6 +13,7 @@ export const FILL = {
   free: 'border border-dashed border-muted-foreground bg-card',
   orphan: 'border-2 border-dashed border-amber-600 bg-card dark:border-amber-400',
   balancer: 'bg-teal-500 dark:bg-teal-600',
+  internet: 'bg-fuchsia-500 dark:bg-fuchsia-600',
   unsplit: 'border bg-muted',
 };
 export const hatch = (id) => (id === 'unmeasured' ? HATCH : undefined);

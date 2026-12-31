@@ -1,11 +1,12 @@
 // Helpers for "What changed" on the Costs page (GET /costs/history).
 
-const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'], balancers: ['load balancer', 'load balancers'] };
+const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'], balancers: ['load balancer', 'load balancers'], internet: ['GB a day', 'GB a day'] };
 
 export function moveName(m) {
   if (m.kind === 'free') return `Free room, ${m.name || 'nodes without a NodePool'}`;
   if (m.kind === 'volumes') return 'Volumes no pod uses';
   if (m.kind === 'balancers') return `Load balancer, ${m.name}`;
+  if (m.kind === 'internet') return `Internet traffic, ${m.name}`;
   if (m.kind === 'unsplit') return 'Nodes of unknown size';
   return m.name;
 }
@@ -26,7 +27,7 @@ export function moveReason(m) {
   const more = m.change > 0;
   if (m.kind === 'free') return `as many nodes, pods hold ${more ? 'less' : 'more'} of them or the price changed`;
   if (m.kind === 'volumes') return `as many volumes, ${more ? 'larger' : 'smaller'} ones`;
-  if (m.kind === 'balancers') return 'the price changed';
+  if (m.kind === 'balancers' || m.kind === 'internet') return 'the price changed';
   return `as many pods, each ${more ? 'holds more or costs more' : 'holds less or costs less'}`;
 }
 
@@ -58,6 +59,11 @@ export function changeHeadline(h, money) {
 export const comparedText = (h) => `The last ${count(h.after.days)} (${range(h.after)}) against the ${count(h.before.days)} before (${range(h.before)}), at their rate per month.${h.after.days < 7 ? ' Less than a week each, so weekends weigh in.' : ''}`;
 
 export const range = (p) => (p.from === p.to ? shortDay(p.from) : `${shortDay(p.from)} to ${shortDay(p.to)}`);
+
+const LATE = { balancers: 'Load balancers', internet: 'Internet traffic' };
+
+// lateText says what is recorded for less time than the days shown.
+export const lateText = (h) => Object.entries(h.leftOut || {}).map(([kind, from]) => `${LATE[kind] || kind}: recorded since ${shortDay(from)}, and left out here until every day shown has it.`).join(' ');
 
 // periodOf says in which of the compared periods a day is.
 export function periodOf(h, day) {

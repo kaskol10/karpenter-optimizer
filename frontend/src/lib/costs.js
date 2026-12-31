@@ -13,17 +13,18 @@ export function slices(data) {
     { id: 'free', label: 'Free room on nodes', value: data.freePerMonth },
     { id: 'orphan', label: 'Volumes no pod uses', value: data.unusedVolumesPerMonth },
     { id: 'balancer', label: 'Load balancers', value: data.loadBalancersPerMonth },
+    { id: 'internet', label: 'Internet traffic of routes', value: data.internetPerMonth },
     { id: 'unsplit', label: 'Not split', value: data.unsplitPerMonth },
   ].filter((s) => s.value > 0);
 }
 
-export const totalOf = (ns) => ns.costPerMonth + ns.unusedVolumesPerMonth + (ns.loadBalancersPerMonth || 0);
+export const totalOf = (ns) => ns.costPerMonth + ns.unusedVolumesPerMonth + (ns.loadBalancersPerMonth || 0) + (ns.internetPerMonth || 0);
 
 // notUsed is what is held and not used, GPUs that did nothing included.
 export const notUsed = (c) => c.idlePerMonth + (c.gpuIdlePerMonth || 0);
 
 // PARTS is what a tile is filled with, from the bottom up.
-export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'held', 'balancer', 'orphan', 'free'];
+export const PARTS = ['used', 'idle', 'gpuIdle', 'unmeasured', 'held', 'balancer', 'internet', 'orphan', 'free'];
 
 const parts = (c) => ({ used: c.usedPerMonth, idle: c.idlePerMonth, gpuIdle: c.gpuIdlePerMonth, unmeasured: c.unmeasuredPerMonth, held: c.heldPerMonth });
 
@@ -58,9 +59,10 @@ export function tilesOf(data, namespace) {
       ...ns.workloads.map((w) => ({ id: `w/${w.name}`, label: w.name, value: w.costPerMonth, ...parts(w) })),
       { id: 'orphan', kind: 'orphan', label: 'Volumes no pod uses', value: ns.unusedVolumesPerMonth },
       { id: 'balancer', kind: 'balancer', label: 'Load balancers', value: ns.loadBalancersPerMonth },
+      { id: 'internet', kind: 'internet', label: 'Internet traffic', value: ns.internetPerMonth },
     ]
     : [
-      ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth, balancer: n.loadBalancersPerMonth })),
+      ...data.namespaces.map((n) => ({ id: `ns/${n.name}`, namespace: n.name, label: n.name || 'No namespace', value: totalOf(n), ...parts(n), orphan: n.unusedVolumesPerMonth, balancer: n.loadBalancersPerMonth, internet: n.internetPerMonth })),
       ...data.freeRoom.map((p) => ({ id: `free/${poolLabel(p, '')}`, kind: 'free', short: p.label ? '' : p.nodePool || p.nodeGroup || 'no NodePool', label: p.label || `Free room, ${p.nodePool || (p.nodeGroup ? `node group ${p.nodeGroup}` : 'nodes without a NodePool')}`, value: p.costPerMonth })),
     ];
   const shown = tiles.filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
@@ -153,9 +155,10 @@ export function recordedCosts({ recorded: r }) {
     else if (h.kind === 'unsplit') freeRoom.push({ nodePool: '', label: 'Nodes of unknown size', costPerMonth: h.costPerMonth });
     else {
       const name = h.namespace || '';
-      const ns = byName.get(name) || { name, workloads: [], costPerMonth: 0, heldPerMonth: 0, unusedVolumes: 0, unusedVolumesPerMonth: 0, loadBalancersPerMonth: 0 };
+      const ns = byName.get(name) || { name, workloads: [], costPerMonth: 0, heldPerMonth: 0, unusedVolumes: 0, unusedVolumesPerMonth: 0, loadBalancersPerMonth: 0, internetPerMonth: 0 };
       if (h.kind === 'volumes') ns.unusedVolumesPerMonth += h.costPerMonth;
       else if (h.kind === 'balancers') ns.loadBalancersPerMonth += h.costPerMonth;
+      else if (h.kind === 'internet') ns.internetPerMonth += h.costPerMonth;
       else {
         ns.workloads.push({ name: h.name, costPerMonth: h.costPerMonth, heldPerMonth: h.costPerMonth });
         ns.costPerMonth += h.costPerMonth;

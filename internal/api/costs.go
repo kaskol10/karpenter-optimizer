@@ -128,6 +128,7 @@ type NamespaceCost struct {
 	// LoadBalancers have a price, and are not in the split either.
 	LoadBalancers         int            `json:"loadBalancers,omitempty"`
 	LoadBalancersPerMonth float64        `json:"loadBalancersPerMonth,omitempty"`
+	InternetPerMonth      float64        `json:"internetPerMonth,omitempty"` // of its routes, not in the split
 	Workloads             []WorkloadCost `json:"workloads"`
 }
 
@@ -172,7 +173,7 @@ func spotGuess(nodes int, cost, total float64) *SpotGuess {
 
 // CostReport is a month of the cluster at its current size, by who holds it.
 // CostPerMonth = the namespaces + free room + volumes no pod mounts +
-// load balancers + UnsplitPerMonth.
+// load balancers + internet traffic + UnsplitPerMonth.
 type CostReport struct {
 	CostSplit                     // CostPerMonth is everything; the parts are the workloads'
 	Currency              string  `json:"currency"`
@@ -181,6 +182,10 @@ type CostReport struct {
 	FreePerMonth          float64 `json:"freePerMonth"`
 	UnusedVolumesPerMonth float64 `json:"unusedVolumesPerMonth"`
 	UnsplitPerMonth       float64 `json:"unsplitPerMonth"` // nodes of unknown size
+	// InternetPerMonth is what routes answered to the internet, where that is
+	// measured. The free GB of the account are not taken off.
+	InternetPerMonth float64      `json:"internetPerMonth"`
+	Network          *NetworkCost `json:"network,omitempty"` // nil until it is read, or without Prometheus
 	// LoadBalancersPerMonth is their price per hour; traffic is not in it.
 	LoadBalancersPerMonth float64            `json:"loadBalancersPerMonth"`
 	LoadBalancers         []LoadBalancerCost `json:"loadBalancers,omitempty"`
@@ -351,10 +356,19 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 		r.SpotGuess.MarketOff = s.spotMarket == nil
 	}
 	traffic, trafficLoading, _ := s.traffic.get(time.Now())
+	_, _, hoursLoading, _ := s.gpuHistory.get(time.Now())
+	// After the others: together they are too much for a small Prometheus.
+	networkLoading := s.network != nil && (snap == nil || trafficLoading || hoursLoading)
+	if !networkLoading {
+		var network *NetworkCost
+		if network, networkLoading = s.networkCost(ctx, nodes, balancers); network != nil {
+			addNetwork(r, network)
+		}
+	}
 	attachQuiet(r, nodes, traffic)
 	attachKeeps(r, nodes)
 	s.gpuHistory.setPrice(r.GPU)
-	hours, perHour, hoursLoading, _ := s.gpuHistory.get(time.Now())
+	hours, perHour, _, _ := s.gpuHistory.get(time.Now())
 	r.GPUPace = gpuPace(hours, perHour, r.GPU, time.Now())
 	if r.GPUPace != nil {
 		r.GPUPace.NewPerMonth = r.newGPUPerMonth
@@ -383,7 +397,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	} else {
 		r.Notes = append(r.Notes, storage.Notes...)
 		r.PricesLoading = storage.PricesLoading
-		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0 && balancerErr == nil
+		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0 && balancerErr == nil && !networkLoading
 	}
 	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && !trafficLoading && !hoursLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()

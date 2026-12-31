@@ -168,6 +168,8 @@ type Server struct {
 	requests     requestsCache
 	// traffic is what pods received over days; nil without PROMETHEUS_URL.
 	traffic *trafficHistory
+	// network is what pods and routes sent; nil without PROMETHEUS_URL.
+	network *networkHistory
 	// gpuHistory is how much the GPUs worked by hour; nil without PROMETHEUS_URL.
 	gpuHistory *gpuHistory
 	// modelTokens is what the model servers did; nil without PROMETHEUS_URL.
@@ -304,6 +306,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.volumeUsage = prom
 		server.usageHistory = &usageHistory{reader: prom, store: newUsageDayStore(cfg)}
 		server.traffic = &trafficHistory{reader: prom}
+		server.network = &networkHistory{reader: prom}
 		server.gpuHistory = &gpuHistory{reader: prom, recorded: server.recordedGPUPrice}
 		server.modelTokens = &modelTokenHistory{reader: prom}
 	}
@@ -1670,6 +1673,7 @@ type TopologyPod struct {
 	// CostPerMonth is the pod's part of the price of its node, as on the
 	// Costs page. nil without a price, and without a GPU on a GPU node.
 	CostPerMonth *float64 `json:"costPerMonth,omitempty"`
+	HostNetwork  bool     `json:"-"` // on the network of its node
 }
 
 // TopologyNode is a node with its pods for the topology view.
@@ -1840,6 +1844,7 @@ func (s *Server) buildTopologyNodes(ctx context.Context, maxPodsPerNode int) ([]
 				QOSClass:     entry.pod.QOSClass,
 				Requests:     entry.req,
 				GPUDevices:   entry.pod.GPUDevices,
+				HostNetwork:  entry.pod.HostNetwork,
 			})
 		}
 

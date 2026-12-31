@@ -96,3 +96,45 @@ func TestListLoadBalancersWithoutPermission(t *testing.T) {
 		}
 	}
 }
+
+func TestInternalLoadBalancers(t *testing.T) {
+	class := awsControllerClass
+	for _, c := range []struct {
+		name, host, ip string
+		notes          map[string]string
+		class          *string
+		internal       bool
+	}{
+		{"a private address", "", "10.0.0.8", nil, nil, true},
+		{"a public address", "", "198.51.100.7", nil, nil, false},
+		{"internal by name", "internal-a-1.eu-west-1.elb.amazonaws.com", "", nil, nil, true},
+		{"in-tree is public", "a-1.eu-west-1.elb.amazonaws.com", "", nil, nil, false},
+		{"in-tree internal", "a-1.elb.eu-west-1.amazonaws.com", "", map[string]string{awsInternal: "true"}, nil, true},
+		{"the controller is internal", "a-1.elb.eu-west-1.amazonaws.com", "", nil, &class, true},
+		{"the controller by type", "a-1.elb.eu-west-1.amazonaws.com", "", map[string]string{awsType: "external"}, nil, true},
+		{"the controller, public", "a-1.elb.eu-west-1.amazonaws.com", "", map[string]string{awsScheme: "internet-facing"}, &class, false},
+	} {
+		s := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Annotations: c.notes}, Spec: corev1.ServiceSpec{LoadBalancerClass: c.class}}
+		s.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{Hostname: c.host, IP: c.ip}}
+		if got := internalService(s); got != c.internal {
+			t.Errorf("%s: internal = %v", c.name, got)
+		}
+	}
+}
+
+func TestPodsBehindLoadBalancers(t *testing.T) {
+	s := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "gateway", Name: "public"}, Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Selector: map[string]string{"app": "proxy"}}}
+	s.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: "198.51.100.7"}}
+	pod := func(name, app string) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "gateway", Name: name, Labels: map[string]string{"app": app}}}
+	}
+	cs := fake.NewClientset(s, pod("proxy-1", "proxy"), pod("other-1", "other"))
+	l, err := NewClientWithClientset(cs).ListLoadBalancers(context.Background())
+	if err != nil || len(l.Items) != 1 || !reflect.DeepEqual(l.Items[0].Pods, []string{"proxy-1"}) {
+		t.Errorf("%+v, %v", l, err)
+	}
+	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("down") })
+	if _, err := NewClientWithClientset(cs).ListLoadBalancers(context.Background()); err == nil {
+		t.Error("pods could not be read and there is no error")
+	}
+}

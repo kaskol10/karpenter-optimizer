@@ -101,6 +101,22 @@ func (r *Recommender) LoadBalancerPrices(ctx context.Context) (map[string]float6
 	return p.LoadBalancerPrices(ctx)
 }
 
+// TransferPrices is what a GB of traffic costs in Currency, or nil when the
+// price list in use has none or cannot be read.
+func (r *Recommender) TransferPrices(ctx context.Context) *awspricing.TransferPrices {
+	p, ok := r.prices.(interface {
+		TransferPrices(context.Context) (*awspricing.TransferPrices, error)
+	})
+	if !ok {
+		return nil
+	}
+	prices, err := p.TransferPrices(ctx)
+	if err != nil {
+		return nil // the price list logs why
+	}
+	return prices
+}
+
 // spotOffers is the Spot market (spotmarket.Market); nil when not configured.
 type spotOffers interface {
 	Lookup(instanceType string) (spotmarket.Offer, bool)

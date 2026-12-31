@@ -64,7 +64,7 @@ export function recordedNote(data) {
 
 export const shareNote = (data, money) => (data.clusterCost > 0 && data.cost < data.clusterCost - 0.005 ? `${share(data.cost, data.clusterCost)} of the ${money(data.clusterCost)} of the whole cluster.` : '');
 
-const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'], balancers: ['load balancer', 'load balancers'] };
+const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'], balancers: ['load balancer', 'load balancers'], internet: ['GB a day', 'GB a day'] };
 
 // unitsText is the average number of pods; under one it was not always there.
 export function unitsText(row) {
