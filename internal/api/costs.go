@@ -189,6 +189,7 @@ type CostReport struct {
 	// LoadBalancersPerMonth is their price per hour; traffic is not in it.
 	LoadBalancersPerMonth float64            `json:"loadBalancersPerMonth"`
 	LoadBalancers         []LoadBalancerCost `json:"loadBalancers,omitempty"`
+	balancersUnknown      bool               // some could not be read or have no price
 	Nodes                 int                `json:"nodes"`
 	UnpricedNodes         int                `json:"unpricedNodes"`
 	UnpricedVolumes       int                `json:"unpricedVolumes"`
@@ -352,6 +353,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	r := buildCosts(nodes, storage)
 	addLoadBalancers(r, balancers, balancerPrices)
 	r.Notes = append(r.Notes, balancerNotes...)
+	r.balancersUnknown = r.balancersUnknown || len(balancerNotes) > 0
 	if r.SpotGuess != nil {
 		r.SpotGuess.MarketOff = s.spotMarket == nil
 	}

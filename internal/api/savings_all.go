@@ -30,7 +30,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, right-size-pool, unused-volumes, large-volumes, quiet-workloads, unasked-model
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, right-size-pool, unused-volumes, large-volumes, quiet-workloads, unasked-model, empty-balancers, shared-balancers
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -82,7 +82,7 @@ type savingsInput struct {
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, models nobody asks, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, models nobody asks, load balancers without a pod behind them or that could be one, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -167,6 +167,9 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 		missing = append(missing, "costs and volumes")
 	} else if in.costs.PricesLoading {
 		pending = append(pending, "volume prices")
+	}
+	if in.costs != nil && in.costs.balancersUnknown {
+		missing = append(missing, "some load balancers")
 	}
 	switch {
 	case requestErr != nil || s.usageHistory == nil:
@@ -315,6 +318,9 @@ func listSavings(in savingsInput) []Saving {
 	if in.costs != nil {
 		add(quietSaving(in.costs, in.symbol))
 		for _, x := range unaskedSavings(in.models, in.servers, in.costs, in.symbol) {
+			add(x)
+		}
+		for _, x := range balancerSavings(in.costs.LoadBalancers) {
 			add(x)
 		}
 		volumes := 0

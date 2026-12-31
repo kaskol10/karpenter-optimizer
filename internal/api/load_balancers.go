@@ -63,7 +63,7 @@ func addLoadBalancers(r *CostReport, list []kubernetes.LoadBalancer, prices map[
 		}
 		r.LoadBalancers = append(r.LoadBalancers, c)
 	}
-	if unpriced > 0 {
+	if r.balancersUnknown = unpriced > 0; unpriced > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("%s no known price and %s left out.", have(unpriced, "load balancer"), isAre(unpriced)))
 	}
 	r.grow(r.LoadBalancersPerMonth)

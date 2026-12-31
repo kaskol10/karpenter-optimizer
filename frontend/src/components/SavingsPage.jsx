@@ -9,7 +9,7 @@ import { percent, ranText, realMonth } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
 import { usePolling } from '../hooks/usePolling';
 
-const CHECKED = 'GPUs that nobody uses or that hardly work, hours in which no GPU works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes, models that nobody asks, requests that fit, workloads that hardly get any traffic, volumes no pod uses, and volumes far larger than their data';
+const CHECKED = 'GPUs that nobody uses or that hardly work, hours in which no GPU works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes, models that nobody asks, requests that fit, workloads that hardly get any traffic, load balancers without a pod or that could be one, volumes no pod uses, and volumes far larger than their data';
 
 function Row({ saving, cost, money, onOpenPath }) {
   const open = (e) => {

@@ -51,8 +51,15 @@ type LoadBalancer struct {
 	// Internal is true when the internet cannot reach it.
 	Internal bool `json:"internal,omitempty"`
 	// Pods is the pods right behind it, in its namespace.
-	Pods     []string `json:"-"`
-	address  string
+	Pods []string `json:"-"`
+	// Empty is true when it is known that no pod is behind it, not even one that
+	// is not ready.
+	Empty bool `json:"empty,omitempty"`
+	// Web is true for an Ingress, and for a Service with only the ports 80 and
+	// 443: a gateway could answer those for several apps.
+	Web bool `json:"-"`
+	// Address is the same for the Ingresses that share one.
+	Address  string   `json:"-"`
 	services []string // that it sends to
 }
 
@@ -80,7 +87,7 @@ func (c *Client) ListLoadBalancers(ctx context.Context) (*LoadBalancerList, erro
 			selectors[l.Items[i].Namespace+"/"+l.Items[i].Name] = l.Items[i].Spec.Selector
 			if b, ok := serviceBalancer(&l.Items[i]); ok {
 				out.Items = append(out.Items, b)
-				taken[b.address] = true
+				taken[b.Address] = true
 			}
 		}
 		return l.Continue, nil
@@ -99,8 +106,8 @@ func (c *Client) ListLoadBalancers(ctx context.Context) (*LoadBalancerList, erro
 			return "", err
 		}
 		for i := range l.Items {
-			if b, ok := ingressBalancer(&l.Items[i]); ok && !taken[b.address] {
-				shared[b.address] = append(shared[b.address], b)
+			if b, ok := ingressBalancer(&l.Items[i]); ok && !taken[b.Address] {
+				shared[b.Address] = append(shared[b.Address], b)
 			}
 		}
 		return l.Continue, nil
@@ -133,6 +140,7 @@ func (c *Client) podsBehind(ctx context.Context, items []LoadBalancer, selectors
 	type pod struct {
 		name   string
 		labels labels.Set
+		over   bool // finished: it answers nothing
 	}
 	listed := map[string][]pod{}
 	for i := range items {
@@ -154,7 +162,7 @@ func (c *Client) podsBehind(ctx context.Context, items []LoadBalancer, selectors
 					return "", err
 				}
 				for j := range l.Items {
-					pods = append(pods, pod{l.Items[j].Name, l.Items[j].Labels})
+					pods = append(pods, pod{l.Items[j].Name, l.Items[j].Labels, isFinished(&l.Items[j])})
 				}
 				return l.Continue, nil
 			})
@@ -163,9 +171,13 @@ func (c *Client) podsBehind(ctx context.Context, items []LoadBalancer, selectors
 			}
 			listed[b.Namespace] = pods
 		}
+		// A Service without a selector, or one that is not there, can stand for
+		// addresses elsewhere or an action of the ALB: that is not known here.
+		b.Empty = len(match) == len(b.services)
 		for _, p := range pods {
 			if slices.ContainsFunc(match, func(s labels.Selector) bool { return s.Matches(p.labels) }) {
 				b.Pods = append(b.Pods, p.name)
+				b.Empty = b.Empty && p.over
 			}
 		}
 	}
@@ -177,7 +189,7 @@ func serviceBalancer(s *corev1.Service) (LoadBalancer, bool) {
 		return LoadBalancer{}, false
 	}
 	at := s.Status.LoadBalancer.Ingress[0]
-	b := LoadBalancer{Namespace: s.Namespace, Name: s.Name, SharedBy: 1, address: at.Hostname + at.IP, services: []string{s.Name}, Internal: internalService(s)}
+	b := LoadBalancer{Namespace: s.Namespace, Name: s.Name, SharedBy: 1, Address: at.Hostname + at.IP, services: []string{s.Name}, Internal: internalService(s), Web: webPorts(s)}
 	switch {
 	case networkHost.MatchString(at.Hostname):
 		b.Type = BalancerNetwork
@@ -190,6 +202,10 @@ func serviceBalancer(s *corev1.Service) (LoadBalancer, bool) {
 		}
 	}
 	return b, true
+}
+
+func webPorts(s *corev1.Service) bool {
+	return len(s.Spec.Ports) > 0 && !slices.ContainsFunc(s.Spec.Ports, func(p corev1.ServicePort) bool { return p.Port != 80 && p.Port != 443 })
 }
 
 // internalService says that the internet cannot reach the load balancer. The AWS
@@ -215,7 +231,7 @@ func internalService(s *corev1.Service) bool {
 func ingressBalancer(i *networkingv1.Ingress) (LoadBalancer, bool) {
 	for _, at := range i.Status.LoadBalancer.Ingress {
 		if otherHost.MatchString(at.Hostname) {
-			return LoadBalancer{Namespace: i.Namespace, Name: i.Name, Type: BalancerApplication, address: at.Hostname, services: ingressServices(i), Internal: strings.HasPrefix(at.Hostname, internalPrefix)}, true
+			return LoadBalancer{Namespace: i.Namespace, Name: i.Name, Type: BalancerApplication, Address: at.Hostname, services: ingressServices(i), Internal: strings.HasPrefix(at.Hostname, internalPrefix), Web: true}, true
 		}
 	}
 	return LoadBalancer{}, false
@@ -239,4 +255,8 @@ func ingressServices(i *networkingv1.Ingress) (names []string) {
 		}
 	}
 	return names
+}
+
+func isFinished(p *corev1.Pod) bool {
+	return p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed
 }
