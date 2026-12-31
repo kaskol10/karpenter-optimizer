@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { FILTERS, SOON, byWaste, formatGiB, groupByNamespace, growthText, isFilling, isFull, isLarge, isUnused, matches, stateText, usedText, volumeKey } from '../lib/storage';
+import { FILTERS, SOON, byRoom, byWaste, formatGiB, groupByNamespace, growthText, isFilling, isFull, isLarge, isUnused, matches, stateText, usedText, volumeKey } from '../lib/storage';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -72,13 +72,28 @@ function Legend() {
   );
 }
 
-function Fact({ value, label, detail }) {
+function Fact({ value, label, detail, children }) {
   return (
     <div className="min-w-0">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="text-2xl font-semibold tabular-nums">{value}</p>
       <p className="text-xs text-muted-foreground">{detail}</p>
+      {children}
     </div>
+  );
+}
+
+// FillingUp names the volume that is full first at the pace of a normal day.
+function FillingUp({ volumes, onShow }) {
+  const filling = volumes.filter(isFilling).sort(byRoom);
+  if (filling.length === 0) return null;
+  const [first] = filling;
+  const days = `${first.fullInDays} ${first.fullInDays === 1 ? 'day' : 'days'}`;
+  return (
+    <p className={cn('text-xs', first.fullInDays <= SOON ? 'font-medium text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300')}>
+      {filling.length === 1 ? '1 is filling up' : `${filling.length} are filling up`}: <span className="break-words">{first.name}</span> is full in about {days} at the pace of a normal day (estimated).{' '}
+      <button type="button" className="font-medium text-primary hover:underline" onClick={onShow}>{filling.length === 1 ? 'Show it' : 'Show them'}</button>
+    </p>
   );
 }
 
@@ -141,7 +156,8 @@ export default function StoragePage() {
   const shown = volumes.filter((v) => matches(v, filter, text));
   const picked = volumes.find((v) => volumeKey(v) === selected);
   // The picked volume leads the list, wherever it would sort.
-  const list = [...shown].sort((a, b) => (volumeKey(b) === selected) - (volumeKey(a) === selected) || byWaste(a, b));
+  const room = filter === 'filling' || filter === 'full';
+  const list = [...shown].sort((a, b) => (volumeKey(b) === selected) - (volumeKey(a) === selected) || (room ? byRoom : byWaste)(a, b));
   const visible = new Set(shown.map(volumeKey));
   const groups = groupByNamespace(volumes).filter((g) => g.volumes.some((v) => visible.has(volumeKey(v)) || v === picked));
   const scale = Math.min(12, 260 / Math.max(...volumes.map((v) => v.sizeGiB), 1));
@@ -169,7 +185,9 @@ export default function StoragePage() {
             )}
             <Fact label="No pod uses them" value={sum.unused === 0 ? 'None' : `${sum.unused} ${sum.unused === 1 ? 'volume' : 'volumes'}`}
               detail={sum.unused === 0 ? 'Every volume is mounted' : [formatGiB(sum.unusedGiB), priced && `${money(sum.unusedCostPerMonth)} a month`].filter(Boolean).join(', ')} />
-            <Fact label="Almost full" value={volumes.filter(isFull).length || 'None'} detail={sum.measured > 0 ? '85% or more in use' : 'Not measured'} />
+            <Fact label="Almost full" value={volumes.filter(isFull).length || 'None'} detail={sum.measured > 0 ? '85% or more in use' : 'Not measured'}>
+              <FillingUp volumes={volumes} onShow={() => setFilter('filling')} />
+            </Fact>
           </div>
           {sum.oversized > 0 && (
             <div className="rounded-md border border-emerald-600/40 bg-emerald-600/5 px-3 py-2 text-sm">
@@ -243,10 +261,11 @@ export default function StoragePage() {
 
       <Card>
         <CardHeader className="pb-1">
-          <CardTitle className="text-lg">Where free space costs the most</CardTitle>
+          <CardTitle className="text-lg">{room ? 'What runs out of room first' : 'Where free space costs the most'}</CardTitle>
           <p className="text-sm text-muted-foreground">
-            A volume can grow but not shrink: to pay for less, copy the data to a smaller one. Before you delete one that no pod uses,
-            check that no job and no workload scaled to zero needs it.
+            {room
+              ? 'Make it larger or delete old data before it is full. Its storage class says if it can grow while it is in use.'
+              : 'A volume can grow but not shrink: to pay for less, copy the data to a smaller one. Before you delete one that no pod uses, check that no job and no workload scaled to zero needs it.'}
           </p>
         </CardHeader>
         <CardContent>
