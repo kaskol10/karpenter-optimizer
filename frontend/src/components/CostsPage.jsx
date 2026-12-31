@@ -11,7 +11,7 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { PARTS, SORTS, gpuNote, notUsed, outOf100, paceNotes, percent, ranNote, ranText, readableMap, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
+import { PARTS, SORTS, gpuNote, notUsed, nowNote, outOf100, paceNotes, percent, ranNote, ranText, readableMap, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
 import { range } from '../lib/costHistory';
 import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
@@ -220,6 +220,9 @@ export default function CostsPage({ onOpenPath }) {
   const max = Math.max(...rows.map((r) => r.costPerMonth), 0.01);
   const share = outOf100(data);
   const symbol = money(0).replace('0.00', '');
+  const split = `${money(data.nodesPerMonth)} is for ${data.nodes - data.unpricedNodes} nodes${data.storagePerMonth > 0 || !data.unpricedVolumes
+    ? ` and ${money(data.storagePerMonth)} for volumes.`
+    : `. ${data.unpricedVolumes === 1 ? '1 volume is' : `${data.unpricedVolumes} volumes are`} not in it, without a known price.`}`;
   const link = (path, label) => (
     <a href={path} className="font-medium text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
   );
@@ -229,22 +232,19 @@ export default function CostsPage({ onOpenPath }) {
       <Card>
         <CardHeader>
           <CardTitle>{real ? `${money(real.costPerMonth)} a month, as it ran ${ranText(real)}` : `${money(data.costPerMonth)} a month at today's size`}</CardTitle>
-          {real && <p className="text-sm text-muted-foreground">{ranNote(real)}</p>}
+          {real && <p className="text-sm text-muted-foreground">{ranNote(data, money)}</p>}
           <p className="text-sm text-muted-foreground">
-            {real && `If the nodes of now ran all month, it would be ${money(data.costPerMonth)}. `}
-            {share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
-            {money(data.nodesPerMonth)} is for {data.nodes - data.unpricedNodes} nodes{data.storagePerMonth > 0 || !data.unpricedVolumes
-              ? ` and ${money(data.storagePerMonth)} for volumes.`
-              : `. ${data.unpricedVolumes === 1 ? '1 volume is' : `${data.unpricedVolumes} volumes are`} not in it, without a known price.`}
-            {' '}{link('/optimize/savings', 'Ways to pay less')}
+            {!real && share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
+            {!real && `${split} `}
+            {link('/optimize/savings', 'Ways to pay less')}
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
-          {real && <p className="text-sm font-medium">What the {money(data.costPerMonth)} of now pays for</p>}
+          {real && <p className="text-sm font-medium">{nowNote(data, money)}</p>}
           {spotGuessNote(data, money) && <p className="text-sm font-medium">{spotGuessNote(data, money)}</p>}
           {paceNotes(data, money).map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
-          {gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
+          {!real && gpuNote(data, money) && <p className="text-sm font-medium">{gpuNote(data, money)}</p>}
           <CostBill data={data} money={money} />
           <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />
           {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
@@ -254,6 +254,7 @@ export default function CostsPage({ onOpenPath }) {
               <p>
                 Today&apos;s hourly price of the nodes and list price of the volumes, for 730 hours. It is an estimate, not your bill: discounts, traffic,
                 load balancers, snapshots and the control plane are not in it.
+                {real && ` At the size of now, ${split}`}
                 {data.estimatedPriceNodes > 0 && ` For ${data.estimatedPriceNodes} ${data.estimatedPriceNodes === 1 ? 'node' : 'nodes'} the hourly price is an estimate too.`}
                 {data.unpricedVolumes > 0 && ` ${data.unpricedVolumes} ${data.unpricedVolumes === 1 ? 'volume has' : 'volumes have'} no price and ${data.unpricedVolumes === 1 ? 'is' : 'are'} left out.`}
               </p>
