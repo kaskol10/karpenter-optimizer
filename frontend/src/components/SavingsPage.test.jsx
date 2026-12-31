@@ -35,7 +35,7 @@ describe('SavingsPage', () => {
   test('shares are of what it really ran at when now is far from that', async () => {
     axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 7000 } } });
     render(<SavingsPage />);
-    expect(await screen.findByText(/The cluster ran at \$7000\.00 a month from Jan 1 to Jan 7/)).toBeInTheDocument();
+    expect(await screen.findByText(/The cluster ran at \$7,000 a month from Jan 1 to Jan 7/)).toBeInTheDocument();
     expect(screen.getByText('10% of the cost')).toBeInTheDocument();
   });
 

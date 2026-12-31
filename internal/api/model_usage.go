@@ -154,7 +154,7 @@ func modelUsageText(models []ModelUsage, currency, filter string) string {
 		}
 		fmt.Fprintf(&b, " in %.0f requests over %.0f replica hours", m.Requests, m.ReplicaHours)
 		if m.Cost > 0 {
-			fmt.Fprintf(&b, ", about %s%.2f", currency, m.Cost)
+			fmt.Fprintf(&b, ", about %s%s", currency, amount(m.Cost))
 		}
 		if m.Cost > 0 && m.Requests >= 1 && m.InputTokens+m.OutputTokens < fewTokens*m.Requests {
 			fmt.Fprintf(&b, ", %s%s per request", currency, smallAmount(m.Cost/m.Requests))

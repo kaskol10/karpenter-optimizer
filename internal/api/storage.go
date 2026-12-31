@@ -345,7 +345,7 @@ func storageItems(in attentionInput) []AttentionItem {
 	if len(unused) > 0 && sum.UnusedCostPerMonth > 0 {
 		items = append(items, AttentionItem{
 			ID: "volumes-unused", Kind: "volumes-unused", Severity: severitySaving, Basis: basisEstimated,
-			Title: fmt.Sprintf("%s not used by any pod, for %s%.0f a month", are(len(unused), "volume"), in.currency, sum.UnusedCostPerMonth),
+			Title: fmt.Sprintf("%s not used by any pod, for %s%s a month", are(len(unused), "volume"), in.currency, whole(sum.UnusedCostPerMonth)),
 			Evidence: []string{
 				names(unused) + ".",
 				"A job, or a workload scaled to zero, may still need its volume: check before you delete it.",

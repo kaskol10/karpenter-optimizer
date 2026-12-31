@@ -780,9 +780,9 @@ func quietGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
 		Title:  fmt.Sprintf("The GPUs of node %s worked %s of the last 24 hours", shortNode(list[0].node.Name), busyText(list[0].busy)),
 		Action: "See who holds them", Path: pathTo("/cluster/costs", "sort", "idle"),
 	}
-	costs := "The node costs %s%.2f an hour, about %s%.0f if it runs all month."
+	costs := "The node costs %s%.2f an hour, about %s%s if it runs all month."
 	if len(list) > 1 {
-		costs = "The nodes cost %s%.2f an hour, about %s%.0f if they run all month."
+		costs = "The nodes cost %s%.2f an hour, about %s%s if they run all month."
 		item.Title = fmt.Sprintf("The GPUs of %d nodes hardly worked in the last 24 hours", len(list))
 		var each []string
 		for _, q := range list {
@@ -792,7 +792,7 @@ func quietGPUItems(in attentionInput, dead map[string]bool) []AttentionItem {
 	}
 	if priced {
 		item.CostPerHour = cost
-		item.Evidence = append(item.Evidence, fmt.Sprintf(costs, in.currency, cost, in.currency, cost*hoursPerMonth))
+		item.Evidence = append(item.Evidence, fmt.Sprintf(costs, in.currency, cost, in.currency, whole(cost*hoursPerMonth)))
 	}
 	item.Evidence = append(item.Evidence, fmt.Sprintf("Held by %s. A loaded model holds its GPU also when nobody asks it anything.", count(pods, "pod")))
 	item.Evidence = append(item.Evidence, "One day says little if it was a quiet one. If normal days look the same, share the GPUs between more models, use fewer, or stop them when nobody works.")
@@ -809,7 +809,7 @@ func quietGPUWeekItems(in attentionInput) []AttentionItem {
 	case x != nil:
 		if len(quiet) > 0 {
 			q := quietHoursSaving(quiet)
-			evidence = append(evidence, fmt.Sprintf("%s, which is up to %s%.0f of it.", q.Title, in.currency, q.PerMonth))
+			evidence = append(evidence, fmt.Sprintf("%s, which is up to %s%s of it.", q.Title, in.currency, whole(q.PerMonth)))
 		}
 	case len(quiet) > 0:
 		q := quietHoursSaving(quiet)
@@ -820,7 +820,7 @@ func quietGPUWeekItems(in attentionInput) []AttentionItem {
 	if x.PerMonth < minSaving {
 		return nil
 	}
-	evidence = append([]string{fmt.Sprintf("They cost about %s%.0f a month at the hours they ran in the last %d days.", in.currency, x.PerMonth, usage.GPUHourDays)}, evidence...)
+	evidence = append([]string{fmt.Sprintf("They cost about %s%s a month at the hours they ran in the last %d days.", in.currency, whole(x.PerMonth), usage.GPUHourDays)}, evidence...)
 	return []AttentionItem{{
 		ID: "gpu-quiet-week", Kind: "gpu-quiet-week", Severity: severitySaving, Basis: basisMeasured, Title: x.Title,
 		Evidence:    append(evidence, "A week of holidays looks the same. "+x.How),
@@ -851,7 +851,7 @@ func savingItems(in attentionInput) []AttentionItem {
 		}
 		items = append(items, AttentionItem{
 			ID: "saving/" + r.NodePoolName, Kind: "saving", Severity: severitySaving, Basis: basisEstimated,
-			Title:    fmt.Sprintf("NodePool %s could cost %s%.0f less a month (%.0f%%)", r.NodePoolName, in.currency, r.CostSavings*hoursPerMonth, r.CostSavingsPercent),
+			Title:    fmt.Sprintf("NodePool %s could cost %s%s less a month (%.0f%%)", r.NodePoolName, in.currency, whole(r.CostSavings*hoursPerMonth), r.CostSavingsPercent),
 			Evidence: evidence, CostPerHour: r.CostSavings,
 			Action: "See the smaller setup", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
 		})

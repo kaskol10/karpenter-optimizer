@@ -28,7 +28,7 @@ describe('WorkloadsPage', () => {
     axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
     render(<WorkloadsPage />);
     expect(await screen.findByText('3 workloads, 6 pods, $931.00 a month, as they ran on Jan 1')).toBeInTheDocument();
-    expect(screen.getByText(/The cluster ran at \$1000\.00 a month in all/)).toBeInTheDocument();
+    expect(screen.getByText(/The cluster ran at \$1,000 a month in all/)).toBeInTheDocument();
     expect(screen.getByText(/prices of those days/)).toBeInTheDocument();
     const [db, web] = items(); // now web costs more
     expect(db).toHaveTextContent('$900.00');

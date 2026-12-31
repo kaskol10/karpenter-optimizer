@@ -142,7 +142,7 @@ func TestQuietGPUItems(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 	text := strings.Join(items[0].Evidence, " ")
-	for _, part := range []string{"$2.00 an hour, about $1460 if it runs all month", "Held by 3 pods.", "One day says little"} {
+	for _, part := range []string{"$2.00 an hour, about $1,460 if it runs all month", "Held by 3 pods.", "One day says little"} {
 		if !strings.Contains(text, part) {
 			t.Errorf("evidence %q misses %q", text, part)
 		}

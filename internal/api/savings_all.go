@@ -612,14 +612,14 @@ func allSavingsText(r *AllSavings, symbol string, link func(string) string) stri
 		b.WriteString("Ways to pay less, the largest first. Estimated, and they overlap: do not add them up.\n")
 	}
 	if p := r.Recorded; p != nil {
-		fmt.Fprintf(&b, "They are for the nodes of now, %s%.0f a month. The cluster really ran at %s%.0f a month over the %s recorded from %s to %s: nodes that are away now can have savings of their own.\n", symbol, r.CostPerMonth, symbol, p.CostPerMonth, count(p.Days, "whole day"), p.From, p.To)
+		fmt.Fprintf(&b, "They are for the nodes of now, %s%s a month. The cluster really ran at %s%s a month over the %s recorded from %s to %s: nodes that are away now can have savings of their own.\n", symbol, whole(r.CostPerMonth), symbol, whole(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
 	}
 	for i, x := range r.Savings {
 		upTo := ""
 		if x.UpTo {
 			upTo = "up to "
 		}
-		fmt.Fprintf(&b, "%d. %s: %s%s%.0f a month. %s %s %s: %s\n", i+1, x.Title, upTo, symbol, x.PerMonth, x.How, strings.Join(x.Mind, " "), x.Action, link(x.Path))
+		fmt.Fprintf(&b, "%d. %s: %s%s%s a month. %s %s %s: %s\n", i+1, x.Title, upTo, symbol, whole(x.PerMonth), x.How, strings.Join(x.Mind, " "), x.Action, link(x.Path))
 	}
 	if len(r.Pending) > 0 {
 		fmt.Fprintf(&b, "Still being worked out: %s. Ask again in a minute.\n", strings.Join(r.Pending, ", "))

@@ -181,7 +181,7 @@ func TestAllSavingsText(t *testing.T) {
 		"See the change: /optimize/recommendations?pool=web", "Still being worked out: volume prices", "Could not be worked out: cheaper nodes.")
 	wantAll(t, allSavingsText(&AllSavings{}, "$", noLink), "No saving found.")
 	r.CostPerMonth, r.Recorded = 200, &CostPeriod{From: "2030-01-01", To: "2030-01-01", Days: 1, CostPerMonth: 3000}
-	wantAll(t, allSavingsText(r, "$", noLink), "They are for the nodes of now, $200 a month. The cluster really ran at $3000 a month over the 1 whole day recorded")
+	wantAll(t, allSavingsText(r, "$", noLink), "They are for the nodes of now, $200 a month. The cluster really ran at $3,000 a month over the 1 whole day recorded")
 }
 
 func TestGetAllSavings(t *testing.T) {

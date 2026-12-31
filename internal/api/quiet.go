@@ -147,7 +147,7 @@ func quietSaving(r *CostReport, symbol string) Saving {
 	if len(list) != 1 {
 		title, they = count(len(list), "workload")+" hardly get any traffic", "They hold"
 	}
-	worth, less := held, fmt.Sprintf("%s %s%.2f of the cluster. Nodes cost less only when what stops leaves one empty, or a smaller one is enough.", they, symbol, held)
+	worth, less := held, fmt.Sprintf("%s %s%s of the cluster. Nodes cost less only when what stops leaves one empty, or a smaller one is enough.", they, symbol, amount(held))
 	if r.keepsKnown {
 		worth, less = volumes, "stopping them only makes room for other pods: no node could go today"
 		if r.Spare != nil {
@@ -155,16 +155,16 @@ func quietSaving(r *CostReport, symbol string) Saving {
 		}
 		if k := r.quietKeeps; k != nil {
 			worth += k.CostPerMonth
-			less = fmt.Sprintf("without them %s could go today, for %s%.2f", count(k.Nodes, "node"), symbol, k.CostPerMonth)
+			less = fmt.Sprintf("without them %s could go today, for %s%s", count(k.Nodes, "node"), symbol, amount(k.CostPerMonth))
 		}
-		less = fmt.Sprintf("%s %s%.2f of the cluster, but %s.", they, symbol, held, less)
+		less = fmt.Sprintf("%s %s%s of the cluster, but %s.", they, symbol, amount(held), less)
 		if volumes >= minSaving {
-			less += fmt.Sprintf(" Deleting their volumes saves %s%.2f.", symbol, volumes)
+			less += fmt.Sprintf(" Deleting their volumes saves %s%s.", symbol, amount(volumes))
 		}
 	}
 	var top []string
 	for _, w := range list[:min(len(list), 3)] {
-		top = append(top, fmt.Sprintf("%s (%s%.2f)", w.name, symbol, w.cost))
+		top = append(top, fmt.Sprintf("%s (%s%s)", w.name, symbol, amount(w.cost)))
 	}
 	mind := []string{less, fmt.Sprintf("Each pod received at most %.0f MB a day over %s or more, about what health checks alone make, and hardly used the CPU.", quietBytes/1e6, count(days, "day"))}
 	if len(list) > 1 {
