@@ -10,6 +10,17 @@ type roomNode struct {
 	gone        bool
 }
 
+// spareGroup is the nodes among which pods are taken to move.
+type spareGroup struct{ pool, group, zone, arch string }
+
+func groupOf(n *TopologyNode) spareGroup {
+	return spareGroup{n.NodePool, n.NodeGroup, n.Zone, n.Architecture}
+}
+
+func spareable(n *TopologyNode) bool {
+	return (n.NodePool != "" || n.NodeGroup != "") && n.GPUCapacity == 0 && !n.PodsUnknown && !n.Unschedulable && n.NotReady == nil && n.LeavingSince == "" && sized(n)
+}
+
 // nodesToSpare counts the nodes of the NodePools, and of the node groups of the
 // provider, whose pods fit on the other nodes, with each pod's requests changed by changes ("namespace/pod" to
 // CPU and memory). Careful on purpose: pods only move within their pool, zone
@@ -18,12 +29,11 @@ type roomNode struct {
 // budgets and the limit of pods per node are not looked at. looked is how many
 // nodes were.
 func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked int, spare NodesToSpare) {
-	type groupKey struct{ pool, group, zone, arch string }
-	groups := map[groupKey][]*roomNode{}
+	groups := map[spareGroup][]*roomNode{}
 	byGroup := map[string]*GroupToSpare{}
 	for i := range nodes {
 		n := &nodes[i]
-		if n.NodePool == "" && n.NodeGroup == "" || n.GPUCapacity > 0 || n.PodsUnknown || n.Unschedulable || n.NotReady != nil || n.LeavingSince != "" || !sized(n) {
+		if !spareable(n) {
 			continue
 		}
 		looked++
@@ -40,7 +50,7 @@ func nodesToSpare(nodes []TopologyNode, changes map[string][2]float64) (looked i
 				room.pods = append(room.pods, ask)
 			}
 		}
-		key := groupKey{n.NodePool, n.NodeGroup, n.Zone, n.Architecture}
+		key := groupOf(n)
 		groups[key] = append(groups[key], room)
 	}
 	for key, group := range groups {
