@@ -30,7 +30,7 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, unused-volumes, large-volumes, quiet-workloads, unasked-model
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, right-size-pool, unused-volumes, large-volumes, quiet-workloads, unasked-model
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
@@ -72,6 +72,7 @@ type savingsInput struct {
 	requests  *RequestReport
 	attention *AttentionReport
 	pools     []recommender.NodePoolCapacityRecommendation
+	fitted    []recommender.NodePoolCapacityRecommendation // with requests that fit
 	held      []HeldNode
 	gpuQuiet  []QuietHours
 	gpuWeek   *Saving // GPUs that hardly worked in the last days
@@ -141,7 +142,7 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	wg.Wait()
 
 	if sized, running := s.savingsNow(); !sized.asOf.IsZero() {
-		in.pools = sized.recs
+		in.pools, in.fitted = sized.recs, sized.fitted
 		if sized.tooEarly() {
 			pending = append(pending, "cheaper nodes")
 		}
@@ -241,6 +242,9 @@ func listSavings(in savingsInput) []Saving {
 		if held, all := heldIn(in.held, r.NodePoolName); held > 0 {
 			mind = append(mind, fmt.Sprintf("Karpenter cannot move %d of its %s now: see Disruptions.", held, count(all, "node")))
 		}
+		if less := lessWhenFitted(r, in.fitted); less != "" {
+			mind = append(mind, less)
+		}
 		add(Saving{
 			Kind: "cheaper-nodes", Title: "Cheaper nodes for NodePool " + r.NodePoolName, PerMonth: r.CostSavings * hoursPerMonth,
 			How:  fmt.Sprintf("%d × %s would hold its pods, instead of %s.", r.RecommendedNodes, r.RecommendedInstanceTypes[0], strings.Join(r.CurrentInstanceTypes, ", ")),
@@ -299,6 +303,11 @@ func listSavings(in savingsInput) []Saving {
 			How:  fmt.Sprintf("Lower what workloads request and do not use, raise what is too low: %s could go.", count(nodes, "node")),
 			Mind: mind, Action: "See the requests", Path: "/optimize/requests",
 		})
+	}
+	if r := in.requests; r != nil && !r.Loading && r.Days > 0 {
+		for _, p := range r.Pools {
+			add(fittedPoolSaving(p, r.Days, in.held))
+		}
 	}
 	if in.costs != nil {
 		add(quietSaving(in.costs, in.symbol))

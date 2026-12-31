@@ -1,5 +1,5 @@
 import React from 'react';
-import { rightsizeText } from '../lib/rightsize';
+import { poolText, rightsizeText } from '../lib/rightsize';
 
 // RightsizeNote is what right-sized requests would save, on the Costs and
 // Workloads pages. link(path, label) is the page's own.
@@ -9,6 +9,7 @@ export function RightsizeNote({ fits, money, link, gpus = false }) {
   return (
     <div className="rounded-md border border-emerald-600/40 bg-emerald-600/5 px-3 py-2 text-sm">
       <p className="font-medium">{title}</p>
+      {fits.pools.map((p) => <p key={p.name} className="mt-0.5 text-xs">{poolText(p, money)}</p>)}
       <p className="mt-0.5 text-xs text-muted-foreground">
         {detail} Estimated from {fits.days === 1 ? 'one whole day' : `${fits.days} whole days`} of use plus a margin{fits.days < 7 ? '; busier days would need more' : ''}.{gpus && ' GPU nodes are not in it.'} {link('/optimize/requests', 'What each one could request')}
       </p>

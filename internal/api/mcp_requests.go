@@ -85,6 +85,13 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 	} else {
 		b.WriteString("With all the suggestions of the cluster no more nodes could go: they only make room for other pods.\n")
 	}
+	for _, p := range r.Pools {
+		fmt.Fprintf(&b, "%s That would save about %s a month, estimated.", p.text(), money(p.SavePerMonth))
+		if p.AlreadyPerMonth >= minSaving {
+			fmt.Fprintf(&b, " %s of it needs no other requests.", money(p.AlreadyPerMonth))
+		}
+		b.WriteString("\n")
+	}
 	if strings.Contains(b.String(), ", the same in ") {
 		b.WriteString("What is the same in several namespaces has the same requests there, and the suggestion fits the one that uses the most. If one chart installs them all it is one change: look first if it also runs in a namespace where it needs what it requests.\n")
 	}

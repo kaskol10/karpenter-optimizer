@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { readFits, rightsizeText, withRooms } from './rightsize';
+import { poolText, readFits, rightsizeText, withRooms } from './rightsize';
 
 const money = (v) => `$${v.toFixed(2)}`;
 const data = {
@@ -30,6 +30,14 @@ describe('right-sizing', () => {
     expect(fits).toMatchObject({ nodes: 0, saved: 0 });
     expect(rightsizeText(fits, money).detail).toMatch(/the bill would stay the same/);
     expect(rightsizeText(readFits({ ...data, nodes: 0, spareAfter: data.spareNow }), money).detail).toMatch(/no node here is in one/);
+  });
+
+  test('other nodes, once the requests fit', () => {
+    const web = { name: 'web', nodes: 5, toNodes: 3, toType: 'm7g.xlarge', savePerMonth: 90, alreadyPerMonth: 40, podsPerNode: 64, maxPods: 58 };
+    const fits = readFits({ ...data, spareAfter: data.spareNow, pools: [web, { ...web, name: 'ops', savePerMonth: 10 }] });
+    expect(rightsizeText(fits, money).title).toBe('Right-sized, and then on other nodes: about $100.00 less a month');
+    expect(poolText(web, money)).toBe('NodePool web: 3 × m7g.xlarge instead of 5 nodes, for about $90.00 less a month, if each may take 64 pods: the limit is 58. $40.00 of it needs no other requests.');
+    expect(poolText({ ...web, nodes: 1, alreadyPerMonth: 0, podsPerNode: undefined }, money)).toBe('NodePool web: 3 × m7g.xlarge instead of 1 node, for about $90.00 less a month.');
   });
 
   test('withRooms puts the room on the workloads', () => {

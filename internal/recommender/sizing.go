@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/karpenter-optimizer/internal/kubernetes"
 	"github.com/karpenter-optimizer/internal/usage"
@@ -52,6 +53,10 @@ type poolDemand struct {
 	daemonCPU, daemonMemory float64
 	// The largest single pod: it must fit on one node.
 	podCPU, podMemory float64
+	// How many pods there are besides DaemonSets, and how many of those a node
+	// carries. podLimit is how many a node takes when that is a setting; 0 when
+	// it follows from the instance type.
+	pods, daemonPods, podLimit int
 	// What the pods use, when known; 0 otherwise.
 	usedCPU, usedMemory float64
 	usageWindow         string
@@ -83,6 +88,11 @@ func demandOf(nodes []kubernetes.NodeInfo, snap *usage.Snapshot) poolDemand {
 		daemonMemory += n.Pods.DaemonSetMemory
 		d.daemonCPU = math.Max(d.daemonCPU, n.Pods.DaemonSetCPU)
 		d.daemonMemory = math.Max(d.daemonMemory, n.Pods.DaemonSetMemory)
+		d.pods += n.Pods.Others
+		d.daemonPods = max(d.daemonPods, n.Pods.DaemonSets)
+		if n.MaxPods > 0 && n.MaxPods != podsOnType(n.InstanceType) && (d.podLimit == 0 || n.MaxPods < d.podLimit) {
+			d.podLimit = n.MaxPods
+		}
 		d.podCPU = math.Max(d.podCPU, n.Pods.LargestCPU)
 		d.podMemory = math.Max(d.podMemory, n.Pods.LargestMemory)
 		if snap != nil {
@@ -98,6 +108,58 @@ func demandOf(nodes []kubernetes.NodeInfo, snap *usage.Snapshot) poolDemand {
 	d.memory = math.Max(0, math.Max(requestedMemory, d.usedMemory)-daemonMemory)
 	return d
 }
+
+// podsOnType is how many pods EKS lets run on an instance type by default: as
+// many as its network interfaces have addresses for.
+func podsOnType(instanceType string) int {
+	family, size, _ := strings.Cut(instanceType, ".")
+	burstable := strings.HasPrefix(family, "t")
+	switch size {
+	case "nano", "micro":
+		return 4
+	case "small":
+		return 11
+	case "medium":
+		if burstable {
+			return 17
+		}
+		return 8
+	case "large":
+		if burstable {
+			return 35
+		}
+		return 29
+	case "xlarge", "2xlarge", "3xlarge":
+		return 58
+	}
+	return 234
+}
+
+// podsOn is how many pods a node of a type takes in this pool.
+func (d poolDemand) podsOn(instanceType string) int {
+	if d.podLimit > 0 {
+		return d.podLimit
+	}
+	return podsOnType(instanceType)
+}
+
+// podsEach is how many pods each of so many nodes would have to take.
+func (d poolDemand) podsEach(nodes int) int {
+	return ceil(float64(d.pods)*sizingHeadroom/float64(nodes)) + d.daemonPods
+}
+
+// nodesForPods is how many nodes of a type take the pods; 0 when the
+// DaemonSets alone fill one.
+func (d poolDemand) nodesForPods(instanceType string) int {
+	free := d.podsOn(instanceType) - d.daemonPods
+	if free <= 0 {
+		return 0
+	}
+	return max(ceil(float64(d.pods)*sizingHeadroom/float64(free)), 1)
+}
+
+// ceil does not take 110.00000000000001 for more than 110.
+func ceil(v float64) int { return int(math.Ceil(v - 1e-9)) }
 
 // allocatable estimates what is left for pods on a node of this size, after
 // what EKS and the kubelet reserve and the memory the hypervisor takes.
@@ -126,6 +188,18 @@ type setup struct {
 	source       PricingSource
 	score        float64 // cost with the interruption penalty
 	alternatives []string
+	// more is a cheaper setup that only the limit of pods per node rules out.
+	more *MorePods
+}
+
+// MorePods is a setup with the CPU and memory for all pods of a NodePool, on
+// nodes that would have to take more pods than they do.
+type MorePods struct {
+	InstanceType string
+	Nodes        int
+	Cost         float64 // per hour
+	Pods         int     // each node would have to take
+	MaxPods      int     // each node takes
 }
 
 // nodesFor is how many nodes of a type hold the demand; 0 when a node cannot
@@ -146,6 +220,7 @@ func (d poolDemand) nodesFor(cpu, memory float64, minNodes int) int {
 // usually the lowest, and would win for that reason alone.
 func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architecture string, spotShare float64, minNodes int, marketOnly bool) (setup, bool) {
 	var setups []setup
+	var more *MorePods
 	types, fewTypes := r.getCandidateInstanceTypes(architecture, math.Max(d.cpu, 1), math.Max(d.memory, 1))
 	for _, it := range types {
 		vcpu, memoryGiB := r.estimateInstanceCapacity(it)
@@ -161,6 +236,14 @@ func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architect
 		if !ok || (marketOnly && source == PricingSourceSpotEstimate) {
 			continue
 		}
+		forPods := d.nodesForPods(it)
+		if cost := perNode * float64(n); (forPods == 0 || forPods > n) && (more == nil || cost < more.Cost) {
+			more = &MorePods{InstanceType: it, Nodes: n, Cost: cost, Pods: d.podsEach(n), MaxPods: d.podsOn(it)}
+		}
+		if forPods == 0 {
+			continue
+		}
+		n = max(n, forPods)
 		cost := perNode * float64(n)
 		setups = append(setups, setup{
 			instanceType: it, nodes: n, cpu: cpu * float64(n), memory: memory * float64(n),
@@ -168,7 +251,7 @@ func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architect
 		})
 	}
 	if len(setups) == 0 {
-		return setup{fewTypes: fewTypes}, false
+		return setup{fewTypes: fewTypes, more: more}, false
 	}
 	sort.Slice(setups, func(i, j int) bool {
 		if setups[i].score != setups[j].score {
@@ -177,7 +260,7 @@ func (r *Recommender) cheapestSetup(ctx context.Context, d poolDemand, architect
 		return setups[i].instanceType < setups[j].instanceType
 	})
 	best := setups[0]
-	best.fewTypes = fewTypes
+	best.fewTypes, best.more = fewTypes, more
 	for _, s := range setups[1:] {
 		if len(best.alternatives) == maxAlternatives {
 			break

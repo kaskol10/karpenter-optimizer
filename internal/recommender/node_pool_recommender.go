@@ -59,6 +59,9 @@ type NodePoolCapacityRecommendation struct {
 	// FewTypes says why only the built-in list of common instance types was
 	// compared: TypesLoading or TypesUnavailable. Empty when all were.
 	FewTypes string `json:"fewTypes,omitempty"`
+	// MorePods is a setup clearly cheaper than the recommended one, or than the
+	// current one, for nodes that may take more pods. nil without one.
+	MorePods *MorePods `json:"-"`
 }
 
 const (
@@ -255,6 +258,7 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 		if demand.skip == "" {
 			best, found = r.cheapestSetup(ctx, demand, architecture, spotShare, min(len(np.ActualNodes), minNodesKept), r.hasSpotPrices(np.ActualNodes))
 		}
+		more := best.more
 		bestNodes, bestCost := best.nodes, best.cost
 		bestTypes := []string{best.instanceType}
 		recommendedTotalCPU, recommendedTotalMemory := best.cpu, best.memory
@@ -377,6 +381,10 @@ func (r *Recommender) generateFromNodePools(ctx context.Context, nodePools []kub
 			UsedMemory:               demand.usedMemory,
 			UsageWindow:              demand.usageWindow,
 			FewTypes:                 best.fewTypes,
+		}
+		// bestCost is the current cost without a recommendation.
+		if more != nil && !currentCostUnknown && currentCost > 0 && (bestCost-more.Cost)/currentCost*100 >= minSavingsPercent {
+			rec.MorePods = more
 		}
 		if hasRecommendation && spotShare > 0 {
 			rec.Interruption = r.interruptionLabel(best.instanceType)
