@@ -36,6 +36,13 @@ export function withFootprint(workloads, footprint) {
   return workloads.map((w) => ({ ...w, kgPerMonth: kg.get(key(w)) || 0 }));
 }
 
+// withRecorded puts what each workload really cost on the recorded days (costs
+// by namespace/name) in the place of its cost now, which stays as nowPerMonth.
+// One that was not there then cost nothing.
+export function withRecorded(workloads, costs) {
+  return workloads.map((w) => ({ ...w, costPerMonth: costs[key(w)] || 0, nowPerMonth: w.costPerMonth }));
+}
+
 // isIdle is a workload that only its volumes cost something for: no pod of it is
 // on a node.
 export const isIdle = (w) => w.pods === 0;

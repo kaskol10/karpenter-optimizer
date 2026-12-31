@@ -24,12 +24,28 @@ describe('WorkloadsPage', () => {
   afterEach(() => vi.clearAllMocks());
 
   test('what a workload really cost, when that is far from now', async () => {
-    const holders = [{ kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 900 }, { kind: 'workload', namespace: 'shop', name: 'db', costPerMonth: 21 }];
+    const holders = [{ kind: 'free', costPerMonth: 60 }, { kind: 'workload', namespace: 'shop', name: 'db', costPerMonth: 900 }, { kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 31 }];
     axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
     render(<WorkloadsPage />);
-    expect(await screen.findByText(/The cluster really ran at \$1000\.00 a month on Jan 1/)).toBeInTheDocument();
-    expect(items()[0]).toHaveTextContent('$900.00 on Jan 1');
-    expect(items()[1]).not.toHaveTextContent('on Jan 1');
+    expect(await screen.findByText('3 workloads, 6 pods, $931.00 a month, as they ran on Jan 1')).toBeInTheDocument();
+    expect(screen.getByText(/The cluster ran at \$1000\.00 a month in all/)).toBeInTheDocument();
+    expect(screen.getByText(/prices of those days/)).toBeInTheDocument();
+    const [db, web] = items(); // now web costs more
+    expect(db).toHaveTextContent('$900.00');
+    expect(db).toHaveTextContent('$20.00 now');
+    expect(web).toHaveTextContent('$31.00');
+    expect(web).not.toHaveTextContent('now');
+  });
+
+  test('one that was not there on the recorded days', async () => {
+    const holders = [{ kind: 'workload', namespace: 'shop', name: 'db', costPerMonth: 900 }];
+    axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-01', days: 1, costPerMonth: 1000, holders } } });
+    render(<WorkloadsPage />);
+    expect(await screen.findByText(/as they ran on Jan 1/)).toBeInTheDocument();
+    const web = items().find((i) => i.textContent.startsWith('web'));
+    expect(web).toHaveTextContent('Not there then');
+    expect(web).toHaveTextContent('$30.00 now');
+    expect(items().find((i) => i.textContent.startsWith('agent'))).toHaveTextContent('No price');
   });
 
   test('each workload: use of what it requests, cost and where to go', async () => {
