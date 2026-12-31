@@ -262,7 +262,7 @@ func listSavings(in savingsInput) []Saving {
 	pools, groups := splitSpare(spare)
 	known := in.requests != nil && !in.requests.Loading && in.requests.Days > 0
 	if pools.Nodes > 0 {
-		x := spareSaving(pools, in.held)
+		x := spareSaving(pools, in.held, known)
 		if known {
 			if fit, _ := splitSpare(in.requests.SpareAfter); fit.Nodes < pools.Nodes {
 				x.Mind = append(x.Mind, "Some pods use more than they request: with requests that fit, "+goText(fit.Nodes)+". See Requests.")
@@ -349,7 +349,7 @@ const spareNote = "Worked out from requests, by zone and architecture. Affinity,
 
 // splitSpare takes the nodes of node groups out, so what is left is Karpenter's.
 func splitSpare(all NodesToSpare) (pools NodesToSpare, groups []GroupToSpare) {
-	pools = NodesToSpare{Nodes: all.Nodes, CostPerMonth: all.CostPerMonth}
+	pools = NodesToSpare{Nodes: all.Nodes, CostPerMonth: all.CostPerMonth, Tight: all.Tight}
 	inGroup := map[string]bool{}
 	for _, g := range all.Groups {
 		pools.Nodes -= g.Nodes
@@ -423,8 +423,9 @@ func groupSaving(g GroupToSpare, measured bool) Saving {
 }
 
 // spareSaving is the nodes that could go without any change of requests, with
-// what keeps Karpenter from removing them.
-func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
+// what keeps Karpenter from removing them. known: the use over days was read, so
+// it can say which requests are too high.
+func spareSaving(spare NodesToSpare, held []HeldNode, known bool) Saving {
 	x := Saving{
 		Kind: "spare-node", PerMonth: spare.CostPerMonth,
 		Title:  "The pods of 1 node fit on the other nodes of its NodePool",
@@ -441,14 +442,23 @@ func spareSaving(spare NodesToSpare, held []HeldNode) Saving {
 		x.How = steps + " Karpenter then removes the " + word + "."
 	}
 	refused := 0
+	var tight []string
 	for _, h := range held {
-		if slices.Contains(spare.Names, h.Name) && noRoomFound(h) {
-			refused++
+		if !slices.Contains(spare.Names, h.Name) || !noRoomFound(h) {
+			continue
+		}
+		refused++
+		for _, t := range spare.Tight {
+			if t.Node == h.Name {
+				tight = append(tight, t.text(known))
+			}
 		}
 	}
 	if refused > 0 {
 		x.UpTo = true
-		if refused == spare.Nodes {
+		if len(tight) == refused {
+			x.How = strings.Join(tight, " ") + " With more room Karpenter can move them and remove the " + word + "."
+		} else if refused == spare.Nodes {
 			x.How = "Find out what ties the pods to it, such as affinity, spread, a volume or a taint. By requests alone they fit, but Karpenter looked and found no room for them."
 		}
 	}

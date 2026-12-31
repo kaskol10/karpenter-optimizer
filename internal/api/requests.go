@@ -97,6 +97,9 @@ type NodesToSpare struct {
 	// Groups is the part of the above in node groups that Karpenter does not
 	// manage: somebody, or their autoscaler, has to make those smaller.
 	Groups []GroupToSpare `json:"groups,omitempty"`
+	// Tight is the ones among Names whose pods only just fit. Karpenter often
+	// finds no room for them. Only in spareNow of /requests.
+	Tight []TightFit `json:"tight,omitempty"`
 }
 
 // GroupToSpare is the nodes that could go from one node group.
@@ -479,6 +482,7 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 	})
 	r.Nodes, r.SpareNow = nodesToSpare(nodes, jobs)
 	_, r.SpareAfter = nodesToSpare(nodes, changes)
+	r.SpareNow.Tight = tightFits(nodes, r.SpareNow.Names, jobs, changes)
 	r.onNode = fitOnNodes(nodes, changes)
 	return r
 }

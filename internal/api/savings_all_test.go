@@ -102,23 +102,23 @@ func TestSpareSaving(t *testing.T) {
 	if want := "Let the disruption budget of shop/cache, shop/db allow a pod to go, with one more replica if there is only one. Take karpenter.sh/do-not-disrupt off the pods that can move, or wait for them to end. Turn on consolidation in NodePool web. Karpenter then removes the nodes."; got[0].How != want {
 		t.Errorf("how = %q", got[0].How)
 	}
-	if how := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, held).How; how != "Let its pods move: Karpenter then removes the node." {
+	if how := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, held, true).How; how != "Let its pods move: Karpenter then removes the node." {
 		t.Errorf("a node that nothing holds: %q", how)
 	}
 	// Karpenter only writes that it cannot swap a node after it found that it cannot remove it.
 	refused := []HeldNode{{Name: "web-2", NodePool: "web", Why: kubernetes.HoldSpotOff, Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldSpotOff}}}, {Name: "web-3", NodePool: "web"}}
-	alone := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, refused)
+	alone := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, refused, true)
 	if !alone.UpTo || !strings.HasPrefix(alone.How, "Find out what ties the pods to it") || alone.Mind[0] != "Node web-2 of NodePool web: Karpenter looked at it in the last hours and found that its pods need a new node in its place." {
 		t.Errorf("a node Karpenter could not remove: %+v", alone)
 	}
-	if x := spareSaving(NodesToSpare{Nodes: 2, Names: []string{"web-2", "web-3"}}, refused); !x.UpTo || !strings.HasPrefix(x.How, "Let their pods move") {
+	if x := spareSaving(NodesToSpare{Nodes: 2, Names: []string{"web-2", "web-3"}}, refused, true); !x.UpTo || !strings.HasPrefix(x.How, "Let their pods move") {
 		t.Errorf("one of two: %+v", x)
 	}
-	if x := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-3"}}, refused); x.UpTo {
+	if x := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-3"}}, refused, true); x.UpTo {
 		t.Errorf("not looked at: %+v", x)
 	}
 	busy := []HeldNode{{Name: "web-2", NodePool: "web", Holds: []kubernetes.NodeHold{{Kind: kubernetes.HoldRestless, Object: "ci/poll"}, {Kind: kubernetes.HoldRestless, Object: "ci/sync"}}}}
-	restless := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, busy)
+	restless := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, busy, true)
 	if !strings.HasPrefix(restless.How, "Shorten consolidateAfter in NodePool web to less than") || restless.Mind[0] != "Node web-2 of NodePool web stays because of the pods that start on it all the time (ci/poll, ci/sync), as Karpenter first waits for a while without a change." {
 		t.Errorf("a node with a job every minute: %+v", restless)
 	}
@@ -128,7 +128,7 @@ func TestSpareSaving(t *testing.T) {
 		t.Errorf("right-size = %+v", got)
 	}
 	many := NodesToSpare{Nodes: 7, CostPerMonth: 9, Names: []string{"1", "2", "3", "4", "5", "6", "7"}}
-	if m := spareSaving(many, nil).Mind; len(m) != maxNames+2 || m[maxNames] != "And 2 more." {
+	if m := spareSaving(many, nil, true).Mind; len(m) != maxNames+2 || m[maxNames] != "And 2 more." {
 		t.Errorf("many nodes: %q", m)
 	}
 }
