@@ -45,9 +45,12 @@ func testStore(t *testing.T, s Store) {
 func testNow() time.Time { return time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC) }
 
 func TestMemStore(t *testing.T) {
-	m := NewMemStore(7 * 24 * time.Hour)
+	m := NewMemStore(Retention{Age: 7 * day})
 	m.now = testNow
 	testStore(t, m)
+	m = NewMemStore(Retention{})
+	m.now = testNow
+	testRetention(t, m, &m.retention)
 }
 
 // TestPostgresStore runs against a real database when COST_HISTORY_TEST_DSN is
@@ -57,7 +60,7 @@ func TestPostgresStore(t *testing.T) {
 	if dsn == "" {
 		t.Skip("COST_HISTORY_TEST_DSN not set")
 	}
-	p, err := NewPostgres(context.Background(), dsn, 7*24*time.Hour)
+	p, err := NewPostgres(context.Background(), dsn, Retention{Age: 7 * day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,5 +68,72 @@ func TestPostgresStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.now = testNow
+	testRetention(t, p, &p.retention)
+	if _, err := p.pool.Exec(context.Background(), `TRUNCATE cost_daily`); err != nil {
+		t.Fatal(err)
+	}
+	p.retention = Retention{Age: 7 * day}
 	testStore(t, p)
+}
+
+// testRetention gives a store five days of two rows and then less room.
+func testRetention(t *testing.T, s Store, r *Retention) {
+	t.Helper()
+	days := []string{"2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10"}
+	var oneDay int64
+	*r = DefaultRetention
+	for _, d := range days {
+		rows := []Row{{Day: d, Kind: Workload, Namespace: "shop", Name: "web", Cost: 1}, {Day: d, Kind: Workload, Namespace: "shop", Name: "búsqueda", Cost: 1}}
+		oneDay = rows[0].bytes() + rows[1].bytes()
+		if err := s.Add(testNow(), rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		r    Retention
+		kept int
+	}{
+		{"all fit", Retention{Age: 30 * day, Bytes: 5 * oneDay}, 5},
+		{"a byte short", Retention{Age: 30 * day, Bytes: 5*oneDay - 1}, 4},
+		{"the same again deletes no more", Retention{Age: 30 * day, Bytes: 5*oneDay - 1}, 4},
+		{"the age is first", Retention{Age: 2 * day, Bytes: 4 * oneDay}, 3},
+		{"the size is first", Retention{Age: 2 * day, Bytes: 2 * oneDay}, 2},
+		{"never today", Retention{Age: time.Hour, Bytes: 1}, 1},
+	} {
+		*r = c.r
+		if err := s.Add(testNow(), nil); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.Rows(days[0], days[4])
+		if err != nil || len(rows) != 2*c.kept || rows[0].Day != days[5-c.kept] {
+			t.Errorf("%s: %d rows from %+v, %v; want %d days", c.name, len(rows), rows, err, c.kept)
+		}
+	}
+}
+
+func TestParseRetention(t *testing.T) {
+	for _, c := range []struct {
+		age, size string
+		want      Retention
+		days      int
+		text      string
+		wrong     bool
+	}{
+		{"", "", DefaultRetention, 400, "400d", false},
+		{"0", "0", DefaultRetention, 400, "400d", false},
+		{" 4d ", "50gb", Retention{4 * day, 50 << 30}, 4, "4d or 53687091200 bytes, whichever is first", false},
+		{"2w", "512MB", Retention{14 * day, 512 << 20}, 14, "2w or 536870912 bytes, whichever is first", false},
+		{"1y", "1GiB", Retention{365 * day, 1 << 30}, 365, "1y or 1073741824 bytes, whichever is first", false},
+		{"36h", "900B", Retention{36 * time.Hour, 900}, 2, "1d12h or 900 bytes, whichever is first", false},
+		{"4 days", "", DefaultRetention, 400, "400d", true},
+		{"-4d", "", DefaultRetention, 400, "400d", true},
+		{"4d", "50", Retention{Age: 4 * day}, 4, "4d", true},
+		{"4d", "9999999PB", Retention{Age: 4 * day}, 4, "4d", true},
+	} {
+		got, err := ParseRetention(c.age, c.size)
+		if got != c.want || (err != nil) != c.wrong || got.Days() != c.days || got.String() != c.text {
+			t.Errorf("%q, %q = %v (%d days), %v", c.age, c.size, got, got.Days(), err)
+		}
+	}
 }

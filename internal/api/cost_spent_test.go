@@ -77,7 +77,7 @@ func TestGetCostSpent(t *testing.T) {
 	if err := store.Add(time.Now(), spentTestRows(time.Now().UTC().Format(costhistory.DayLayout))); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{config: &config.Config{}, k8sClient: &kubernetes.Client{}, costHistory: store}
+	s := &Server{config: &config.Config{}, k8sClient: &kubernetes.Client{}, costHistory: store, costRetention: costhistory.Retention{Age: 4 * 24 * time.Hour, Bytes: 1 << 20}}
 	r := gin.New()
 	r.GET("/spent", s.getCostSpent)
 	get := func(q string) *httptest.ResponseRecorder {
@@ -86,7 +86,7 @@ func TestGetCostSpent(t *testing.T) {
 		return w
 	}
 	var got CostSpent
-	if w := get("?days=30&namespace=shop&find=web"); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !near(got.Cost, 3) || len(got.Days) != 30 || got.Currency != "USD" {
+	if w := get("?days=30&namespace=shop&find=web"); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !near(got.Cost, 3) || len(got.Days) != 30 || got.Currency != "USD" || got.RetentionDays != 4 || got.RetentionBytes != 1<<20 {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 	for _, q := range []string{"?days=0", "?days=400", "?days=x", "?find=%5B"} {
@@ -113,7 +113,7 @@ func TestGetCostSpent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, text, `the workloads that match "^web" cost $5.00, 48% of the $10 of the whole cluster`, "nothing is added for the others", "- shop: $3.00", "- shop/web: $3.00", "not a rate per month", "/cluster/spend?days=7&find=%5Eweb")
+	wantAll(t, text, `the workloads that match "^web" cost $5.00, 48% of the $10 of the whole cluster`, "nothing is added for the others", "only keeps 4 days (COST_HISTORY_RETENTION)", "- shop: $3.00", "- shop/web: $3.00", "not a rate per month", "/cluster/spend?days=7&find=%5Eweb")
 	text, _ = s.mcpSpent(explainCostsArgs{Days: 30, Namespace: "none"})
 	wantAll(t, text, "namespace none cost $0.00", "Nothing with a cost matches")
 	for _, in := range []explainCostsArgs{{Days: 999}, {Find: "("}} {

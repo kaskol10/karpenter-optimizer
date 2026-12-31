@@ -8,6 +8,7 @@ import (
 
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/karpenter-optimizer/internal/config"
 	"github.com/karpenter-optimizer/internal/costhistory"
 	"github.com/karpenter-optimizer/internal/kubernetes"
 )
@@ -223,5 +224,21 @@ func TestRecordedCostsLeavesTodayAndOldDaysOut(t *testing.T) {
 	}
 	if p := (&Server{}).recordedCosts(now); p != nil {
 		t.Errorf("without a history: %+v", p)
+	}
+}
+
+func TestNewCostHistoryRetention(t *testing.T) {
+	for _, c := range []struct {
+		age, size string
+		want      costhistory.Retention
+	}{
+		{"", "", costhistory.DefaultRetention},
+		{"4d", "50GB", costhistory.Retention{Age: 4 * 24 * time.Hour, Bytes: 50 << 30}},
+		{"soon", "50GB", costhistory.Retention{Age: costhistory.DefaultRetention.Age, Bytes: 50 << 30}},
+	} {
+		store, got, durable := newCostHistory(&config.Config{CostHistoryRetention: c.age, CostHistoryRetentionSize: c.size})
+		if store == nil || got != c.want || durable {
+			t.Errorf("%q, %q = %v, %v", c.age, c.size, got, durable)
+		}
 	}
 }

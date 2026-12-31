@@ -218,6 +218,8 @@ The following table lists the configurable parameters and their default values:
 | `database.cluster.usageRetentionDays` | Retention in days of usage per team, API key and model (`GATEWAY_USAGE_RETENTION_DAYS`) | `400` |
 | `database.cluster.storage.size` | Data volume size | `10Gi` |
 | `database.cluster.storage.storageClass` | Storage class (empty = cluster default) | `""` |
+| `costHistory.retention` | How long the cost per day is kept, such as `4d`, `2w` or `1y` (`COST_HISTORY_RETENTION`) | `400d` |
+| `costHistory.retentionSize` | Most that it may take, such as `500MB` or `50GB`; the oldest days go first (`COST_HISTORY_RETENTION_SIZE`). Empty = no limit | `""` |
 | `footprint.scaleway.secretName` | Existing Secret with a Scaleway API secret key (permission set `EnvironmentalImpactReadOnly`). Empty = the provider footprint is off | `""` |
 | `footprint.scaleway.secretKey` | Key of that Secret holding the secret key | `secret-key` |
 | `footprint.scaleway.organizationId` | Scaleway organization ID the key belongs to | `""` |

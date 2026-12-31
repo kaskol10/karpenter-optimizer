@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, byNamespace, byWorkload, headline, recordedNote, shareNote, unitsText } from '../lib/spend';
+import { PERIODS, byNamespace, byWorkload, headline, keptNote, periodsKept, recordedNote, shareNote, unitsText } from '../lib/spend';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
@@ -132,7 +132,7 @@ export default function SpendPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <Choice label="Period" options={PERIODS} value={days} onChange={setDays} />
+            <Choice label="Period" options={periodsKept(data.retentionDays, days)} value={days} onChange={setDays} />
             <select aria-label="Namespace" value={namespace} onChange={(e) => setNamespace(e.target.value)} className="h-9 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm sm:max-w-xs">
               <option value="">All namespaces</option>
               {names.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -149,6 +149,7 @@ export default function SpendPage() {
           </p>
           {recordedNote(data) && <p className="text-sm text-amber-800 dark:text-amber-300">{recordedNote(data)}</p>}
           <DayBars days={data.days} money={money} />
+          {keptNote(data) && <p className="text-xs text-muted-foreground">{keptNote(data)}</p>}
           {!data.durable && <p className="text-xs text-amber-800 dark:text-amber-300">Kept in memory: a restart loses it. Set GATEWAY_HISTORY_DSN or COST_HISTORY_DSN to keep it in Postgres.</p>}
         </CardContent>
       </Card>

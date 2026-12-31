@@ -98,17 +98,21 @@ type CostHistory struct {
 	Durable bool `json:"durable"`
 }
 
-func newCostHistory(cfg *config.Config) (store costhistory.Store, durable bool) {
+func newCostHistory(cfg *config.Config) (store costhistory.Store, retention costhistory.Retention, durable bool) {
+	retention, err := costhistory.ParseRetention(cfg.CostHistoryRetention, cfg.CostHistoryRetentionSize)
+	if err != nil {
+		log.Printf("cost history: COST_HISTORY_RETENTION or COST_HISTORY_RETENTION_SIZE: %v; keeping %s", err, retention)
+	}
 	if dsn := cfg.CostHistoryDSN; dsn != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		ps, err := costhistory.NewPostgres(ctx, dsn, costhistory.DefaultRetention)
+		ps, err := costhistory.NewPostgres(ctx, dsn, retention)
 		if err == nil {
-			return ps, true
+			return ps, retention, true
 		}
 		log.Printf("cost history: Postgres unavailable, keeping it in memory: %v", err)
 	}
-	return costhistory.NewMemStore(costhistory.DefaultRetention), false
+	return costhistory.NewMemStore(retention), retention, false
 }
 
 // startCostSampler records what everything costs every half hour until ctx

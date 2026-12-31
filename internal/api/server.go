@@ -161,6 +161,7 @@ type Server struct {
 	// restart loses it.
 	costHistory        costhistory.Store
 	costHistoryDurable bool
+	costRetention      costhistory.Retention
 
 	// usageHistory is what containers used over days; nil without PROMETHEUS_URL.
 	usageHistory *usageHistory
@@ -339,7 +340,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.startGatewayHistorySampler(rootCtx)
 		server.startAlertsSampler(rootCtx)
 		server.startPlacementSampler(rootCtx)
-		server.costHistory, server.costHistoryDurable = newCostHistory(cfg)
+		server.costHistory, server.costRetention, server.costHistoryDurable = newCostHistory(cfg)
 		server.startCostSampler(rootCtx)
 		server.startUsageDays(rootCtx)
 		// The first reading is the slow one: start it before anybody asks.

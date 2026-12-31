@@ -3,6 +3,7 @@ package costhistory
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,7 +13,7 @@ import (
 // PostgresStore is a durable Store.
 type PostgresStore struct {
 	pool      *pgxpool.Pool
-	retention time.Duration
+	retention Retention
 	now       func() time.Time
 }
 
@@ -32,7 +33,7 @@ ALTER TABLE cost_daily ADD COLUMN IF NOT EXISTS counted_until TIMESTAMPTZ;
 // NewPostgres connects to the DSN and ensures the schema exists. It returns
 // an error when the database is unreachable so the caller can fall back to
 // the in-memory store.
-func NewPostgres(ctx context.Context, dsn string, retention time.Duration) (*PostgresStore, error) {
+func NewPostgres(ctx context.Context, dsn string, retention Retention) (*PostgresStore, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("cost history: new pool: %w", err)
@@ -70,10 +71,28 @@ func (p *PostgresStore) Add(at time.Time, rows []Row) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	// Best-effort retention purge (the day leads the primary key).
-	cutoff := p.now().UTC().Add(-p.retention).Format(DayLayout)
-	_, _ = p.pool.Exec(ctx, `DELETE FROM cost_daily WHERE day < $1`, cutoff)
+	if err := p.purge(ctx); err != nil { // the rows are in, and the next Add tries again
+		log.Printf("cost history: could not delete old days: %v", err)
+	}
 	return nil
+}
+
+// purge drops the days that the retention does not keep. The day leads the
+// primary key; the size is the sum of Row.bytes.
+func (p *PostgresStore) purge(ctx context.Context) error {
+	if _, err := p.pool.Exec(ctx, `DELETE FROM cost_daily WHERE day < $1`, p.retention.firstDay(p.now())); err != nil || p.retention.Bytes <= 0 {
+		return err
+	}
+	_, err := p.pool.Exec(ctx, `
+        WITH sizes AS (
+            SELECT day, sum($1::bigint + 2 * (octet_length(kind) + octet_length(namespace) + octet_length(name))) AS bytes
+            FROM cost_daily GROUP BY day
+        ), totals AS (
+            SELECT day, sum(bytes) OVER (ORDER BY day DESC) AS bytes FROM sizes
+        )
+        DELETE FROM cost_daily WHERE day <= (SELECT max(day) FROM totals WHERE bytes > $2::bigint AND day < $3)`,
+		int64(rowBytes), p.retention.Bytes, p.now().UTC().Format(DayLayout))
+	return err
 }
 
 // Last implements Store.
