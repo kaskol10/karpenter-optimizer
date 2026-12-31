@@ -38,6 +38,8 @@ type SpentRow struct {
 	Cost      float64 `json:"cost"`
 	// Units is the average number of pods, nodes or volumes in the recorded hours.
 	Units float64 `json:"units"`
+	// VolumesCost is the part of Cost, of a workload, for the volumes it mounts.
+	VolumesCost float64 `json:"volumesCost,omitempty"`
 }
 
 // CostSpent is what the recorded hours of the last days cost: money, not a rate
@@ -54,6 +56,9 @@ type CostSpent struct {
 	ClusterCost float64    `json:"clusterCost"`
 	Days        []SpentDay `json:"days"`
 	Rows        []SpentRow `json:"rows"` // the most expensive first
+	// VolumesFrom is the first day that tells the volumes of workloads from their
+	// nodes, empty when none does. Before it VolumesCost is not known.
+	VolumesFrom string `json:"volumesFrom,omitempty"`
 	// Namespaces is all that had a cost in those days, to choose from.
 	Namespaces []string `json:"namespaces"`
 	// Durable is false when a restart loses the history.
@@ -98,7 +103,7 @@ func (f spentFilter) has(r costhistory.Row) bool {
 }
 
 func isCost(r costhistory.Row) bool {
-	return r.Kind != costhistory.Hours && r.Kind != costhistory.GPU
+	return r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage
 }
 
 // spentFrom is the first of the last days, today included.
@@ -118,6 +123,7 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 		at[s.Days[i].Day] = &s.Days[i]
 	}
 	by := map[moveKey]*SpentRow{}
+	volumes := map[moveKey]float64{}
 	namespaces := map[string]bool{}
 	for _, r := range rows {
 		day := at[r.Day]
@@ -127,6 +133,12 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 		if r.Kind == costhistory.Hours {
 			day.Hours += r.Units
 			s.RecordedHours += r.Units
+		}
+		if r.Kind == costhistory.Storage {
+			volumes[moveKey{costhistory.Workload, r.Namespace, r.Name}] += r.Units
+			if s.VolumesFrom == "" || r.Day < s.VolumesFrom {
+				s.VolumesFrom = r.Day
+			}
 		}
 		if !isCost(r) {
 			continue
@@ -149,7 +161,8 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 	}
 	// Two samples can overlap by minutes.
 	s.RecordedHours = min(s.RecordedHours, s.Hours)
-	for _, r := range by {
+	for k, r := range by {
+		r.VolumesCost = min(volumes[k], r.Cost)
 		if s.RecordedHours > 0 {
 			r.Units /= s.RecordedHours
 		}
@@ -229,26 +242,33 @@ func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, day
 }
 
 // spentCSV writes a line per day and workload, so a spreadsheet can add them up
-// any way. recorded_hours is of the whole day.
+// any way. recorded_hours is of the whole day. volumes_cost is the part of cost
+// for the volumes that a workload mounts, empty when that was not recorded.
 func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row, f spentFilter, currency string) error {
-	hours := map[string]float64{}
+	hours, volumes := map[string]float64{}, map[costhistory.Row]float64{}
 	for _, r := range rows {
-		if r.Kind == costhistory.Hours {
+		switch r.Kind {
+		case costhistory.Hours:
 			hours[r.Day] += r.Units
+		case costhistory.Storage:
+			volumes[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}] += r.Units
 		}
 	}
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours"})
+	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost"})
 	number := func(v float64, digits int) string { return strconv.FormatFloat(v, 'f', digits, 64) }
 	for _, r := range rows {
 		if !isCost(r) || !f.has(r) {
 			continue
 		}
-		units := 0.0
+		units, mounted := 0.0, ""
+		if _, known := volumes[costhistory.Row{Day: r.Day}]; known && r.Kind == costhistory.Workload {
+			mounted = number(volumes[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}], 6)
+		}
 		if h := hours[r.Day]; h > 0 {
 			units = r.Units / h
 		}
-		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1)})
+		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1), mounted})
 	}
 	out.Flush()
 	return out.Error()
@@ -269,6 +289,62 @@ func spentName(r SpentRow) string {
 		return "nodes of unknown size"
 	}
 	return r.Namespace + "/" + r.Name
+}
+
+// partsText says what the money went to, when that is more than one thing.
+func partsText(s *CostSpent, money func(float64) string) string {
+	var nodes, volumes, unused, balancers, internet, free, unsplit float64
+	for _, r := range s.Rows {
+		switch r.Kind {
+		case costhistory.Workload:
+			nodes += r.Cost - r.VolumesCost
+			volumes += r.VolumesCost
+		case costhistory.Volumes:
+			unused += r.Cost
+		case costhistory.Balancers:
+			balancers += r.Cost
+		case costhistory.Internet:
+			internet += r.Cost
+		case costhistory.Free:
+			free += r.Cost
+		case costhistory.Unsplit:
+			unsplit += r.Cost
+		}
+	}
+	var parts []string
+	for _, p := range []struct {
+		name string
+		cost float64
+	}{
+		{"room that workloads hold on nodes", nodes}, {"volumes in use", volumes}, {"volumes no pod uses", unused}, {"load balancers", balancers},
+		{"internet traffic", internet}, {"free room on nodes", free}, {"nodes of unknown size", unsplit},
+	} {
+		if p.cost >= 0.005 {
+			parts = append(parts, p.name+" "+money(p.cost))
+		}
+	}
+	if len(parts) < 2 {
+		return ""
+	}
+	text := "What it went to: " + strings.Join(parts, ", ") + "."
+	if nodes > 0 && s.volumesLate() {
+		text += " Volumes in use are counted with the nodes"
+		if s.VolumesFrom != "" {
+			text += " on the days before " + s.VolumesFrom
+		}
+		text += "."
+	}
+	return text + "\n"
+}
+
+// volumesLate is when some of the recorded days do not tell volumes from nodes.
+func (s *CostSpent) volumesLate() bool {
+	for _, d := range s.Days {
+		if d.Hours > 0 {
+			return s.VolumesFrom == "" || d.Day < s.VolumesFrom
+		}
+	}
+	return false
 }
 
 // spentText answers explain_costs for some days.
@@ -292,6 +368,7 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	if len(s.Rows) == 0 {
 		b.WriteString("Nothing with a cost matches in those days.\n")
 	}
+	b.WriteString(partsText(s, money))
 	byNamespace := map[string]float64{}
 	var order []string
 	for _, r := range s.Rows {

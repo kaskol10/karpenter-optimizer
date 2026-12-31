@@ -32,10 +32,34 @@ describe('SpendPage', () => {
     expect(screen.getByText(/Only 36 of these 60 hours/)).toHaveTextContent('the real cost is higher. The first day with costs is Jan 6.');
     expect(screen.getByRole('listitem', { name: 'Mon, Jan 5: not recorded' })).toBeInTheDocument();
     expect(screen.getByRole('listitem', { name: 'Wed, Jan 7: $7.00, 12 hours recorded' })).toBeInTheDocument();
-    expect(items()).toEqual(['shop2 workloads$9.00', 'Free room, general$8.00', 'search1 workload$4.00']);
+    expect(items()).toEqual(['shop2 workloads$9.0043%', 'Free room, general$8.0038%', 'search1 workload$4.0019%']);
     await userEvent.click(screen.getByRole('button', { name: 'Workload' }));
-    expect(items()[2]).toBe('orders-workershop, 0.5 pods on average$2.00');
-    expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01');
+    expect(items()[2]).toBe('orders-workershop, 0.5 pods on average$2.0010%');
+    expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01under 1%');
+  });
+
+  test('what the money went to, in all and in each row', async () => {
+    const rows = [
+      { kind: 'workload', namespace: 'shop', name: 'db', cost: 10, volumesCost: 4, units: 1 },
+      { kind: 'workload', namespace: 'shop', name: 'web', cost: 5, units: 1 },
+      { kind: 'balancers', namespace: 'shop', name: 'web', cost: 3, units: 1 },
+      { kind: 'internet', namespace: 'shop', name: 'web', cost: 2, units: 7 },
+    ];
+    axios.get.mockResolvedValue({ data: { ...data, cost: 20, clusterCost: 20, rows, volumesFrom: '2026-01-06' } });
+    const { unmount } = render(<SpendPage />);
+    const parts = within(await screen.findByRole('list', { name: 'What the money went to' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(parts).toEqual(['Room held on nodes$11.0055%', 'Volumes in use$4.0020%', 'Load balancers$3.0015%', 'Internet traffic of routes$2.0010%']);
+    expect(items()).toEqual(['shop2 workloadsnodes $11.00, volumes $4.00, load balancers $3.00, internet traffic $2.00$20.00100%']);
+    expect(screen.queryByText(/counted with the nodes/)).not.toBeInTheDocument();
+    expect(screen.getAllByTitle('Volumes in use: $4.00').map((p) => p.style.flexGrow)).toEqual(['20', '20']);
+    unmount();
+    axios.get.mockResolvedValue({ data: { ...data, cost: 20, rows, volumesFrom: '2026-01-07' } });
+    const later = render(<SpendPage />);
+    expect(await screen.findByText('Before Jan 7, volumes in use are counted with the nodes.')).toBeInTheDocument();
+    later.unmount();
+    axios.get.mockResolvedValue({ data: { ...data, cost: 20, rows } });
+    render(<SpendPage />);
+    expect(await screen.findByText(/they were not recorded apart/)).toBeInTheDocument();
   });
 
   test('no period that is longer than what is kept', async () => {
@@ -64,7 +88,7 @@ describe('SpendPage', () => {
     expect(axios.get.mock.calls.length).toBeLessThan(7); // not one for each key
     expect(window.location.search).toBe('?days=30&namespace=shop&find=%5Eweb');
     expect(await screen.findByText(/33% of the \$21.00 of the whole cluster/)).toBeInTheDocument();
-    expect(items()).toEqual(['webshop, 2 pods on average$7.00']); // by workload once it is narrowed
+    expect(items()).toEqual(['webshop, 2 pods on average$7.00100%']); // by workload once it is narrowed
   });
 
   test('a regular expression that is not valid keeps what was shown', async () => {

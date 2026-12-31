@@ -29,23 +29,63 @@ export function keptNote(data) {
   return `Days are kept for ${data.retentionDays === 1 ? '1 day' : `${data.retentionDays} days`}${data.retentionBytes > 0 ? `, or until all of them take ${size(data.retentionBytes)}, whichever is first` : ''}.`;
 }
 
+// What money goes to, in the order it is drawn. id is the colour of CostBill.
+const PARTS = [
+  { id: 'held', label: 'Room held on nodes', short: 'nodes' },
+  { id: 'volumes', label: 'Volumes in use', short: 'volumes' },
+  { id: 'orphan', label: 'Volumes no pod uses', short: 'volumes no pod uses' },
+  { id: 'balancer', label: 'Load balancers', short: 'load balancers' },
+  { id: 'internet', label: 'Internet traffic of routes', short: 'internet traffic' },
+  { id: 'unsplit', label: 'Nodes of unknown size', short: 'nodes of unknown size' },
+  { id: 'free', label: 'Free room on nodes', short: 'free room' },
+];
+const KIND_PART = { volumes: 'orphan', balancers: 'balancer', internet: 'internet', unsplit: 'unsplit', free: 'free' };
+
+const toParts = (values) => PARTS.filter((p) => values[p.id] > 0).map((p) => ({ ...p, value: values[p.id] }));
+const partsOf = ({ kind, cost, volumesCost = 0 }) => toParts(kind === 'workload' ? { held: cost - volumesCost, volumes: volumesCost } : { [KIND_PART[kind]]: cost });
+const addParts = (a, b) => {
+  const values = {};
+  [...a, ...b].forEach((p) => {
+    values[p.id] = (values[p.id] || 0) + p.value;
+  });
+  return toParts(values);
+};
+
+// spendParts is what all rows went to.
+export const spendParts = (rows) => rows.reduce((all, r) => addParts(all, partsOf(r)), []);
+
+// partsText names what a row went to when it is not only nodes.
+export function partsText(parts, money) {
+  const seen = parts.filter((p) => p.value >= 0.005);
+  return seen.length < 2 ? '' : seen.map((p) => `${p.short} ${money(p.value)}`).join(', ');
+}
+
+// volumesNote says when some recorded days count volumes with the nodes.
+export function volumesNote(data) {
+  const first = data.days.find((d) => d.hours > 0);
+  if (!first || !data.rows.some((r) => r.kind === 'workload')) return '';
+  if (!data.volumesFrom) return 'Volumes in use are counted with the nodes: they were not recorded apart.';
+  return data.volumesFrom > first.day ? `Before ${range({ from: data.volumesFrom, to: data.volumesFrom })}, volumes in use are counted with the nodes.` : '';
+}
+
 // byNamespace adds the rows up by namespace; what has none keeps its own name.
 export function byNamespace(rows) {
   const groups = new Map();
   rows.forEach((r) => {
     const key = r.namespace || `${r.kind}/${r.name || ''}`;
-    if (!groups.has(key)) groups.set(key, { key, namespace: r.namespace, name: r.namespace || moveName(r), cost: 0, workloads: 0 });
+    if (!groups.has(key)) groups.set(key, { key, namespace: r.namespace, name: r.namespace || moveName(r), cost: 0, workloads: 0, parts: [] });
     const g = groups.get(key);
     g.cost += r.cost;
+    g.parts = addParts(g.parts, partsOf(r));
     if (r.kind === 'workload') g.workloads += 1;
   });
   return [...groups.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name));
 }
 
 // byWorkload keeps the rows, with a name for each.
-export const byWorkload = (rows) => rows.map((r) => ({ ...r, key: `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: moveName(r) }));
+export const byWorkload = (rows) => rows.map((r) => ({ ...r, key: `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: moveName(r), parts: partsOf(r) }));
 
-const share = (part, whole) => {
+export const share = (part, whole) => {
   const p = (part / whole) * 100;
   return p > 0 && p < 1 ? 'under 1%' : `${Math.round(p)}%`;
 };

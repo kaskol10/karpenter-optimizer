@@ -224,7 +224,7 @@ func splitCostRows(r *CostReport, now time.Time, d time.Duration) []costhistory.
 func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 	day := now.UTC().Format(costhistory.DayLayout)
 	hours := d.Hours()
-	rows := []costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: hours}}
+	rows := []costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: hours}, {Day: day, Kind: costhistory.Storage}}
 	add := func(kind, namespace, name string, perMonth, units float64) {
 		if perMonth > 0 {
 			rows = append(rows, costhistory.Row{Day: day, Kind: kind, Namespace: namespace, Name: name, Cost: perMonth / hoursPerMonth * hours, Units: units * hours})
@@ -233,6 +233,9 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 	for _, ns := range r.Namespaces {
 		for _, w := range ns.Workloads {
 			add(costhistory.Workload, ns.Name, w.Name, w.CostPerMonth, float64(w.Pods))
+			if w.StoragePerMonth > 0 {
+				rows = append(rows, costhistory.Row{Day: day, Kind: costhistory.Storage, Namespace: ns.Name, Name: w.Name, Units: w.StoragePerMonth / hoursPerMonth * hours})
+			}
 		}
 		add(costhistory.Volumes, ns.Name, "", ns.UnusedVolumesPerMonth, float64(ns.UnusedVolumes))
 	}
@@ -489,7 +492,7 @@ func costPeriod(rows []costhistory.Row, hours map[string]float64, days []string)
 	}
 	by := map[moveKey][2]float64{}
 	for _, r := range rows {
-		if !in[r.Day] || r.Kind == costhistory.Hours || r.Kind == costhistory.GPU {
+		if !in[r.Day] || !isCost(r) {
 			continue
 		}
 		perMonth := r.Cost / sampled * hoursPerMonth
