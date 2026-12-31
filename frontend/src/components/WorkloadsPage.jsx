@@ -12,7 +12,7 @@ import { holderCosts, ranText, realMonth } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
-import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, idleText, isIdle, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint } from '../lib/workloads';
+import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, idleText, isIdle, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint, withRecorded } from '../lib/workloads';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
@@ -59,7 +59,7 @@ function Row({ w, money, link }) {
       <div className="col-span-2 flex min-w-0 items-start justify-between gap-4 sm:col-span-3 lg:col-span-1 lg:block">
         <div className="min-w-0">
           <p className="break-words font-medium">{w.name}</p>
-          <MetaLine className="break-words" items={[w.namespace, typeName(w.type), `${w.pods} ${w.pods === 1 ? 'pod' : 'pods'}`, gpuText(w), w.gpuNodesPerMonth > 0 && `${money(w.gpuNodesPerMonth)} of GPU nodes`]} />
+          <MetaLine className="break-words" items={[w.namespace, typeName(w.type), `${w.pods} ${w.pods === 1 ? 'pod' : 'pods'}`, gpuText(w), w.nowPerMonth === undefined && w.gpuNodesPerMonth > 0 && `${money(w.gpuNodesPerMonth)} of GPU nodes`]} />
           <MetaLine
             className="mt-0.5"
             items={[
@@ -79,11 +79,12 @@ function Row({ w, money, link }) {
   );
 }
 
-// Ran is what a workload cost on the recorded days, when that is far from what
-// it costs now: one that waits for a node at night costs its volume only.
-function Ran({ w, money }) {
-  if (!w.ran || Math.abs(w.ran.costPerMonth - w.costPerMonth) < w.ran.costPerMonth / 4 || w.ran.costPerMonth < 1) return null;
-  return <p className="text-xs font-normal text-muted-foreground">{money(w.ran.costPerMonth)} {w.ran.when}</p>;
+// Now is what a workload costs at this moment, when the amount above is of the
+// recorded days and far from it: one that waits for a node at night costs its
+// volume only.
+function Now({ w, money }) {
+  if (w.nowPerMonth === undefined || Math.max(w.costPerMonth, w.nowPerMonth) < 1 || Math.abs(w.nowPerMonth - w.costPerMonth) < w.costPerMonth / 4) return null;
+  return <p className="text-xs font-normal text-muted-foreground">{money(w.nowPerMonth)} now</p>;
 }
 
 const Carbon = ({ kg }) => (kg > 0 ? <p className="text-xs font-normal text-muted-foreground">≈ {formatCarbon(kg)} CO₂e</p> : null);
@@ -91,9 +92,9 @@ const Carbon = ({ kg }) => (kg > 0 ? <p className="text-xs font-normal text-mute
 function Cost({ w, money, className }) {
   return (
     <div className={cn('shrink-0 text-right tabular-nums', className)}>
-      <p className="font-medium">{w.costPerMonth > 0 ? money(w.costPerMonth) : 'No price'}</p>
+      <p className="font-medium">{w.costPerMonth > 0 ? money(w.costPerMonth) : (w.nowPerMonth > 0 ? 'Not there then' : 'No price')}</p>
       {w.unpriced > 0 && w.costPerMonth > 0 && <p className="text-xs text-muted-foreground">part has no price</p>}
-      <Ran w={w} money={money} />
+      <Now w={w} money={money} />
       <Carbon kg={w.kgPerMonth} />
       <Room perMonth={w.roomPerMonth} money={money} />
     </div>
@@ -127,7 +128,12 @@ export default function WorkloadsPage({ onOpenPath }) {
   const missing = [!footprint && 'footprint', !fits && 'room'];
   const order = missing.includes(sort) ? 'cost' : sort;
   const workloads = useMemo(() => (data ? withFootprint(allWorkloads(withRooms(data, fits)), footprint) : []), [data, footprint, fits]);
-  const rows = useMemo(() => rowsOf(workloads, { type, text, sort: order, show }), [workloads, type, text, order, show]);
+  const real = useMemo(() => (data ? realMonth(data) : null), [data]);
+  const past = real?.holders?.length > 0; // the costs are of the recorded days
+  const rows = useMemo(
+    () => rowsOf(past ? withRecorded(workloads, holderCosts(real)) : workloads, { type, text, sort: order, show }),
+    [workloads, past, real, type, text, order, show],
+  );
 
   if (!data) {
     return error
@@ -143,12 +149,6 @@ export default function WorkloadsPage({ onOpenPath }) {
     { id: 'idle', label: 'No pod on a node', count: workloads.filter(isIdle).length },
   ].filter((f) => f.count > 0 || show === f.id);
   const money = (v) => formatCurrency(v, data.currency);
-  const real = realMonth(data);
-  const ran = holderCosts(real);
-  const withRan = (w) => {
-    const cost = ran[`${w.namespace}/${w.name}`];
-    return cost ? { ...w, ran: { costPerMonth: cost, when: ranText(real) } } : w;
-  };
   const sum = totals(rows);
   const together = meters(sum);
   const idle = idleText(workloads, money);
@@ -161,9 +161,9 @@ export default function WorkloadsPage({ onOpenPath }) {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
+        <CardTitle>{rows.length}{narrowed && ` of ${workloads.length}`} {workloads.length === 1 ? 'workload' : 'workloads'}, {sum.pods} {sum.pods === 1 ? 'pod' : 'pods'}{sum.costPerMonth > 0 && `, ${money(sum.costPerMonth)} a month${past ? `, as they ran ${ranText(real)}` : ''}`}{sum.kgPerMonth > 0 && `, ≈ ${formatCarbon(sum.kgPerMonth)} CO₂e`}</CardTitle>
         <p className="text-sm text-muted-foreground">What each one really uses, of what it requests. The bar is full when it uses all of it.</p>
-        {real && <p className="text-sm">These are the costs of now. The cluster really ran at {money(real.costPerMonth)} a month {ranText(real)}, with the nodes that came and went. {link('/cluster/costs', 'See who held it')}</p>}
+        {past && <p className="text-sm">Costs are what each one really held {ranText(real)}, at the hours its pods were there; pods, use and requests are of now.{!narrowed && ` The cluster ran at ${money(real.costPerMonth)} a month in all: the rest is free room, unused volumes and what is gone since.`} {link('/cluster/costs', 'See the costs')}</p>}
         {!real && !narrowed && sum.costPerMonth > 0 && data.costPerMonth > sum.costPerMonth && (
           <p className="text-sm">The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}</p>
         )}
@@ -218,7 +218,7 @@ export default function WorkloadsPage({ onOpenPath }) {
               )}
             </div>
             <ul className="divide-y" aria-label="Workloads">
-              {(showAll ? rows : rows.slice(0, LIST)).map((w) => <Row key={`${w.namespace}/${w.name}`} w={withRan(w)} money={money} link={link} />)}
+              {(showAll ? rows : rows.slice(0, LIST)).map((w) => <Row key={`${w.namespace}/${w.name}`} w={w} money={money} link={link} />)}
             </ul>
           </>
         )}
@@ -227,7 +227,7 @@ export default function WorkloadsPage({ onOpenPath }) {
         )}
         <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
           {data.usageWindow && `Really used: ${data.usageWindow} for each pod, from ${data.usageSource === 'prometheus' ? 'Prometheus' : 'metrics-server'}, added up. For volumes, the data in them now. `}
-          Costs are estimated from today&apos;s prices.
+          {past ? 'Costs are estimated from the prices of those days.' : 'Costs are estimated from today\'s prices.'}
           {rows.some((w) => w.keeps) && ` ${KEEPS_NOTE}`}
           {footprint && ` The footprint is an estimate for the nodes at today's size, not for volumes, split like their cost${footprint.notEstimated > 0 ? `; ${footprint.notEstimated} of ${footprint.nodes} nodes have none yet` : ''}.`}
           {' '}Workloads without a pod on a node are only listed when one of their pods has a volume.
