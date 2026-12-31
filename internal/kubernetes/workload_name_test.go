@@ -20,6 +20,8 @@ func TestWorkloadOfPod(t *testing.T) {
 		{"report-29412345-abcde", "Job", "report-29412345", &yes, "report", "job"},
 		{"migrate-v2-abcde", "Job", "migrate-v2", &yes, "migrate-v2", "job"},
 		{"orders-db-2", "Cluster", "orders-db", &yes, "orders-db", "pod"},
+		{"ci-runner-x2x4z", "Runner", "ci-runner-x2x4z", &yes, "ci-runner", "pod"},
+		{"ci-first", "Runner", "ci-first", &yes, "ci-first", "pod"},
 		{"kube-proxy-node-1", "Node", "node-1", &yes, "kube-proxy-node-1", "pod"},
 		{"helper", "ConfigMap", "settings", nil, "helper", "pod"},
 	} {

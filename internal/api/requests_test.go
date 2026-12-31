@@ -116,6 +116,29 @@ func TestBuildRequests(t *testing.T) {
 	}
 }
 
+// The pods that are gone count for an operator that makes one after the other.
+func TestBuildRequestsOnePodAfterTheOther(t *testing.T) {
+	ask := kubernetes.Container{Name: "app", CPURequest: 1, MemoryRequestGiB: 4}
+	day := func(pods ...string) *usage.ContainerDay {
+		d := &usage.ContainerDay{Coverage: 1, Containers: map[string]usage.PodUsage{}}
+		for _, pod := range pods {
+			d.Containers["shop/"+pod+"/app"] = usage.PodUsage{CPUCores: 0.1, MemoryGiB: 1}
+		}
+		return d
+	}
+	pods := []kubernetes.PodContainers{
+		runningPod("ci-runner", "pod", "ci-runner-x2x4z", time.Hour, ask),
+		runningPod("orders-db", "pod", "orders-db-2", time.Hour, ask), // of a database cluster: not the pods of a Deployment named alike
+	}
+	r := buildRequests(pods, nil, []*usage.ContainerDay{{}, {}, day("ci-runner-b4b5c", "orders-db-b4b5c")}, requestsNow)
+	if w := fitOf(t, r, "ci-runner"); w.Pods != 1 || w.Days != 1 || !w.Lower {
+		t.Errorf("runners that are gone do not count: %+v", w)
+	}
+	if len(r.Workloads) != 1 {
+		t.Errorf("got %+v", r.Workloads)
+	}
+}
+
 // A container that ran out of memory at its limit has too little, also when its
 // request is the limit and there is no better request to name.
 func TestBuildRequestsMemoryLimit(t *testing.T) {

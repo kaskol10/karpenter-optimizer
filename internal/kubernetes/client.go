@@ -2392,6 +2392,13 @@ func podCheckInfoFromObject(pod *corev1.Pod) *podCheckInfo {
 // was due.
 var cronJobRun = regexp.MustCompile(`-\d{8,}$`)
 
+// podSuffix is what Kubernetes adds to a name it makes up: five characters of
+// an alphabet without vowels and without 0, 1 and 3, so that it spells nothing.
+var podSuffix = regexp.MustCompile(`-[bcdfghjklmnpqrstvwxz2456789]{5}$`)
+
+// WithoutPodSuffix is a pod's name without what Kubernetes added to it.
+func WithoutPodSuffix(name string) string { return podSuffix.ReplaceAllString(name, "") }
+
 // buildPodInfoFromObject converts a full pod object into a PodInfo.
 func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 	// Always use the actual pod name - this is critical
@@ -2435,7 +2442,12 @@ func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 		} else if owner.Controller != nil && *owner.Controller && owner.Kind != "Node" {
 			// An operator runs the pods itself, as for a database cluster: its
 			// resource is the workload. The Node owns its static pods.
+			// One that makes a resource for each pod, such as for the runners of
+			// a CI, gives it the name of the pod: what they share is the rest.
 			workloadName = owner.Name
+			if owner.Name == podName {
+				workloadName = WithoutPodSuffix(podName)
+			}
 			break
 		}
 	}
