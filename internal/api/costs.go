@@ -206,6 +206,9 @@ type CostReport struct {
 	Notes         []string `json:"notes"`
 	PricesLoading bool     `json:"pricesLoading"`
 	CheckedAt     string   `json:"checkedAt"`
+	// Refreshing says that this is the last answer, of CheckedAt, and that a
+	// new one is being worked out: ask again in some seconds.
+	Refreshing bool `json:"refreshing,omitempty"`
 	// carbon is the footprint of the same nodes, split the same way
 	// (/footprint/workloads). nil when the estimate is off or failed.
 	carbon    *CarbonReport
@@ -255,6 +258,7 @@ type costsCache struct {
 	mu   sync.Mutex // held while building, so requests share one build
 	at   time.Time
 	last *CostReport
+	kept kept[CostReport]
 }
 
 // getCosts godoc
@@ -269,6 +273,12 @@ type costsCache struct {
 func (s *Server) getCosts(c *gin.Context) {
 	if s.k8sClient == nil {
 		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	if old := s.costs.kept.old(time.Now(), costsCacheTTL, func() { _, _ = s.costReport(context.Background()) }); old != nil {
+		r := *old
+		r.Refreshing = true
+		c.JSON(200, &r)
 		return
 	}
 	report, err := s.costReport(c.Request.Context())
@@ -360,6 +370,7 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	}
 	if storageErr == nil && !r.PricesLoading && !r.UsageLoading && !trafficLoading && !hoursLoading && (snap != nil || s.config == nil || s.config.PrometheusURL == "") {
 		c.last, c.at = r, time.Now()
+		c.kept.set(c.last, c.at)
 	}
 	return r, nil
 }

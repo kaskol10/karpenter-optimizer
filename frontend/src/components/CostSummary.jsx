@@ -7,7 +7,7 @@ import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { gpuNote, notUsed, nowNote, outOf100, paceNotes, ranNote, ranText, realMonth, workloadRows, spotGuessNote } from '../lib/costs';
-import { refreshEvery } from '../lib/loading';
+import { oldNote, refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 
 const TOP = 3;
@@ -71,6 +71,7 @@ export function CostSummary({ onOpenPath }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {oldNote(data) && <p role="status" className="text-sm text-muted-foreground">{oldNote(data)}</p>}
         {error && <p role="alert" className="text-sm">Could not refresh: {error}. These are the last figures.</p>}
         {held.length > 0 && (
           <div className="text-sm">

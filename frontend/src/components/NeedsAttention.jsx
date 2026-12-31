@@ -7,6 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { SHOWN, agoText, checksText, headline } from '../lib/attention';
+import { oldNote, refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { cn } from '../lib/utils';
 
@@ -93,7 +94,7 @@ export function NeedsAttention({ onOpenPath }) {
       setError(err.response?.data?.error || err.message || 'Failed to load');
     }
   }, []);
-  usePolling(load, 60000);
+  usePolling(load, refreshEvery(report));
 
   const items = report?.items || [];
   const checks = checksText(report?.checks);
@@ -104,6 +105,7 @@ export function NeedsAttention({ onOpenPath }) {
       <CardHeader className="pb-2">
         <CardTitle>What needs attention</CardTitle>
         {items.length > 0 && <p className="text-sm text-muted-foreground">{headline(items)}</p>}
+        {oldNote(report) && <p role="status" className="text-sm text-muted-foreground">{oldNote(report)}</p>}
       </CardHeader>
       <CardContent>
         {error && (

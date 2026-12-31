@@ -17,7 +17,7 @@ import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
 import { KEEPS_NOTE, gpuText, keepsText } from '../lib/workloads';
 import { withRooms } from '../lib/rightsize';
-import { refreshEvery } from '../lib/loading';
+import { oldNote, refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
 import { useRightsize } from '../hooks/useRightsize';
@@ -240,6 +240,7 @@ export default function CostsPage({ onOpenPath }) {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+          {oldNote(data) && <p role="status" className="text-sm text-muted-foreground">{oldNote(data)}</p>}
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
           {real && <p className="text-sm font-medium">{nowNote(data, money)}</p>}
           {spotGuessNote(data, money) && <p className="text-sm font-medium">{spotGuessNote(data, money)}</p>}

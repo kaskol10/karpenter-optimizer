@@ -90,6 +90,8 @@ type AttentionReport struct {
 	Items     []AttentionItem  `json:"items"`
 	Checks    []AttentionCheck `json:"checks"`
 	CheckedAt string           `json:"checkedAt"`
+	// Refreshing: as in CostReport.
+	Refreshing bool `json:"refreshing,omitempty"`
 }
 
 // attentionInput is everything the list is built from.
@@ -120,6 +122,7 @@ type attentionCache struct {
 	mu   sync.Mutex // held while building, so requests share one build
 	at   time.Time
 	last *AttentionReport
+	kept kept[AttentionReport]
 }
 
 // GetAttention godoc
@@ -133,6 +136,12 @@ type attentionCache struct {
 func (s *Server) getAttention(c *gin.Context) {
 	if s.k8sClient == nil {
 		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
+		return
+	}
+	if old := s.attention.kept.old(time.Now(), attentionCacheTTL, func() { s.attentionReport(context.Background()) }); old != nil {
+		r := *old
+		r.Refreshing = true
+		c.JSON(200, &r)
 		return
 	}
 	c.JSON(200, s.attentionReport(c.Request.Context()))
@@ -154,6 +163,7 @@ func (s *Server) attentionReport(ctx context.Context) *AttentionReport {
 	in, checks := s.gatherAttention(ctx)
 	report := &AttentionReport{Items: buildAttention(in), Checks: checks, CheckedAt: in.now.UTC().Format(time.RFC3339)}
 	c.last, c.at = report, time.Now()
+	c.kept.set(c.last, c.at)
 	return report
 }
 
