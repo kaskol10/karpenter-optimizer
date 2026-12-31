@@ -85,6 +85,9 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 	} else {
 		b.WriteString("With all the suggestions of the cluster no more nodes could go: they only make room for other pods.\n")
 	}
+	if r.NewNodes > 0 {
+		fmt.Fprintf(&b, "Nodes that started in the last 24 hours are left out of the nodes that could go, as they may leave by themselves: %d.\n", r.NewNodes)
+	}
 	for _, p := range r.Pools {
 		fmt.Fprintf(&b, "%s That would save about %s a month, estimated.", p.text(), money(p.SavePerMonth))
 		if p.AlreadyPerMonth >= minSaving {

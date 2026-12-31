@@ -199,7 +199,7 @@ export default function RequestsPage() {
                 Differences under 20% are left alone. A container that was stopped for lack of memory is not lowered.
               </p>
               <p>
-                The nodes are an estimate. It moves pods to other nodes of the same NodePool or node group, zone and architecture, by CPU and memory, on {data.nodes} {data.nodes === 1 ? 'node' : 'nodes'}. It does not look at affinity,
+                The nodes are an estimate. It moves pods to other nodes of the same NodePool or node group, zone and architecture, by CPU and memory, on {data.nodes} {data.nodes === 1 ? 'node' : 'nodes'}.{data.newNodes > 0 && ` Nodes that started in the last 24 hours are left out, as they may leave by themselves: ${data.newNodes}.`} It does not look at affinity,
                 disruption budgets or the limit of pods per node, and keeps the node types there are. Other node types for a NodePool are worked out from the sum of its pods plus 10%, with the limit of pods per node.
               </p>
               <p>An autoscaler that follows CPU use as a share of the request adds pods sooner when the request goes down: change its target too.</p>

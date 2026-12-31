@@ -40,6 +40,12 @@ describe('RequestsPage', () => {
     expect(await within(list).findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 
+  test('nodes that just started are said to be left out', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, newNodes: 2 } });
+    render(<RequestsPage />);
+    expect(await screen.findByText(/The nodes are an estimate/)).toHaveTextContent('on 8 nodes. Nodes that started in the last 24 hours are left out, as they may leave by themselves: 2. It does not');
+  });
+
   test('the same workload in several namespaces is one row', async () => {
     const of = (namespace, used, suggested, room, request = 1) => ({
       namespace, name: 'api', type: 'deployment', pods: 1, days: 6, lower: true, raise: false, roomPerMonth: room,
