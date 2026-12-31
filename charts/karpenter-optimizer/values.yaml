@@ -218,20 +218,23 @@ alerts:
   # emptyDir at /tmp/alerts when alerts are enabled, so the default lives there.
   stateFile: /tmp/alerts/alerts.json
 
-# LiteLLM gateway cost history (per-day spend/token by app/API key/team).
-# When database.enabled is true the chart provisions a small CNPG
-# (CloudNativePG) PostgresCluster and points the app at it, so cost history is
-# durable across optimizer restarts/redeploys. When disabled (default), the app
-# keeps an in-memory history that resets on restart.
-#
-# REQUIRES: the CNPG operator to be installed in the cluster (separately) when
-# enabled. The operator creates the <cluster>-<database>-credentials secret
-# that the deployment references.
+# Where the histories are kept: what the cluster cost per day (Spend, "What
+# changed"), days of use for right-sizing, LiteLLM usage, footprint and
+# placement. Without a database they are in memory and a restart loses them, so
+# set one of the two for anything but a try:
+#   - enabled: the chart makes a small Postgres. REQUIRES the CloudNativePG (CNPG)
+#     operator in the cluster, installed separately.
+#   - existingSecret: a Postgres that you have already.
 database:
   enabled: false
+  # Name of a Secret with the address of an existing Postgres database, such as
+  # postgres://user:password@host:5432/dbname?sslmode=require
+  # The user needs to create tables in it.
+  existingSecret: ""
+  existingSecretKey: dsn
   cluster:
-    # The CNPG PostgresCluster name (also the in-cluster service DNS + the
-    # base name of the credentials secret).
+    # The name of the CNPG Cluster ; the operator adds -rw to it for the
+    # Service and -app for the Secret with the password.
     name: karpenter-optimizer-history
     postgresImage:
       repository: ghcr.io/cloudnative-pg/postgresql

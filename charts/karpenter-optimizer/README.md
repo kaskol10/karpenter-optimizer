@@ -208,8 +208,10 @@ The following table lists the configurable parameters and their default values:
 | `serviceMonitor.enabled` | Create a Prometheus Operator `ServiceMonitor` for `/metrics` (only rendered when `metrics.enabled`) | `false` |
 | `serviceMonitor.interval` | Scrape interval | `30s` |
 | `serviceMonitor.scrapeTimeout` | Scrape timeout | `10s` |
-| `database.enabled` | Provision a CNPG `PostgresCluster` for durable LiteLLM gateway cost history (requires the CNPG operator installed). `false` = in-memory history that resets on restart | `false` |
-| `database.cluster.name` | CNPG cluster / service name (and credentials-secret name base) | `karpenter-optimizer-history` |
+| `database.enabled` | Make a small Postgres (a CNPG `Cluster`) that keeps every history: costs per day, days of use, LiteLLM usage, footprint, placement. Requires the CNPG operator. Without it or `database.existingSecret` they are in memory and a restart loses them | `false` |
+| `database.existingSecret` | Keep the histories in a Postgres that you have already: name of a Secret with its address (`postgres://user:password@host:5432/dbname`) | `""` |
+| `database.existingSecretKey` | Key of that Secret | `dsn` |
+| `database.cluster.name` | Name of the CNPG `Cluster`; its Service is `<name>-rw` and its Secret `<name>-app` | `karpenter-optimizer-history` |
 | `database.cluster.postgresImage.repository` | Postgres image | `ghcr.io/cloudnative-pg/postgresql` |
 | `database.cluster.postgresImage.tag` | Postgres image tag | `16.4` |
 | `database.cluster.database` | Database name | `karpenter_optimizer` |

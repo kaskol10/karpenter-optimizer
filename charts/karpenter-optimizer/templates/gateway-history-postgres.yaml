@@ -1,18 +1,20 @@
+{{- if and .Values.database.enabled .Values.database.existingSecret }}
+{{- fail "database.enabled makes a new Postgres and database.existingSecret names one that exists: set only one of them" }}
+{{- end }}
 {{- if .Values.database.enabled }}
-# Durable LiteLLM gateway cost history.
+# Keeps the histories: costs, days of use, gateway usage, placement.
 # Requires the CloudNativePG operator to be installed in the cluster
 # (https://cloudnative-pg.io/documentation/installation/). The operator creates
-# the "<cluster>-<database>-credentials" secret that the deployment references.
+# the "<cluster>-app" Secret and the "<cluster>-rw" Service that the deployment references.
 apiVersion: postgresql.cnpg.io/v1
-kind: PostgresCluster
+kind: Cluster
 metadata:
   name: {{ .Values.database.cluster.name }}
   labels:
     {{- include "karpenter-optimizer.labels" . | nindent 4 }}
 spec:
   instances: 1
-  postgresql:
-    image: {{ .Values.database.cluster.postgresImage.repository }}:{{ .Values.database.cluster.postgresImage.tag }}
+  imageName: {{ .Values.database.cluster.postgresImage.repository }}:{{ .Values.database.cluster.postgresImage.tag }}
   storage:
     size: {{ .Values.database.cluster.storage.size }}
     {{- with .Values.database.cluster.storage.storageClass }}
