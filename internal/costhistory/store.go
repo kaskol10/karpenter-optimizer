@@ -21,7 +21,7 @@ const (
 	// Balancers is a load balancer of the cloud, by the Service or Ingress that
 	// asked for it; Units are load balancers. Older days have none.
 	Balancers = "balancers"
-	// Internet is what an HTTPRoute answered to the internet; Units are GB a day
+	// Internet is what an HTTPRoute or Ingress answered to the internet; Units are GB a day
 	// times the hours. Older days have none.
 	Internet = "internet"
 	Unsplit  = "unsplit" // nodes of unknown size

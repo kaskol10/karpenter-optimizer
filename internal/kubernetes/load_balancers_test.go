@@ -128,10 +128,32 @@ func TestPodsBehindLoadBalancers(t *testing.T) {
 	pod := func(name, app string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "gateway", Name: name, Labels: map[string]string{"app": app}}}
 	}
-	cs := fake.NewClientset(s, pod("proxy-1", "proxy"), pod("other-1", "other"))
+	inside := func(name, app string) *corev1.Service {
+		return &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "gateway", Name: name}, Spec: corev1.ServiceSpec{Selector: map[string]string{"app": app}}}
+	}
+	backend := func(name string) networkingv1.IngressBackend {
+		return networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{Name: name}}
+	}
+	alb := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Namespace: "gateway", Name: "web"}}
+	alb.Status.LoadBalancer.Ingress = []networkingv1.IngressLoadBalancerIngress{{Hostname: "web-1.eu-west-1.elb.amazonaws.com"}}
+	first := backend("api")
+	alb.Spec.DefaultBackend = &first
+	alb.Spec.Rules = []networkingv1.IngressRule{{}, {IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
+		Paths: []networkingv1.HTTPIngressPath{{Backend: backend("api")}, {Backend: backend("pages")}, {Backend: backend("missing")}, {}},
+	}}}}
+	cs := fake.NewClientset(s, alb, inside("api", "api"), inside("pages", "pages"), pod("api-1", "api"), pod("other-1", "other"), pod("pages-1", "pages"), pod("proxy-1", "proxy"))
 	l, err := NewClientWithClientset(cs).ListLoadBalancers(context.Background())
-	if err != nil || len(l.Items) != 1 || !reflect.DeepEqual(l.Items[0].Pods, []string{"proxy-1"}) {
+	if err != nil || len(l.Items) != 2 || !reflect.DeepEqual(l.Items[0].Pods, []string{"proxy-1"}) || !reflect.DeepEqual(l.Items[1].Pods, []string{"api-1", "pages-1"}) {
 		t.Errorf("%+v, %v", l, err)
+	}
+	lists := 0
+	for _, a := range cs.Actions() {
+		if a.Matches("list", "pods") {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("the pods of a namespace were listed %d times", lists)
 	}
 	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("down") })
 	if _, err := NewClientWithClientset(cs).ListLoadBalancers(context.Background()); err == nil {

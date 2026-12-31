@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -49,10 +50,10 @@ type LoadBalancer struct {
 	SharedBy  int    `json:"sharedBy"`       // how many Ingresses pay for it; 1 when it is not shared
 	// Internal is true when the internet cannot reach it.
 	Internal bool `json:"internal,omitempty"`
-	// Pods is the pods right behind it, for a Service.
+	// Pods is the pods right behind it, in its namespace.
 	Pods     []string `json:"-"`
 	address  string
-	selector map[string]string
+	services []string // that it sends to
 }
 
 // LoadBalancerList is the load balancers, and what could not be read.
@@ -68,13 +69,15 @@ type LoadBalancerList struct {
 // of the cloud. One that is still waiting for its address is left out.
 func (c *Client) ListLoadBalancers(ctx context.Context) (*LoadBalancerList, error) {
 	out := &LoadBalancerList{}
-	taken := map[string]bool{} // addresses of Services: an ingress controller gives its own to its Ingresses
+	selectors := map[string]map[string]string{} // by "namespace/service"
+	taken := map[string]bool{}                  // addresses of Services: an ingress controller gives its own to its Ingresses
 	err := eachPage(func(o metav1.ListOptions) (string, error) {
 		l, err := c.clientset.CoreV1().Services("").List(ctx, o)
 		if err != nil {
 			return "", err
 		}
 		for i := range l.Items {
+			selectors[l.Items[i].Namespace+"/"+l.Items[i].Name] = l.Items[i].Spec.Selector
 			if b, ok := serviceBalancer(&l.Items[i]); ok {
 				out.Items = append(out.Items, b)
 				taken[b.address] = true
@@ -111,18 +114,8 @@ func (c *Client) ListLoadBalancers(ctx context.Context) (*LoadBalancerList, erro
 			out.Items = append(out.Items, b)
 		}
 	}
-	for i := range out.Items {
-		b := &out.Items[i]
-		if len(b.selector) == 0 {
-			continue
-		}
-		pods, err := c.clientset.CoreV1().Pods(b.Namespace).List(ctx, metav1.ListOptions{LabelSelector: labels.SelectorFromSet(b.selector).String()})
-		if err != nil {
-			return nil, fmt.Errorf("failed to list the pods behind load balancers: %w", err)
-		}
-		for _, p := range pods.Items {
-			b.Pods = append(b.Pods, p.Name)
-		}
+	if err := c.podsBehind(ctx, out.Items, selectors); err != nil {
+		return nil, fmt.Errorf("failed to list the pods behind load balancers: %w", err)
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
 		a, b := out.Items[i], out.Items[j]
@@ -134,12 +127,57 @@ func (c *Client) ListLoadBalancers(ctx context.Context) (*LoadBalancerList, erro
 	return out, nil
 }
 
+// podsBehind fills in the pods that each load balancer sends to. The pods of a
+// namespace are listed once, however many Ingresses it has.
+func (c *Client) podsBehind(ctx context.Context, items []LoadBalancer, selectors map[string]map[string]string) error {
+	type pod struct {
+		name   string
+		labels labels.Set
+	}
+	listed := map[string][]pod{}
+	for i := range items {
+		b := &items[i]
+		var match []labels.Selector
+		for _, s := range b.services {
+			if selector := selectors[b.Namespace+"/"+s]; len(selector) > 0 {
+				match = append(match, labels.SelectorFromSet(selector))
+			}
+		}
+		if len(match) == 0 {
+			continue
+		}
+		pods, ok := listed[b.Namespace]
+		if !ok {
+			err := eachPage(func(o metav1.ListOptions) (string, error) {
+				l, err := c.clientset.CoreV1().Pods(b.Namespace).List(ctx, o)
+				if err != nil {
+					return "", err
+				}
+				for j := range l.Items {
+					pods = append(pods, pod{l.Items[j].Name, l.Items[j].Labels})
+				}
+				return l.Continue, nil
+			})
+			if err != nil {
+				return err
+			}
+			listed[b.Namespace] = pods
+		}
+		for _, p := range pods {
+			if slices.ContainsFunc(match, func(s labels.Selector) bool { return s.Matches(p.labels) }) {
+				b.Pods = append(b.Pods, p.name)
+			}
+		}
+	}
+	return nil
+}
+
 func serviceBalancer(s *corev1.Service) (LoadBalancer, bool) {
 	if s.Spec.Type != corev1.ServiceTypeLoadBalancer || len(s.Status.LoadBalancer.Ingress) == 0 {
 		return LoadBalancer{}, false
 	}
 	at := s.Status.LoadBalancer.Ingress[0]
-	b := LoadBalancer{Namespace: s.Namespace, Name: s.Name, SharedBy: 1, address: at.Hostname + at.IP, selector: s.Spec.Selector, Internal: internalService(s)}
+	b := LoadBalancer{Namespace: s.Namespace, Name: s.Name, SharedBy: 1, address: at.Hostname + at.IP, services: []string{s.Name}, Internal: internalService(s)}
 	switch {
 	case networkHost.MatchString(at.Hostname):
 		b.Type = BalancerNetwork
@@ -177,8 +215,28 @@ func internalService(s *corev1.Service) bool {
 func ingressBalancer(i *networkingv1.Ingress) (LoadBalancer, bool) {
 	for _, at := range i.Status.LoadBalancer.Ingress {
 		if otherHost.MatchString(at.Hostname) {
-			return LoadBalancer{Namespace: i.Namespace, Name: i.Name, Type: BalancerApplication, address: at.Hostname, Internal: strings.HasPrefix(at.Hostname, internalPrefix)}, true
+			return LoadBalancer{Namespace: i.Namespace, Name: i.Name, Type: BalancerApplication, address: at.Hostname, services: ingressServices(i), Internal: strings.HasPrefix(at.Hostname, internalPrefix)}, true
 		}
 	}
 	return LoadBalancer{}, false
+}
+
+// ingressServices is the names of the Services that an Ingress sends to. They
+// are in its namespace.
+func ingressServices(i *networkingv1.Ingress) (names []string) {
+	add := func(b *networkingv1.IngressBackend) {
+		if b != nil && b.Service != nil && !slices.Contains(names, b.Service.Name) {
+			names = append(names, b.Service.Name)
+		}
+	}
+	add(i.Spec.DefaultBackend)
+	for _, r := range i.Spec.Rules {
+		if r.HTTP == nil {
+			continue
+		}
+		for j := range r.HTTP.Paths {
+			add(&r.HTTP.Paths[j].Backend)
+		}
+	}
+	return names
 }
