@@ -24,12 +24,16 @@ const (
 // PodStart is a pod that the scheduler put on a node.
 type PodStart struct {
 	At time.Time
-	// Workload is namespace/name of the CronJob, or of the pod for others.
+	// Workload is namespace/name of what made the pod, as far as its name
+	// says: the event has nothing else, and the pod may be gone.
 	Workload string
 }
 
 // The name of a pod of a CronJob: the job's name, the minute it was due and a suffix.
 var cronPodRe = regexp.MustCompile(`^(.+)-\d{8}-[a-z0-9]{5}$`)
+
+// The hash of a ReplicaSet, between the name of the Deployment and the suffix.
+var replicaSetHash = regexp.MustCompile(`-[bcdfghjklmnpqrstvwxz2456789]{8,10}$`)
 
 // PodStarts returns the pods that were put on each node in the last hour, from
 // the events of the scheduler.
@@ -55,6 +59,8 @@ func podStart(e corev1.Event) (node string, start PodStart, ok bool) {
 	name := e.InvolvedObject.Name
 	if m := cronPodRe.FindStringSubmatch(name); m != nil {
 		name = m[1]
+	} else if made := WithoutPodSuffix(name); made != name {
+		name = replicaSetHash.ReplaceAllString(made, "")
 	}
 	_, last := eventTimes(e)
 	return strings.TrimSpace(e.Message[at+len(" to "):]), PodStart{At: last, Workload: e.InvolvedObject.Namespace + "/" + name}, true

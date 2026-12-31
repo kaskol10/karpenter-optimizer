@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"maps"
@@ -560,6 +561,9 @@ func fitWorkload(w *workloadPods, past []podReading, now time.Time) (fit Workloa
 		}
 	}
 	like := podNameOf(w.first.WorkloadType, w.first.WorkloadName)
+	if name := w.first.WorkloadName; w.first.Pod != name && kubernetes.WithoutPodSuffix(w.first.Pod) == name {
+		like = cmp.Or(like, podNameOf("daemonset", name)) // an operator that makes one after the other
+	}
 	used := map[string]usage.PodUsage{}
 	seen := map[int]float64{}
 	for _, reading := range past {

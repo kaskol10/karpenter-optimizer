@@ -74,6 +74,24 @@ func TestPodStarts(t *testing.T) {
 	}
 }
 
+func TestPodStartNamesTheWorkload(t *testing.T) {
+	for pod, want := range map[string]string{
+		"poll-29000001-abcde":  "ci/poll",
+		"ci-runner-x2x4z":      "ci/ci-runner",
+		"web-7d9f8b6c4-x2x4z":  "ci/web",
+		"db-0":                 "ci/db-0",
+		"nightly-build":        "ci/nightly-build",
+		"migrate-v2-x2x4z":     "ci/migrate-v2",
+		"web-frontend-x2x4z":   "ci/web-frontend",
+		"web-7d9f8b6c4-abcde0": "ci/web-7d9f8b6c4-abcde0",
+	} {
+		_, start, ok := podStart(corev1.Event{Reason: "Scheduled", Message: "Successfully assigned x to n1", InvolvedObject: corev1.ObjectReference{Kind: "Pod", Namespace: "ci", Name: pod}})
+		if !ok || start.Workload != want {
+			t.Errorf("%s is of %s, want %s", pod, start.Workload, want)
+		}
+	}
+}
+
 func TestShortDuration(t *testing.T) {
 	var got []string
 	for _, d := range []time.Duration{30 * time.Second, 5 * time.Minute, 90 * time.Second, time.Hour, 61200 * time.Millisecond} {
