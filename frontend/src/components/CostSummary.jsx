@@ -6,7 +6,7 @@ import { Skeleton } from './ui/skeleton';
 import { CostBill } from './CostBill';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { gpuNote, notUsed, nowNote, outOf100, paceNotes, ranNote, ranText, realMonth, workloadRows, spotGuessNote } from '../lib/costs';
+import { countedText, gpuNote, notUsed, nowNote, outOf100, paceNotes, ranNote, ranText, realMonth, workloadRows, spotGuessNote } from '../lib/costs';
 import { oldNote, refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 
@@ -58,7 +58,7 @@ export function CostSummary({ onOpenPath }) {
     <Card>
       <CardHeader className="flex-col gap-3 space-y-0 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle className="text-lg">{real ? `${money(real.costPerMonth)} a month, as it ran ${ranText(real)}` : `${money(data.costPerMonth)} a month at today's size`}, {data.storagePerMonth > 0 ? 'nodes and volumes' : 'nodes only'}</CardTitle>
+          <CardTitle className="text-lg">{real ? `${money(real.costPerMonth)} a month, as it ran ${ranText(real)}` : `${money(data.costPerMonth)} a month at today's size`}, {countedText(data, real)}</CardTitle>
           {real && <p className="text-sm text-muted-foreground">{ranNote(data, money)}</p>}
           <p className="text-sm text-muted-foreground">
             {!real && share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}

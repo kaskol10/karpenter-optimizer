@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -94,6 +95,9 @@ type CostHistory struct {
 	Moves  []CostMove  `json:"moves"`
 	// OtherChange is the sum of the changes not in Moves.
 	OtherChange float64 `json:"otherChange"`
+	// BalancersFrom is the day load balancers are recorded from, when the first
+	// days have none: they are then in none of the amounts here.
+	BalancersFrom string `json:"balancersFrom,omitempty"`
 	// Durable is false when a restart loses the history.
 	Durable bool `json:"durable"`
 }
@@ -184,7 +188,7 @@ func (s *Server) sampleCosts(ctx context.Context, started time.Time) error {
 		return err
 	}
 	if !report.complete {
-		return errors.New(strings.Join(append([]string{"prices or volumes are missing."}, report.Notes...), " "))
+		return errors.New(strings.Join(append([]string{"prices, volumes or load balancers are missing."}, report.Notes...), " "))
 	}
 	if report.UsageSource == "" && s.config.PrometheusURL != "" {
 		return errors.New(noUsageNote(s.config))
@@ -230,6 +234,11 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 			add(costhistory.Workload, ns.Name, w.Name, w.CostPerMonth, float64(w.Pods))
 		}
 		add(costhistory.Volumes, ns.Name, "", ns.UnusedVolumesPerMonth, float64(ns.UnusedVolumes))
+	}
+	for _, b := range r.LoadBalancers {
+		if b.CostPerMonth != nil {
+			add(costhistory.Balancers, b.Namespace, b.Name, *b.CostPerMonth, 1/float64(b.SharedBy))
+		}
 	}
 	// One row for all nodes without a NodePool, as the days before node groups
 	// had a name have it: a new name would show as new cost.
@@ -365,8 +374,28 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 
 type moveKey struct{ kind, namespace, name string }
 
+// sameKinds leaves the load balancers out when the first day has none and a
+// later one does, and says from when they are there: they were not recorded
+// before, and would look like a cost that went up.
+func sameKinds(rows []costhistory.Row) (same []costhistory.Row, from string) {
+	first := ""
+	for _, r := range rows {
+		if first == "" || r.Day < first {
+			first = r.Day
+		}
+		if r.Kind == costhistory.Balancers && (from == "" || r.Day < from) {
+			from = r.Day
+		}
+	}
+	if from == "" || from == first {
+		return rows, ""
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(r costhistory.Row) bool { return r.Kind == costhistory.Balancers }), from
+}
+
 func buildCostHistory(rows []costhistory.Row, now time.Time) *CostHistory {
 	h := &CostHistory{Days: []CostDay{}, Moves: []CostMove{}}
+	rows, h.BalancersFrom = sameKinds(rows)
 	hours := map[string]float64{}
 	cost := map[string]float64{}
 	var order []string // rows come by day

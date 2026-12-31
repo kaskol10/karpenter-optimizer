@@ -11,7 +11,7 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { PARTS, SORTS, gpuNote, notUsed, nowNote, outOf100, paceNotes, percent, ranNote, ranText, readableMap, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
+import { PARTS, SORTS, balancersOf, gpuNote, notUsed, nowNote, outOf100, paceNotes, percent, ranNote, ranText, readableMap, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
 import { range } from '../lib/costHistory';
 import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
@@ -221,8 +221,9 @@ export default function CostsPage({ onOpenPath }) {
   const share = outOf100(data);
   const symbol = money(0).replace('0.00', '');
   const split = `${money(data.nodesPerMonth)} is for ${data.nodes - data.unpricedNodes} nodes${data.storagePerMonth > 0 || !data.unpricedVolumes
-    ? ` and ${money(data.storagePerMonth)} for volumes.`
+    ? `${data.loadBalancersPerMonth > 0 ? ',' : ' and'} ${money(data.storagePerMonth)} for volumes${data.loadBalancersPerMonth > 0 ? ` and ${money(data.loadBalancersPerMonth)} for load balancers` : ''}.`
     : `. ${data.unpricedVolumes === 1 ? '1 volume is' : `${data.unpricedVolumes} volumes are`} not in it, without a known price.`}`;
+  const balancers = balancersOf(data, picked?.name);
   const link = (path, label) => (
     <a href={path} className="font-medium text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
   );
@@ -253,8 +254,8 @@ export default function CostsPage({ onOpenPath }) {
             <summary className="cursor-pointer">How this is worked out</summary>
             <div className="mt-2 max-w-3xl space-y-2">
               <p>
-                Today&apos;s hourly price of the nodes and list price of the volumes, for 730 hours. It is an estimate, not your bill: discounts, traffic,
-                load balancers, snapshots and the control plane are not in it.
+                Today&apos;s hourly price of the nodes and load balancers and list price of the volumes, for 730 hours. It is an estimate, not your bill: discounts, traffic,
+                snapshots and the control plane are not in it.
                 {real && ` At the size of now, ${split}`}
                 {data.estimatedPriceNodes > 0 && ` For ${data.estimatedPriceNodes} ${data.estimatedPriceNodes === 1 ? 'node' : 'nodes'} the hourly price is an estimate too.`}
                 {data.unpricedVolumes > 0 && ` ${data.unpricedVolumes} ${data.unpricedVolumes === 1 ? 'volume has' : 'volumes have'} no price and ${data.unpricedVolumes === 1 ? 'is' : 'are'} left out.`}
@@ -285,7 +286,7 @@ export default function CostsPage({ onOpenPath }) {
             {inPast
               ? `What the cluster really ran at, ${money(data.recorded.costPerMonth)} a month: each box is as large as what it cost ${data.recorded.days === 1 ? 'that day' : 'those days'}, at the hours it was there. How much was used is not recorded.`
               : `Each box is as large as ${inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.`}
-            {!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{!picked && ' Select a namespace to see its workloads.'}
+            {!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{shown === 'cost' && balancers.length > 0 && ' Green is load balancers.'}{!picked && ' Select a namespace to see its workloads.'}
           </p>
           {views.length > 1 && (
             <div className="flex gap-1 pt-1" role="group" aria-label="What the boxes show">
@@ -305,6 +306,19 @@ export default function CostsPage({ onOpenPath }) {
               CO₂e of the nodes that run now, for a month, with their manufacturing. An estimate, split like the cost. Volumes are not in it.
               {footprint.notEstimated > 0 && ` ${footprint.notEstimated} of the ${footprint.nodes} nodes left out: their type has no estimate yet.`}
             </p>
+          )}
+          {shown === 'cost' && balancers.length > 0 && (
+            <div className="mt-4 text-sm">
+              <p className="text-muted-foreground">Load balancers, at their price per hour. What they charge for traffic is not in it.</p>
+              <ul className="mt-1 max-w-3xl divide-y" aria-label="Load balancers">
+                {balancers.map((b) => (
+                  <li key={`${b.namespace}/${b.name}`} className="flex items-baseline justify-between gap-4 py-1.5">
+                    <span className="min-w-0 break-words">{picked ? b.name : `${b.namespace}/${b.name}`} <span className="text-muted-foreground">{b.what}</span></span>
+                    <span className="shrink-0 font-medium tabular-nums">{money(b.costPerMonth)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {shown === 'cost' && picked && picked.unusedVolumes > 0 && (
             <p className="mt-3 text-sm text-muted-foreground">

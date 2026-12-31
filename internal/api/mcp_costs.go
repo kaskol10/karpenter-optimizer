@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,9 +86,14 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			return "", err
 		}
 		split = ns.CostSplit
-		fmt.Fprintf(&b, "Namespace %s holds about %s of the %s a month the cluster costs (%s).\n", ns.Name, money(ns.CostPerMonth+ns.UnusedVolumesPerMonth), money(r.CostPerMonth), splitText(ns.CostSplit, money))
+		fmt.Fprintf(&b, "Namespace %s holds about %s of the %s a month the cluster costs (%s).\n", ns.Name, money(ns.total()), money(r.CostPerMonth), splitText(ns.CostSplit, money))
 		if ns.UnusedVolumes > 0 {
 			fmt.Fprintf(&b, "%s not used by any pod: %s.\n", isAreCount(ns.UnusedVolumes, "volume"), money(ns.UnusedVolumesPerMonth))
+		}
+		for _, l := range r.LoadBalancers {
+			if l.Namespace == ns.Name && l.CostPerMonth != nil {
+				fmt.Fprintf(&b, "Load balancer of %s (%s): %s, without its traffic.\n", l.Name, l.Type, money(*l.CostPerMonth))
+			}
 		}
 		if part := kg[[2]string{ns.Name}]; part > 0 {
 			fmt.Fprintf(&b, "Its part of the estimated footprint of the nodes is %.1f of %.1f kg CO2e a month.\n", part, r.carbon.KgPerMonth)
@@ -123,6 +129,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 			{"requested, use not measured", r.UnmeasuredPerMonth},
 			{"free room on nodes", r.FreePerMonth},
 			{"volumes no pod uses", r.UnusedVolumesPerMonth},
+			{"load balancers, without their traffic", r.LoadBalancersPerMonth},
 			{"not split, size of the node unknown", r.UnsplitPerMonth},
 		} {
 			if part.value > 0 {
@@ -134,19 +141,19 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		b.WriteString("Who holds it now, by namespace:\n")
 		var list []NamespaceCost
 		for _, ns := range r.Namespaces {
-			if ns.CostPerMonth+ns.UnusedVolumesPerMonth > 0 {
+			if ns.total() > 0 {
 				list = append(list, ns)
 			}
 		}
 		sort.SliceStable(list, func(i, j int) bool {
-			return list[i].CostPerMonth+list[i].UnusedVolumesPerMonth > list[j].CostPerMonth+list[j].UnusedVolumesPerMonth
+			return list[i].total() > list[j].total()
 		})
 		for i, ns := range list {
 			if i == mcpMaxLines {
 				fmt.Fprintf(&b, "...and %s more\n", count(len(list)-i, "namespace"))
 				break
 			}
-			fmt.Fprintf(&b, "- %s: %s", orText(ns.Name, "no namespace"), money(ns.CostPerMonth+ns.UnusedVolumesPerMonth))
+			fmt.Fprintf(&b, "- %s: %s", orText(ns.Name, "no namespace"), money(ns.total()))
 			if ns.CostPerMonth > 0 {
 				fmt.Fprintf(&b, " (%s)", splitText(ns.CostSplit, money))
 			}
@@ -166,7 +173,7 @@ func costsText(r *CostReport, h *CostHistory, namespace, currency string, link f
 		carbonText(&b, r.carbon)
 	}
 
-	b.WriteString("Estimated from today's prices for 730 hours. It is not the bill: discounts, traffic, load balancers, snapshots and the control plane are not in it.\n")
+	b.WriteString("Estimated from today's prices for 730 hours. It is not the bill: discounts, traffic, snapshots and the control plane are not in it.\n")
 	if r.UsageWindow != "" {
 		fmt.Fprintf(&b, "Really used is measured: %s for CPU and memory, the data in them now for volumes.\n", r.UsageWindow)
 	}
@@ -207,7 +214,7 @@ func idleText(b *strings.Builder, r *CostReport, money func(float64) string) {
 func findNamespace(r *CostReport, name string) (*NamespaceCost, error) {
 	var known []string
 	for i := range r.Namespaces {
-		if r.Namespaces[i].CostPerMonth+r.Namespaces[i].UnusedVolumesPerMonth <= 0 {
+		if r.Namespaces[i].total() <= 0 {
 			continue
 		}
 		if r.Namespaces[i].Name == name {
@@ -218,7 +225,7 @@ func findNamespace(r *CostReport, name string) (*NamespaceCost, error) {
 		}
 	}
 	sort.Strings(known)
-	return nil, fmt.Errorf("namespace %q holds no node or volume that has a price; these do: %s", name, strings.Join(known, ", "))
+	return nil, fmt.Errorf("namespace %q holds no node, volume or load balancer that has a price; these do: %s", name, strings.Join(known, ", "))
 }
 
 // splitText says what an amount pays for, only the parts there are.
@@ -288,7 +295,14 @@ func gpuText(b *strings.Builder, g *GPUCost, money func(float64) string) {
 // ranOtherwise is when the last days really cost something else than the
 // cluster of now, because nodes come and go.
 func (r *CostReport) ranOtherwise() bool {
-	return r.Recorded != nil && math.Abs(r.Recorded.CostPerMonth-r.CostPerMonth) >= r.CostPerMonth*minPaceShare
+	if r.Recorded == nil {
+		return false
+	}
+	now := r.CostPerMonth
+	if !slices.ContainsFunc(r.Recorded.Holders, func(h CostHolder) bool { return h.Kind == costhistory.Balancers }) {
+		now -= r.LoadBalancersPerMonth // not recorded on those days
+	}
+	return math.Abs(r.Recorded.CostPerMonth-now) >= now*minPaceShare
 }
 
 // heldText names who held most of what the last days really cost. At night,
@@ -363,6 +377,9 @@ func changeText(b *strings.Builder, h *CostHistory, money func(float64) string) 
 		b.WriteString("\n")
 		return
 	}
+	if h.BalancersFrom != "" {
+		fmt.Fprintf(b, " Load balancers are recorded since %s and left out of it.", h.BalancersFrom)
+	}
 	b.WriteString(" What moved it most:\n")
 	for i, m := range h.Moves {
 		if i == 5 {
@@ -408,6 +425,8 @@ func moveName(m CostMove) string {
 		return "free room, " + orText(m.Name, "nodes without a NodePool")
 	case costhistory.Volumes:
 		return "volumes no pod uses, " + orText(m.Namespace, "no namespace")
+	case costhistory.Balancers:
+		return "load balancer, " + orText(m.Namespace, "no namespace") + "/" + m.Name
 	case costhistory.Workload:
 		return orText(m.Namespace, "no namespace") + "/" + m.Name
 	}
@@ -420,6 +439,8 @@ func moveUnit(kind string) string {
 		return "nodes"
 	case costhistory.Volumes:
 		return "volumes"
+	case costhistory.Balancers:
+		return "load balancers"
 	case costhistory.Workload:
 		return "pods"
 	}

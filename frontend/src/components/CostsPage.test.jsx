@@ -189,4 +189,15 @@ describe('CostsPage', () => {
     render(<CostsPage />);
     expect(await screen.findByText('no answer')).toBeInTheDocument();
   });
+
+  test('load balancers, of the cluster and of a namespace', async () => {
+    const gateway = { ...w('gateway', 1, 1), unusedVolumes: 0, unusedVolumesPerMonth: 0, loadBalancers: 1, loadBalancersPerMonth: 18, workloads: [] };
+    axios.get.mockResolvedValue({ data: {
+      ...data, costPerMonth: data.costPerMonth + 18, loadBalancersPerMonth: 18, namespaces: [...data.namespaces, gateway],
+      loadBalancers: [{ namespace: 'gateway', name: 'public', type: 'network', sharedBy: 1, costPerMonth: 18 }],
+    } });
+    render(<CostsPage />);
+    expect(await screen.findByText(/and \$18.00 for load balancers/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Load balancers' })).getByRole('listitem')).toHaveTextContent('gateway/public Network Load Balancer$18.00');
+  });
 });

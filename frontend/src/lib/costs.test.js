@@ -172,3 +172,26 @@ describe('sharedStarts', () => {
     expect(sharedStarts([])).toEqual({});
   });
 });
+
+test('load balancers are a part of the month and of their namespace', async () => {
+  const { balancersOf, countedText, slices: cut, tilesOf: tiles, totalOf: total, recordedCosts: recorded } = await import('./costs');
+  const ns = { name: 'gateway', workloads: [], costPerMonth: 0, unusedVolumesPerMonth: 0, loadBalancers: 2, loadBalancersPerMonth: 30 };
+  const report = {
+    namespaces: [ns], freeRoom: [], loadBalancersPerMonth: 36, storagePerMonth: 0,
+    loadBalancers: [
+      { namespace: 'gateway', name: 'b', type: 'LB-S', sharedBy: 1, costPerMonth: 10 }, { namespace: 'gateway', name: 'a', type: 'network', sharedBy: 1, costPerMonth: 20 },
+      { namespace: 'shop', name: 'web', type: 'application', sharedBy: 3, costPerMonth: 6 }, { namespace: 'shop', name: 'none', type: '', sharedBy: 1, costPerMonth: null },
+    ],
+  };
+  expect(total(ns)).toBe(30);
+  expect(cut(report)).toEqual([{ id: 'balancer', label: 'Load balancers', value: 36 }]);
+  expect(tiles(report, 'gateway')).toEqual([{ id: 'balancer', kind: 'balancer', label: 'Load balancers', value: 30 }]);
+  expect(tiles(report)[0]).toMatchObject({ value: 30, balancer: 30 });
+  expect(balancersOf(report).map((b) => `${b.name}: ${b.what}`)).toEqual(['a: Network Load Balancer', 'b: LB-S', 'web: Application Load Balancer, shared by 3 Ingresses']);
+  expect(balancersOf(report, 'shop')).toHaveLength(1);
+  expect(balancersOf({})).toEqual([]);
+  expect([countedText(report), countedText({ ...report, storagePerMonth: 1 }), countedText({ ...report, storagePerMonth: 1 }, {}), countedText({})])
+    .toEqual(['nodes and load balancers', 'nodes, volumes and load balancers', 'nodes and volumes', 'nodes only']);
+  const past = recorded({ recorded: { costPerMonth: 5, holders: [{ kind: 'balancers', namespace: 'gateway', name: 'a', costPerMonth: 5 }] } });
+  expect(past.namespaces[0]).toMatchObject({ name: 'gateway', loadBalancersPerMonth: 5, workloads: [] });
+});
