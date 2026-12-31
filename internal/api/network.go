@@ -31,7 +31,7 @@ type NetworkSender struct {
 	GBPerDay  float64 `json:"gbPerDay"`
 }
 
-// RouteCost is an HTTPRoute and what it answers to the internet.
+// RouteCost is an HTTPRoute or Ingress and what it answers to the internet.
 type RouteCost struct {
 	Namespace    string  `json:"namespace"`
 	Name         string  `json:"name"`
@@ -40,7 +40,7 @@ type RouteCost struct {
 }
 
 // NetworkCost is the traffic of the last 24 hours. Bytes are measured. Where
-// they went is only known for routes of Envoy Gateway, so only those have a
+// they went is only known for routes of Envoy Gateway and Ingresses of ingress-nginx, so only those have a
 // cost that counts in the totals; the others are limits.
 type NetworkCost struct {
 	GBPerDay float64         `json:"gbPerDay"` // sent by all pods
@@ -49,7 +49,7 @@ type NetworkCost struct {
 	Routes         []RouteCost `json:"routes"`
 	InternetPerDay float64     `json:"internetGBPerDay"`
 	// Exposed is workloads right behind a load balancer of the internet, without
-	// Envoy's metrics: what they sent, which may have gone there or not.
+	// the metrics of a gateway: what they sent, which may have gone there or not.
 	Exposed []NetworkSender `json:"exposed,omitempty"`
 	// ExposedAtMost and ZonesAtMost are a month if all of it went to the
 	// internet, or all other traffic to another zone. Not in any total.
