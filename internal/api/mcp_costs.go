@@ -21,7 +21,7 @@ import (
 const minPaceShare = 0.05
 
 func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (string, error) {
-	if in.Days != 0 || strings.TrimSpace(in.Find+in.Month+in.Day) != "" {
+	if in.Days != 0 || in.ShareFree || strings.TrimSpace(in.Find+in.Month+in.Day) != "" {
 		return s.mcpSpent(in)
 	}
 	s.awaitUsage(ctx)
@@ -77,7 +77,13 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 		asked = append(asked, fmt.Sprintf("the workloads that match %q", find))
 		q.Set("find", find)
 	}
-	return spentText(s.spent(rows, filter, now, period), strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
+	if in.ShareFree {
+		rows = shareFree(rows)
+		q.Set("share", "free")
+	}
+	spent := s.spent(rows, filter, now, period)
+	spent.FreeShared = in.ShareFree
+	return spentText(spent, strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
 }
 
 func costsText(r *CostReport, h *CostHistory, namespace, currency string, link func(string) string) (string, error) {

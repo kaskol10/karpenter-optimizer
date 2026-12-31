@@ -153,7 +153,7 @@ func TestGetCostSpent(t *testing.T) {
 	}
 	w := get("?format=csv&namespace=shop")
 	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
-	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours,volumes_cost" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0,0.750000") || !strings.HasSuffix(lines[1], ",12.0,") ||
+	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours,volumes_cost,free_cost" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0,0.750000,") || !strings.HasSuffix(lines[1], ",12.0,,") ||
 		!strings.Contains(w.Header().Get("Content-Disposition"), "attachment; filename=costs-") {
 		t.Errorf("csv: %v\n%s", w.Header(), w.Body)
 	}
@@ -185,5 +185,45 @@ func TestGetCostSpent(t *testing.T) {
 	}
 	if text := spentText(buildSpent(nil, spentFilter{}, time.Now(), lastDays(time.Now(), 7)), "", "$", ""); !strings.Contains(text, "Nothing was recorded") {
 		t.Errorf("without a history: %s", text)
+	}
+}
+
+// The free room goes to the workloads by what they held on nodes, without their
+// volumes, and nothing is lost or counted twice.
+func TestShareFree(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	rows := append(spentTestRows("2030-01-06"), spentTestRows("2030-01-07")...)
+	rows = append(rows, costhistory.Row{Day: "2030-01-05", Kind: costhistory.Free, Name: "general", Cost: 2, Units: 12}) // nobody to share it
+	shared := shareFree(rows)
+	s := buildSpent(shared, spentFilter{}, now, lastDays(now, 7))
+	if !near(s.Cost, 23) || !near(s.ClusterCost, 23) {
+		t.Errorf("cost %v of %v, want 23", s.Cost, s.ClusterCost)
+	}
+	for _, r := range s.Rows {
+		switch r.Name {
+		case "web": // 2.25 of the 5.25 on nodes, each day
+			if want := 2 * 4 * 2.25 / 5.25; !near(r.FreeCost, want) || !near(r.Cost, 6+want) || !near(r.VolumesCost, 1.5) {
+				t.Errorf("web %+v, want %v of free room", r, want)
+			}
+		case "general":
+			if !near(r.Cost, 2) {
+				t.Errorf("free room %+v, want only that of the day without workloads", r)
+			}
+		}
+	}
+	f, _ := newSpentFilter("shop", "")
+	s = buildSpent(shared, f, now, lastDays(now, 7))
+	if want := 2 * (4.5 + 4*3.25/5.25); !near(s.Cost, want) {
+		t.Errorf("shop %v, want %v", s.Cost, want)
+	}
+	s.FreeShared = true
+	wantAll(t, spentText(s, "namespace shop", "$", ""), "free room on nodes $4.95", "shared over the whole cluster")
+	var b strings.Builder
+	if err := spentCSV(&b, shareFree(spentTestRows("2030-01-06")), f, "USD"); err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, b.String(), "volumes_cost,free_cost\n", "workload,shop,web,4.714286,USD,2.00,12.0,0.750000,1.714286\n")
+	if strings.Contains(b.String(), sharedRoom) {
+		t.Errorf("rows that are no cost: %s", b.String())
 	}
 }

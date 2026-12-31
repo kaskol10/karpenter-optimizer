@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { foldSmall, gpuNote, outOf100, nowNote, paceNotes, ranNote, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth } from './costs';
+import { foldSmall, gpuNote, outOf100, nowNote, paceNotes, ranNote, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth, restText } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -195,4 +195,9 @@ test('load balancers are a part of the month and of their namespace', async () =
     .toEqual(['nodes and load balancers', 'nodes, volumes and load balancers', 'nodes and volumes', 'nodes only']);
   const past = recorded({ recorded: { costPerMonth: 5, holders: [{ kind: 'balancers', namespace: 'gateway', name: 'a', costPerMonth: 5 }] } });
   expect(past.namespaces[0]).toMatchObject({ name: 'gateway', loadBalancersPerMonth: 5, workloads: [] });
+});
+
+test('what the cluster costs besides workloads', () => {
+  expect(restText({})).toBe('free room on nodes and volumes no pod uses');
+  expect(restText({ loadBalancersPerMonth: 70, internetPerMonth: 9 })).toBe('free room on nodes, volumes no pod uses, load balancers and internet traffic');
 });

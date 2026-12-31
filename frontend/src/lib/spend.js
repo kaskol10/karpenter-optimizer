@@ -42,7 +42,7 @@ const PARTS = [
 const KIND_PART = { volumes: 'orphan', balancers: 'balancer', internet: 'internet', unsplit: 'unsplit', free: 'free' };
 
 const toParts = (values) => PARTS.filter((p) => values[p.id] > 0).map((p) => ({ ...p, value: values[p.id] }));
-const partsOf = ({ kind, cost, volumesCost = 0 }) => toParts(kind === 'workload' ? { held: cost - volumesCost, volumes: volumesCost } : { [KIND_PART[kind]]: cost });
+const partsOf = ({ kind, cost, volumesCost = 0, freeCost = 0 }) => toParts(kind === 'workload' ? { held: cost - volumesCost - freeCost, volumes: volumesCost, free: freeCost } : { [KIND_PART[kind]]: cost });
 const addParts = (a, b) => {
   const values = {};
   [...a, ...b].forEach((p) => {

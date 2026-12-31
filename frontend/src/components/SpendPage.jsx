@@ -78,6 +78,7 @@ export default function SpendPage() {
   const [namespace, setNamespace] = useUrlParam('namespace');
   const [find, setFind] = useUrlParam('find');
   const [by, setBy] = useUrlParam('by', '', ['namespace', 'workload']);
+  const [sharing, setSharing] = useUrlParam('share', '', ['free']);
   const [data, setData] = useState(null);
   const [chart, setChart] = useState(null); // the days of the period, also while one of them is chosen
   const [error, setError] = useState(null);
@@ -86,9 +87,9 @@ export default function SpendPage() {
   const wanted = useSettled(find.trim(), TYPING);
 
   const load = useCallback(async (extra) => axios.get(`${API_URL}/api/v1/costs/spent`, {
-    params: { ...(day ? { day } : month ? { month } : { days }), ...(namespace && { namespace }), ...(wanted && { find: wanted }), ...extra?.params }, ...(extra?.blob && { responseType: 'blob' }),
-  }), [days, month, day, namespace, wanted]);
-  const period = [month || days, namespace, wanted].join('|');
+    params: { ...(day ? { day } : month ? { month } : { days }), ...(namespace && { namespace }), ...(wanted && { find: wanted }), ...(sharing && { share: sharing }), ...extra?.params }, ...(extra?.blob && { responseType: 'blob' }),
+  }), [days, month, day, namespace, wanted, sharing]);
+  const period = [month || days, namespace, wanted, sharing].join('|');
 
   const show = useCallback(async () => {
     last.current += 1;
@@ -165,6 +166,13 @@ export default function SpendPage() {
               <Download className="h-4 w-4" aria-hidden="true" />CSV
             </button>
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={sharing === 'free'} onChange={(e) => setSharing(e.target.checked ? 'free' : '')} aria-describedby="share-free" />
+            <span>
+              Share the free room on nodes
+              <span id="share-free" className="block text-xs text-muted-foreground">Each workload pays for a part of it, by what it holds on nodes, so that namespaces add up to what the cluster cost.</span>
+            </span>
+          </label>
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}. Shown is what was asked before.</p>}
           <p className="text-xs text-muted-foreground">
             A regular expression for the name of the workload, or namespace/name. Pods count under their workload: to find the pod web-7d9c5-x2x4z, look for web.
@@ -188,6 +196,7 @@ export default function SpendPage() {
           {parts.length > 1 && (
             <div className="mb-2 mt-3 space-y-2">
               <Bill list={parts} total={data.cost} money={money} label="What the money went to" />
+              {data.freeShared && <p className="text-xs text-muted-foreground">Free room is shared over the whole cluster, day by day: which NodePool each workload was on is not recorded.</p>}
               {notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
             </div>
           )}
