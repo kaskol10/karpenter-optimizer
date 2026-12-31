@@ -119,15 +119,20 @@ type RequestReport struct {
 	// with the suggested ones.
 	SpareNow   NodesToSpare `json:"spareNow"`
 	SpareAfter NodesToSpare `json:"spareAfter"`
-	Nodes      int          `json:"nodes"` // the nodes that were looked at
-	Currency   string       `json:"currency"`
-	Days       int          `json:"days"` // whole days read so far
+	// Pools is the NodePools that other nodes could hold for less once the
+	// requests fit, the largest saving first.
+	Pools    []FittedPool `json:"pools"`
+	Nodes    int          `json:"nodes"` // the nodes that were looked at
+	Currency string       `json:"currency"`
+	Days     int          `json:"days"` // whole days read so far
 	// Since is the oldest reading; empty when it is not known.
 	Since string `json:"since,omitempty"`
 	// Loading is true until every day has been read once; the suggestions can
 	// still change a lot.
 	Loading bool     `json:"loading"`
 	Notes   []string `json:"notes"`
+
+	onNode map[string]nodeChange // by node, what the suggestions change
 }
 
 type containerDayReader interface {
@@ -328,6 +333,20 @@ func (s *Server) getRequests(c *gin.Context) {
 }
 
 func (s *Server) requestReport(ctx context.Context) (*RequestReport, error) {
+	r, err := s.fitReport(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r.Pools = []FittedPool{}
+	if !r.Loading && r.Days > 0 {
+		sized, _ := s.savingsNow()
+		r.Pools = poolsThatFit(sized)
+	}
+	return r, nil
+}
+
+// fitReport is requestReport without the NodePools, whose sizing needs it.
+func (s *Server) fitReport(ctx context.Context) (*RequestReport, error) {
 	if s.usageHistory == nil {
 		return &RequestReport{Workloads: []WorkloadFit{}, Notes: []string{"What the workloads really use over days is not known: it needs Prometheus (PROMETHEUS_URL)."}}, nil
 	}
@@ -460,6 +479,7 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 	})
 	r.Nodes, r.SpareNow = nodesToSpare(nodes, jobs)
 	_, r.SpareAfter = nodesToSpare(nodes, changes)
+	r.onNode = fitOnNodes(nodes, changes)
 	return r
 }
 

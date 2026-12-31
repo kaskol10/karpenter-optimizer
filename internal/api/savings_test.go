@@ -30,11 +30,11 @@ func TestKeepSizedNeedsNoVisitor(t *testing.T) {
 	s.karpenterDetected = true
 	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
 	var runs atomic.Int32
-	s.savings.size = func(context.Context) ([]recommender.NodePoolCapacityRecommendation, error) {
+	s.savings.size = func(context.Context) (savingsResult, error) {
 		if runs.Add(1) == 1 {
-			return nil, errors.New("the API server is away")
+			return savingsResult{}, errors.New("the API server is away")
 		}
-		return []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a"}}, nil
+		return savingsResult{recs: []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a"}}}, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
@@ -69,9 +69,9 @@ func TestKeepSizedWithoutKarpenter(t *testing.T) {
 	defer s.Close()
 	s.karpenterDetected = false
 	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
-	s.savings.size = func(context.Context) ([]recommender.NodePoolCapacityRecommendation, error) {
+	s.savings.size = func(context.Context) (savingsResult, error) {
 		t.Error("sized without Karpenter")
-		return nil, nil
+		return savingsResult{}, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
@@ -86,9 +86,9 @@ func TestSavingsBeforeTheInstanceTypesAreThere(t *testing.T) {
 	s.karpenterDetected = true
 	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
 	var runs atomic.Int32
-	s.savings.size = func(context.Context) ([]recommender.NodePoolCapacityRecommendation, error) {
+	s.savings.size = func(context.Context) (savingsResult, error) {
 		runs.Add(1)
-		return []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a"}}, nil
+		return savingsResult{recs: []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a"}}}, nil
 	}
 	s.savings.last = savingsResult{asOf: time.Now(), recs: []recommender.NodePoolCapacityRecommendation{{NodePoolName: "a", FewTypes: recommender.TypesLoading}}}
 	res, running := s.savingsNow()

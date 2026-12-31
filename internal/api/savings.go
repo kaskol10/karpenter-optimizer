@@ -34,11 +34,16 @@ var errNoKarpenter = errors.New("Karpenter is not installed in this cluster") //
 // savingsResult is the last sizing of every NodePool.
 type savingsResult struct {
 	recs []recommender.NodePoolCapacityRecommendation
-	asOf time.Time // zero: never sized
-	err  error     // why the last run failed
+	// fitted is the same with requests that fit what was used; nil when that is
+	// not known. fitLater says that the days of use were still being read.
+	fitted   []recommender.NodePoolCapacityRecommendation
+	fitLater bool
+	asOf     time.Time // zero: never sized
+	err      error     // why the last run failed
 }
 
-// tooEarly is true when the list of instance types was still being downloaded.
+// tooEarly is true when the list of instance types was still being downloaded,
+// so that "cheaper nodes" is not known yet.
 func (r savingsResult) tooEarly() bool {
 	return slices.ContainsFunc(r.recs, func(rec recommender.NodePoolCapacityRecommendation) bool {
 		return rec.FewTypes == recommender.TypesLoading
@@ -52,7 +57,7 @@ type savingsCache struct {
 	last savingsResult
 	done chan struct{} // non-nil while a run is going; closed when it ends
 	// size replaces sizeNodePools in tests.
-	size func(context.Context) ([]recommender.NodePoolCapacityRecommendation, error)
+	size func(context.Context) (savingsResult, error)
 }
 
 // keepSized sizes the NodePools now and then, so the first visitor in hours
@@ -71,7 +76,7 @@ func (s *Server) keepSized(ctx context.Context, every time.Duration) {
 				}
 			}
 			s.savings.mu.Lock()
-			if s.savings.last.tooEarly() {
+			if s.savings.last.tooEarly() || s.savings.last.fitLater {
 				next = min(next, savingsAgain)
 			}
 			s.savings.mu.Unlock()
@@ -93,7 +98,7 @@ func (s *Server) startSavings(force bool) chan struct{} {
 		return c.done
 	}
 	fresh := savingsFresh
-	if c.last.tooEarly() {
+	if c.last.tooEarly() || c.last.fitLater {
 		fresh = savingsAgain
 	}
 	if !force && time.Since(c.last.asOf) < fresh {
@@ -108,13 +113,14 @@ func (s *Server) startSavings(force bool) chan struct{} {
 	go func() {
 		ctx, cancel := context.WithTimeout(s.rootCtx, savingsTimeout)
 		defer cancel()
-		recs, err := size(ctx)
+		res, err := size(ctx)
 		if err != nil {
 			log.Printf("warning: sizing NodePools: %v", err)
 		}
 		c.mu.Lock()
 		if err == nil {
-			c.last = savingsResult{recs: recs, asOf: time.Now()}
+			res.asOf = time.Now()
+			c.last = res
 		} else {
 			c.last.err = err
 		}
@@ -125,12 +131,26 @@ func (s *Server) startSavings(force bool) chan struct{} {
 	return done
 }
 
-func (s *Server) sizeNodePools(ctx context.Context) ([]recommender.NodePoolCapacityRecommendation, error) {
+func (s *Server) sizeNodePools(ctx context.Context) (savingsResult, error) {
 	pools, err := s.k8sClient.ListNodePools(ctx)
 	if err != nil {
-		return nil, err
+		return savingsResult{}, err
 	}
-	return s.recommender.SizeNodePools(ctx, pools)
+	var res savingsResult
+	if res.recs, err = s.recommender.SizeNodePools(ctx, pools); err != nil {
+		return savingsResult{}, err
+	}
+	fits, err := s.fitReport(ctx)
+	switch {
+	case err != nil || fits.Days == 0 && !fits.Loading:
+	case fits.Loading:
+		res.fitLater = true
+	default:
+		if res.fitted, err = s.recommender.SizeNodePools(ctx, fittedPools(pools, fits.onNode)); err != nil {
+			log.Printf("warning: sizing NodePools with requests that fit: %v", err)
+		}
+	}
+	return res, nil
 }
 
 // savingsNow returns the last sizing without waiting, and whether a newer one
@@ -144,7 +164,7 @@ func (s *Server) savingsNow() (savingsResult, bool) {
 	defer s.savings.mu.Unlock()
 	res := s.savings.last
 	if time.Since(res.asOf) > savingsUsable {
-		res.recs, res.asOf = nil, time.Time{}
+		res.recs, res.fitted, res.asOf = nil, nil, time.Time{}
 	}
 	return res, running
 }

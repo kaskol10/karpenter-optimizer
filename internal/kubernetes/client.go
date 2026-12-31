@@ -846,6 +846,8 @@ type NodeInfo struct {
 	LeavingSince string `json:"leavingSince,omitempty"`
 	// Pods is what sizing needs to know about the node's pods.
 	Pods NodePodRequests `json:"-"`
+	// MaxPods is how many pods the kubelet takes; 0 when it does not say.
+	MaxPods int `json:"-"`
 	// PodsUnknown is true when the pods could not be listed: the node then
 	// looks empty without being so.
 	PodsUnknown bool `json:"-"`
@@ -871,6 +873,7 @@ func StayingNodes(nodes []NodeInfo) []NodeInfo {
 type NodePodRequests struct {
 	DaemonSetCPU, DaemonSetMemory float64
 	LargestCPU, LargestMemory     float64
+	DaemonSets, Others            int // pods
 }
 
 // add counts one pod that requests cpu cores and memory GiB.
@@ -879,9 +882,11 @@ func (r *NodePodRequests) add(pod *corev1.Pod, cpu, memory float64) {
 		if owner.Kind == "DaemonSet" {
 			r.DaemonSetCPU += cpu
 			r.DaemonSetMemory += memory
+			r.DaemonSets++
 			return
 		}
 	}
+	r.Others++
 	r.LargestCPU = max(r.LargestCPU, cpu)
 	r.LargestMemory = max(r.LargestMemory, memory)
 }
@@ -1148,6 +1153,7 @@ func (c *Client) GetAllNodesWithUsage(ctx context.Context) ([]NodeInfo, error) {
 			CPUUsage:     nil, // Explicitly initialize to nil
 			MemoryUsage:  nil, // Explicitly initialize to nil
 			NotReady:     nodeNotReady(&node),
+			MaxPods:      int(node.Status.Allocatable.Pods().Value()),
 
 			Unschedulable: node.Spec.Unschedulable,
 		}

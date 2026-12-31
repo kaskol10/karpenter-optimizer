@@ -8,6 +8,7 @@ import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { VIEWS, changed, cpuText, gauge, headline, limitNote, memoryText, requestsYaml, rowsOf, spareText, togetherOf, workloadKey } from '../lib/requests';
+import { poolText } from '../lib/rightsize';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -188,6 +189,7 @@ export default function RequestsPage() {
             before you lower it{data.days < 7 && ', and wait if these were quiet days, such as a holiday'}.
           </p>
           {spareText(data) && <p className="font-medium">{spareText(data)}</p>}
+          {data.pools?.map((p) => <p key={p.name} className="font-medium">With requests that fit, the nodes can be others. {poolText(p, money)}</p>)}
           {data.notes.map((n) => <p key={n} className="text-amber-800 dark:text-amber-300">{n}</p>)}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">How this is worked out</summary>
@@ -198,7 +200,7 @@ export default function RequestsPage() {
               </p>
               <p>
                 The nodes are an estimate. It moves pods to other nodes of the same NodePool or node group, zone and architecture, by CPU and memory, on {data.nodes} {data.nodes === 1 ? 'node' : 'nodes'}. It does not look at affinity,
-                disruption budgets or the limit of pods per node, and does not count smaller node types.
+                disruption budgets or the limit of pods per node, and keeps the node types there are. Other node types for a NodePool are worked out from the sum of its pods plus 10%, with the limit of pods per node.
               </p>
               <p>An autoscaler that follows CPU use as a share of the request adds pods sooner when the request goes down: change its target too.</p>
             </div>

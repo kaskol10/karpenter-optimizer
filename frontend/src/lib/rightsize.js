@@ -18,6 +18,7 @@ export function readFits(data) {
     days: data.days,
     looked: data.nodes > 0, // there are nodes of a NodePool or node group
     nodes: Math.max(nodes, 0),
+    pools: data.pools || [],
     saved: nodes > 0 ? Math.max(data.spareAfter.costPerMonth - data.spareNow.costPerMonth, 0) : 0,
   };
 }
@@ -34,6 +35,13 @@ export function withRooms(data, fits) {
   };
 }
 
+// poolText is a NodePool on other nodes, once its pods request what fits.
+export function poolText(p, money) {
+  const already = p.alreadyPerMonth >= 1 ? ` ${money(p.alreadyPerMonth)} of it needs no other requests.` : '';
+  const pods = p.podsPerNode > 0 ? `, if each may take ${p.podsPerNode} pods: the limit is ${p.maxPods}` : '';
+  return `NodePool ${p.name}: ${p.toNodes} × ${p.toType} instead of ${p.nodes} ${p.nodes === 1 ? 'node' : 'nodes'}, for about ${money(p.savePerMonth)} less a month${pods}.${already}`;
+}
+
 // rightsizeText says what the bill would do, and what the room is worth.
 export function rightsizeText(fits, money) {
   const room = `Workloads would give back room worth ${money(fits.room)} a month`;
@@ -41,6 +49,13 @@ export function rightsizeText(fits, money) {
     return {
       title: `Right-sized, ${fits.nodes === 1 ? '1 node' : `${fits.nodes} nodes`} could go${fits.saved > 0 ? `: about ${money(fits.saved)} less a month` : ''}`,
       detail: `${room}. Only a node that goes lowers the bill; the rest stays as free room.`,
+    };
+  }
+  const pools = fits.pools.reduce((sum, p) => sum + p.savePerMonth, 0);
+  if (pools > 0) {
+    return {
+      title: `Right-sized, and then on other nodes: about ${money(pools)} less a month`,
+      detail: `${room}. With the nodes of today no more could go, and the bill would stay the same.`,
     };
   }
   return {

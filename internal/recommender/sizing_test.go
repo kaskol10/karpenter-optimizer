@@ -228,3 +228,35 @@ func TestNodesBeingRemovedLeaveTheirPodsBehind(t *testing.T) {
 	assert.False(t, got.HasRecommendation)
 	assert.Equal(t, "All nodes of this NodePool are being removed.", got.Reasoning)
 }
+
+func TestPodsPerNode(t *testing.T) {
+	for it, want := range map[string]int{"m7g.medium": 8, "t3.medium": 17, "t4g.small": 11, "m6g.large": 29, "t3.large": 35, "c6gn.xlarge": 58, "r7g.2xlarge": 58, "m5.4xlarge": 234, "t3.micro": 4} {
+		assert.Equal(t, want, podsOnType(it), it)
+	}
+	d := poolDemand{pods: 100, daemonPods: 8}
+	assert.Equal(t, 3, d.nodesForPods("m5.xlarge"), "110 pods with headroom, 50 on each")
+	assert.Equal(t, 63, d.podsEach(2))
+	d.podLimit = 110
+	assert.Equal(t, 2, d.nodesForPods("m5.xlarge"), "the setting of the pool wins")
+	d.podLimit = 8
+	assert.Equal(t, 0, d.nodesForPods("m5.xlarge"), "the DaemonSets fill a node")
+}
+
+// Many small pods need more nodes than their CPU and memory do.
+func TestSizingCountsThePodsANodeTakes(t *testing.T) {
+	n := sizedNode("m5.2xlarge", "on-demand", 1, 5)
+	n.MaxPods = 58
+	n.Pods = kubernetes.NodePodRequests{Others: 45, DaemonSets: 8}
+	got := recommend(t, sizingRecommender(), n, n, n, n, n)
+	require.True(t, got.HasRecommendation, got.Reasoning)
+	assert.Equal(t, 5, got.RecommendedNodes, "225 pods and 10%, 50 on each node")
+	require.NotNil(t, got.MorePods)
+	assert.Less(t, got.MorePods.Nodes, 5)
+	assert.Less(t, got.MorePods.Cost, got.RecommendedCost)
+	assert.Greater(t, got.MorePods.Pods, got.MorePods.MaxPods)
+
+	n.MaxPods = 110 // a setting, the same for every type
+	more := recommend(t, sizingRecommender(), n, n, n, n, n)
+	assert.Less(t, more.RecommendedNodes, 5)
+	assert.Nil(t, more.MorePods)
+}
