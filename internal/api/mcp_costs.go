@@ -21,7 +21,7 @@ import (
 const minPaceShare = 0.05
 
 func (s *Server) mcpExplainCosts(ctx context.Context, in explainCostsArgs) (string, error) {
-	if in.Days != 0 || strings.TrimSpace(in.Find) != "" {
+	if in.Days != 0 || strings.TrimSpace(in.Find+in.Month+in.Day) != "" {
 		return s.mcpSpent(in)
 	}
 	s.awaitUsage(ctx)
@@ -42,24 +42,32 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 	if s.costHistory == nil {
 		return "", errors.New("no costs are recorded here")
 	}
-	days := in.Days
+	now, days := time.Now(), in.Days
 	if days == 0 {
 		days = spentDays
 	}
-	if days < 1 || days > spentMaxDays {
-		return "", fmt.Errorf("days has to be from 1 to %d", spentMaxDays)
+	period, err := newSpentPeriod(now, days, in.Month, in.Day)
+	if err != nil {
+		return "", err
 	}
 	filter, err := newSpentFilter(in.Namespace, in.Find)
 	if err != nil {
 		return "", err
 	}
-	now := time.Now()
-	rows, err := s.spentRows(now, days)
+	rows, err := s.spentRows(period)
 	if err != nil {
 		return "", err
 	}
 	var asked []string
-	q := url.Values{"days": {strconv.Itoa(days)}}
+	q := url.Values{}
+	switch month, day := strings.TrimSpace(in.Month), strings.TrimSpace(in.Day); {
+	case month != "":
+		q.Set("month", month)
+	case day != "":
+		q.Set("day", day)
+	default:
+		q.Set("days", strconv.Itoa(days))
+	}
 	if filter.namespace != "" {
 		asked = append(asked, "namespace "+filter.namespace)
 		q.Set("namespace", filter.namespace)
@@ -69,7 +77,7 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 		asked = append(asked, fmt.Sprintf("the workloads that match %q", find))
 		q.Set("find", find)
 	}
-	return spentText(s.spent(rows, filter, now, days), strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
+	return spentText(s.spent(rows, filter, now, period), strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
 }
 
 func costsText(r *CostReport, h *CostHistory, namespace, currency string, link func(string) string) (string, error) {

@@ -1,5 +1,5 @@
 // Helpers for the Spend page (GET /costs/spent): what the last days cost.
-import { moveName, range } from './costHistory';
+import { longDay, moveName, range } from './costHistory';
 
 export const PERIODS = [
   { id: '1', label: 'Today' },
@@ -90,8 +90,46 @@ export const share = (part, whole) => {
   return p > 0 && p < 1 ? 'under 1%' : `${Math.round(p)}%`;
 };
 
-export function headline(data, money) {
-  return `${money(data.cost)} from ${range(data)}`;
+const monthName = (month) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+// monthsKept is the calendar months that have a day in the history, the newest
+// first. The chosen one, from a link, always stays.
+export function monthsKept(data, chosen) {
+  const months = [];
+  const now = new Date();
+  const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const first = (data.firstDay || '').slice(0, 7);
+  while (first && at.toISOString().slice(0, 7) >= first) {
+    months.push(at.toISOString().slice(0, 7));
+    at.setUTCMonth(at.getUTCMonth() - 1);
+  }
+  if (chosen && !months.includes(chosen)) months.push(chosen);
+  return months.map((id) => ({ id, label: monthName(id) }));
+}
+
+export function headline(data, money, { month, day } = {}) {
+  const cost = money(data.cost);
+  const soFar = data.running ? ' so far' : '';
+  if (day) return `${cost} on ${longDay(day)}${soFar}`;
+  return month ? `${cost} in ${monthName(month)}${soFar}` : `${cost} from ${range(data)}`;
+}
+
+const LATE = { balancers: ['balancer', 'load balancers'], internet: ['internet', 'internet traffic'] };
+
+// lateNotes says when a part is only in some of the days: without it the
+// amount looks like that of all of them.
+export function lateNotes(data, parts) {
+  return Object.entries(data.lateFrom || {})
+    .filter(([kind]) => LATE[kind] && parts.some((p) => p.id === LATE[kind][0]))
+    .map(([kind, from]) => `The first day with a cost of ${LATE[kind][1]} is ${range({ from, to: from })}: the days before have none of it.`);
+}
+
+// highest names the day that cost the most, when there is more than one.
+export function highest(days, money) {
+  const recorded = days.filter((d) => d.hours > 0);
+  if (recorded.length < 2) return '';
+  const top = recorded.reduce((a, b) => (b.cost > a.cost ? b : a));
+  return top.cost > 0 ? `The highest is ${longDay(top.day)}, ${money(top.cost)}.` : '';
 }
 
 // recordedNote says when hours are missing: nothing is made up for them.

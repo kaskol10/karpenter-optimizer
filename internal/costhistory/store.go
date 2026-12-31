@@ -57,6 +57,8 @@ type Store interface {
 	Add(at time.Time, rows []Row) error
 	// Last is the newest at of Add; zero when there is none.
 	Last() (time.Time, error)
+	// First is the oldest day with a row; empty when there is none.
+	First() (string, error)
 	// Rows returns the days from and to, both included, by day.
 	Rows(from, to string) ([]Row, error)
 	Close() error
@@ -130,6 +132,19 @@ func (m *MemStore) Last() (time.Time, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.last, nil
+}
+
+// First implements Store.
+func (m *MemStore) First() (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	first := ""
+	for k := range m.rows {
+		if first == "" || k.day < first {
+			first = k.day
+		}
+	}
+	return first, nil
 }
 
 // Rows implements Store.

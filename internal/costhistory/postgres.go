@@ -106,6 +106,17 @@ func (p *PostgresStore) Last() (time.Time, error) {
 	return *at, nil
 }
 
+// First implements Store.
+func (p *PostgresStore) First() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var day *string
+	if err := p.pool.QueryRow(ctx, `SELECT to_char(min(day), 'YYYY-MM-DD') FROM cost_daily`).Scan(&day); err != nil || day == nil {
+		return "", err
+	}
+	return *day, nil
+}
+
 // Rows implements Store.
 func (p *PostgresStore) Rows(from, to string) ([]Row, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

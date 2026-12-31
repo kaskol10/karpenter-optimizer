@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,7 @@ func TestSpent(t *testing.T) {
 	rows := append(spentTestRows("2030-01-06"), spentTestRows("2030-01-07")...)
 	rows = append(rows, spentTestRows("2029-12-31")...) // before the first day
 
-	all := buildSpent(rows, spentFilter{}, now, 7)
+	all := buildSpent(rows, spentFilter{}, now, lastDays(now, 7))
 	if all.From != "2030-01-01" || all.To != "2030-01-07" || len(all.Days) != 7 || !near(all.Hours, 156) || !near(all.RecordedHours, 24) {
 		t.Errorf("days: %+v", all)
 	}
@@ -51,8 +52,8 @@ func TestSpent(t *testing.T) {
 	text := spentText(all, "", "$", "")
 	wantAll(t, text, "What it went to: room that workloads hold on nodes $10, volumes in use $1.50, volumes no pod uses $1.00, free room on nodes $8.00.\n")
 	old := append([]costhistory.Row{{Day: "2030-01-05", Kind: costhistory.Hours, Units: 24}, {Day: "2030-01-05", Kind: costhistory.Workload, Namespace: "shop", Name: "web", Cost: 5}}, rows...)
-	wantAll(t, spentText(buildSpent(old, spentFilter{}, now, 7), "", "$", ""), "counted with the nodes on the days before 2030-01-06.")
-	if n := len(buildSpent(old[:2], spentFilter{}, now, 7).VolumesFrom); n != 0 {
+	wantAll(t, spentText(buildSpent(old, spentFilter{}, now, lastDays(now, 7)), "", "$", ""), "counted with the nodes on the days before 2030-01-06.")
+	if n := len(buildSpent(old[:2], spentFilter{}, now, lastDays(now, 7)).VolumesFrom); n != 0 {
 		t.Error("volumes were never told apart")
 	}
 
@@ -72,7 +73,7 @@ func TestSpent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s := buildSpent(rows, f, now, 7); !near(s.Cost, c.cost) || len(s.Rows) != c.rows || !near(s.ClusterCost, 21) || len(s.Namespaces) != 2 {
+		if s := buildSpent(rows, f, now, lastDays(now, 7)); !near(s.Cost, c.cost) || len(s.Rows) != c.rows || !near(s.ClusterCost, 21) || len(s.Namespaces) != 2 {
 			t.Errorf("%q %q: %v in %d rows, want %v in %d", c.namespace, c.find, s.Cost, len(s.Rows), c.cost, c.rows)
 		}
 	}
@@ -81,6 +82,49 @@ func TestSpent(t *testing.T) {
 	}
 	if _, err := newSpentFilter("", strings.Repeat("a", spentMaxFind+1)); err == nil {
 		t.Error("too long")
+	}
+}
+
+func TestSpentPeriod(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	rows := append(spentTestRows("2029-12-30"), spentTestRows("2029-12-31")...)
+	rows = append(rows, spentTestRows("2030-01-07")...)
+	rows = append(rows, costhistory.Row{Day: "2029-12-31", Kind: costhistory.Balancers, Namespace: "shop", Name: "web", Cost: 1, Units: 12},
+		costhistory.Row{Day: "2029-12-30", Kind: costhistory.Internet, Namespace: "shop", Name: "web", Cost: 1, Units: 12})
+	for _, c := range []struct {
+		days             int
+		month, day, from string
+		to               string
+		hours, cost      float64
+		running          bool
+	}{
+		{0, "2029-12", "", "2029-12-01", "2029-12-31", 744, 23, false},
+		{0, "2030-01", "", "2030-01-01", "2030-01-07", 156, 10.5, true}, // so far
+		{7, "", "2029-12-31", "2029-12-31", "2029-12-31", 24, 11.5, false},
+		{0, "", " 2030-01-07 ", "2030-01-07", "2030-01-07", 12, 10.5, true},
+		{0, "2028-02", "", "2028-02-01", "2028-02-29", 29 * 24, 0, false},
+		{30, "", "", "2029-12-09", "2030-01-07", 29*24 + 12, 33.5, true},
+	} {
+		p, err := newSpentPeriod(now, c.days, c.month, c.day)
+		if err != nil {
+			t.Errorf("%+v: %v", c, err)
+			continue
+		}
+		s := buildSpent(rows, spentFilter{}, now, p)
+		if s.From != c.from || s.To != c.to || !near(s.Hours, c.hours) || !near(s.Cost, c.cost) || s.Running != c.running || len(s.Days) != int(p.to.Sub(p.from).Hours()/24)+1 {
+			t.Errorf("%+v: %+v", c, s)
+		}
+		if c.month == "2029-12" {
+			if len(s.LateFrom) != 1 || s.LateFrom[costhistory.Balancers] != "2029-12-31" {
+				t.Errorf("late: %v", s.LateFrom)
+			}
+			wantAll(t, spentText(s, "", "$", ""), "From 2029-12-01 to 2029-12-31 (UTC) the cluster cost $23", "The first day with a cost of load balancers is 2029-12-31")
+		}
+	}
+	for _, c := range [][3]string{{"0", "", ""}, {"7", "2030-02", ""}, {"7", "", "2030-01-08"}, {"7", "2030-01", "2030-01-01"}, {"7", "Jan", ""}, {"7", "", "Monday"}} {
+		if _, err := newSpentPeriod(now, len(c[0])*int(c[0][0]-'0'), c[1], c[2]); err == nil {
+			t.Errorf("%v: no error", c)
+		}
 	}
 }
 
@@ -99,10 +143,10 @@ func TestGetCostSpent(t *testing.T) {
 		return w
 	}
 	var got CostSpent
-	if w := get("?days=30&namespace=shop&find=web"); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !near(got.Cost, 3) || len(got.Days) != 30 || got.Currency != "USD" || got.RetentionDays != 4 || got.RetentionBytes != 1<<20 {
+	if w := get("?days=30&namespace=shop&find=web"); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !near(got.Cost, 3) || len(got.Days) != 30 || got.Currency != "USD" || got.RetentionDays != 4 || got.FirstDay == "" || got.RetentionBytes != 1<<20 {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
-	for _, q := range []string{"?days=0", "?days=400", "?days=x", "?find=%5B"} {
+	for _, q := range []string{"?days=0", "?days=400", "?days=x", "?find=%5B", "?month=2030", "?day=x", "?month=2020-01&day=2020-01-01", "?month=2999-01"} {
 		if w := get(q); w.Code != 400 || !strings.Contains(w.Body.String(), "error") {
 			t.Errorf("%s: %d %s", q, w.Code, w.Body)
 		}
@@ -129,12 +173,17 @@ func TestGetCostSpent(t *testing.T) {
 	wantAll(t, text, `the workloads that match "^web" cost $5.00, 48% of the $10 of the whole cluster`, "nothing is added for the others", "only keeps 4 days (COST_HISTORY_RETENTION)", "- shop: $3.00", "- shop/web: $3.00", "not a rate per month", "/cluster/spend?days=7&find=%5Eweb")
 	text, _ = s.mcpSpent(explainCostsArgs{Days: 30, Namespace: "none"})
 	wantAll(t, text, "namespace none cost $0.00", "Nothing with a cost matches")
-	for _, in := range []explainCostsArgs{{Days: 999}, {Find: "("}} {
+	today := time.Now().UTC().Format(costhistory.DayLayout)
+	text, _ = s.mcpExplainCosts(context.Background(), explainCostsArgs{Day: today})
+	wantAll(t, text, "On "+today+" (UTC, today so far included) the cluster cost", "/cluster/spend?day="+today)
+	text, _ = s.mcpExplainCosts(context.Background(), explainCostsArgs{Month: today[:7]})
+	wantAll(t, text, "/cluster/spend?month="+today[:7])
+	for _, in := range []explainCostsArgs{{Days: 999}, {Find: "("}, {Month: "2999-01"}} {
 		if _, err := s.mcpSpent(in); err == nil {
 			t.Errorf("%+v: no error", in)
 		}
 	}
-	if text := spentText(buildSpent(nil, spentFilter{}, time.Now(), 7), "", "$", ""); !strings.Contains(text, "Nothing was recorded") {
+	if text := spentText(buildSpent(nil, spentFilter{}, time.Now(), lastDays(time.Now(), 7)), "", "$", ""); !strings.Contains(text, "Nothing was recorded") {
 		t.Errorf("without a history: %s", text)
 	}
 }

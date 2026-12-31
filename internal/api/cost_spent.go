@@ -2,9 +2,13 @@ package api
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
+	"log"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,8 +51,12 @@ type SpentRow struct {
 type CostSpent struct {
 	Currency string `json:"currency"`
 	From     string `json:"from"` // UTC day
-	To       string `json:"to"`   // today
-	// RecordedHours is how many of the Hours since the start of From are in it.
+	To       string `json:"to"`   // included
+	// Running is true when today is in it, which is not over.
+	Running bool `json:"running"`
+	// FirstDay is the oldest day of the history; empty when there is none.
+	FirstDay string `json:"firstDay,omitempty"`
+	// RecordedHours is how many of the Hours from From to To, or to now, are in it.
 	RecordedHours float64 `json:"recordedHours"`
 	Hours         float64 `json:"hours"`
 	// Cost is of what was asked for, ClusterCost of everything.
@@ -59,6 +67,10 @@ type CostSpent struct {
 	// VolumesFrom is the first day that tells the volumes of workloads from their
 	// nodes, empty when none does. Before it VolumesCost is not known.
 	VolumesFrom string `json:"volumesFrom,omitempty"`
+	// LateFrom is the first day with a cost of load balancers (balancers) or
+	// internet traffic (internet) in the cluster, when other costs are there
+	// before it: those days have none, because it was not recorded or not there.
+	LateFrom map[string]string `json:"lateFrom,omitempty"`
 	// Namespaces is all that had a cost in those days, to choose from.
 	Namespaces []string `json:"namespaces"`
 	// Durable is false when a restart loses the history.
@@ -106,17 +118,60 @@ func isCost(r costhistory.Row) bool {
 	return r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage
 }
 
-// spentFrom is the first of the last days, today included.
-func spentFrom(now time.Time, days int) time.Time {
-	return now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
+// spentPeriod is the UTC days asked for, both included.
+type spentPeriod struct{ from, to time.Time }
+
+func lastDays(now time.Time, days int) spentPeriod {
+	today := now.UTC().Truncate(24 * time.Hour)
+	return spentPeriod{today.AddDate(0, 0, 1-days), today}
 }
 
-func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) *CostSpent {
-	from := spentFrom(now, days)
-	s := &CostSpent{
-		From: from.Format(costhistory.DayLayout), To: now.UTC().Format(costhistory.DayLayout), Hours: now.Sub(from).Hours(),
-		Days: make([]SpentDay, days), Rows: []SpentRow{}, Namespaces: []string{},
+// newSpentPeriod reads what was asked for: a month (2006-01), a day
+// (2006-01-02) or the last days, today included. The error is for the person
+// who asked.
+func newSpentPeriod(now time.Time, days int, month, day string) (spentPeriod, error) {
+	today := now.UTC().Truncate(24 * time.Hour)
+	month, day = strings.TrimSpace(month), strings.TrimSpace(day)
+	var p spentPeriod
+	switch {
+	case month != "" && day != "":
+		return p, errors.New("ask for a month or for a day, not for both")
+	case month != "":
+		from, err := time.Parse("2006-01", month)
+		if err != nil {
+			return p, fmt.Errorf("month has to be like 2006-01, not %q", month)
+		}
+		p = spentPeriod{from, from.AddDate(0, 1, -1)}
+	case day != "":
+		from, err := time.Parse(costhistory.DayLayout, day)
+		if err != nil {
+			return p, fmt.Errorf("day has to be like 2006-01-02, not %q", day)
+		}
+		p = spentPeriod{from, from}
+	case days < 1 || days > spentMaxDays:
+		return p, fmt.Errorf("days has to be a number from 1 to %d", spentMaxDays)
+	default:
+		return lastDays(now, days), nil
 	}
+	if p.from.After(today) {
+		return p, fmt.Errorf("%s%s has not started yet (days are UTC)", month, day)
+	}
+	if p.to.After(today) {
+		p.to = today
+	}
+	return p, nil
+}
+
+func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPeriod) *CostSpent {
+	from, end := p.from, p.to.AddDate(0, 0, 1)
+	s := &CostSpent{
+		From: from.Format(costhistory.DayLayout), To: p.to.Format(costhistory.DayLayout), Running: now.Before(end),
+		Days: make([]SpentDay, int(math.Round(end.Sub(from).Hours()/24))), Rows: []SpentRow{}, Namespaces: []string{},
+	}
+	if s.Running {
+		end = now
+	}
+	s.Hours = end.Sub(from).Hours()
 	at := map[string]*SpentDay{}
 	for i := range s.Days {
 		s.Days[i].Day = from.AddDate(0, 0, i).Format(costhistory.DayLayout)
@@ -124,7 +179,7 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 	}
 	by := map[moveKey]*SpentRow{}
 	volumes := map[moveKey]float64{}
-	namespaces := map[string]bool{}
+	namespaces, late := map[string]bool{}, map[string]string{}
 	for _, r := range rows {
 		day := at[r.Day]
 		if day == nil {
@@ -144,6 +199,9 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 			continue
 		}
 		s.ClusterCost += r.Cost
+		if slices.Contains(lateKinds, r.Kind) && (late[r.Kind] == "" || r.Day < late[r.Kind]) {
+			late[r.Kind] = r.Day
+		}
 		if r.Namespace != "" {
 			namespaces[r.Namespace] = true
 		}
@@ -159,6 +217,13 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 		by[k].Cost += r.Cost
 		by[k].Units += r.Units
 	}
+	for _, d := range s.Days {
+		if d.Hours > 0 {
+			maps.DeleteFunc(late, func(_, day string) bool { return day <= d.Day })
+			break
+		}
+	}
+	s.LateFrom = late
 	// Two samples can overlap by minutes.
 	s.RecordedHours = min(s.RecordedHours, s.Hours)
 	for k, r := range by {
@@ -182,22 +247,24 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, days int) 
 	return s
 }
 
-func (s *Server) spentRows(now time.Time, days int) ([]costhistory.Row, error) {
-	return s.costHistory.Rows(spentFrom(now, days).Format(costhistory.DayLayout), now.UTC().Format(costhistory.DayLayout))
+func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
+	return s.costHistory.Rows(p.from.Format(costhistory.DayLayout), p.to.Format(costhistory.DayLayout))
 }
 
 // getCostSpent godoc
-// @Summary      What the last days cost, by namespace and workload
-// @Description  Money for the recorded hours of the last days, today included: not a rate per month, and hours that were not recorded are not in it. Pods count under their workload. With format=csv there is one line per day and workload.
+// @Summary      What some days cost, by namespace and workload
+// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. Pods count under their workload. With format=csv there is one line per day and workload.
 // @Tags         cluster
 // @Produce      json
 // @Produce      text/csv
 // @Param        days       query     int     false  "How many days, today included (1 to 366)"  default(7)
+// @Param        month      query     string  false  "A calendar month instead of the last days, such as 2026-01"
+// @Param        day        query     string  false  "One day instead of the last days, such as 2026-01-31"
 // @Param        namespace  query     string  false  "Only this namespace"
 // @Param        find       query     string  false  "Regular expression (RE2) for the name of the workload, or namespace/name; upper and lower case alike"
 // @Param        format     query     string  false  "csv for a file"
 // @Success      200  {object}  CostSpent
-// @Failure      400  {object}  map[string]interface{}  "days or the regular expression are not valid"
+// @Failure      400  {object}  map[string]interface{}  "the period or the regular expression is not valid"
 // @Failure      500  {object}  map[string]interface{}
 // @Failure      503  {object}  map[string]interface{}  "Kubernetes client not configured"
 // @Router       /costs/spent [get]
@@ -206,9 +273,11 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
 		return
 	}
-	days, err := strconv.Atoi(c.DefaultQuery("days", strconv.Itoa(spentDays)))
-	if err != nil || days < 1 || days > spentMaxDays {
-		c.JSON(400, gin.H{"error": fmt.Sprintf("days has to be a number from 1 to %d", spentMaxDays)})
+	now := time.Now()
+	days, _ := strconv.Atoi(c.DefaultQuery("days", strconv.Itoa(spentDays))) // 0 is refused
+	period, err := newSpentPeriod(now, days, c.Query("month"), c.Query("day"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	filter, err := newSpentFilter(c.Query("namespace"), c.Query("find"))
@@ -216,27 +285,31 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	now := time.Now()
-	rows, err := s.spentRows(now, days)
+	rows, err := s.spentRows(period)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 	if c.Query("format") == "csv" {
-		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=costs-%s-%s.csv", spentFrom(now, days).Format(costhistory.DayLayout), now.UTC().Format(costhistory.DayLayout)))
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=costs-%s-%s.csv", period.from.Format(costhistory.DayLayout), period.to.Format(costhistory.DayLayout)))
 		c.Header("Content-Type", "text/csv; charset=utf-8")
 		if err := spentCSV(c.Writer, rows, filter, recommender.Currency(s.config)); err != nil {
 			_ = c.Error(err)
 		}
 		return
 	}
-	c.JSON(200, s.spent(rows, filter, now, days))
+	c.JSON(200, s.spent(rows, filter, now, period))
 }
 
-func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, days int) *CostSpent {
-	spent := buildSpent(rows, f, now, days)
+func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPeriod) *CostSpent {
+	spent := buildSpent(rows, f, now, p)
 	spent.Currency = recommender.Currency(s.config)
 	spent.Durable = s.costHistoryDurable
+	if first, err := s.costHistory.First(); err != nil {
+		log.Printf("cost history: the first day could not be read: %v", err)
+	} else {
+		spent.FirstDay = first
+	}
 	spent.RetentionDays, spent.RetentionBytes = s.costRetention.Days(), s.costRetention.Bytes
 	return spent
 }
@@ -334,6 +407,11 @@ func partsText(s *CostSpent, money func(float64) string) string {
 		}
 		text += "."
 	}
+	for _, kind := range lateKinds {
+		if from := s.LateFrom[kind]; from != "" && (kind == costhistory.Balancers && balancers > 0 || kind == costhistory.Internet && internet > 0) {
+			text += fmt.Sprintf(" The first day with a cost of %s is %s: the days before have none of it.", map[string]string{costhistory.Balancers: "load balancers", costhistory.Internet: "internet traffic"}[kind], from)
+		}
+	}
 	return text + "\n"
 }
 
@@ -354,7 +432,14 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	if s.RecordedHours <= 0 {
 		return fmt.Sprintf("Nothing was recorded from %s to %s: costs are recorded every half hour from when this first ran.\n", s.From, s.To)
 	}
-	fmt.Fprintf(&b, "From %s to %s (UTC, today so far included) %s cost %s", s.From, s.To, orText(asked, "the cluster"), money(s.Cost))
+	when, utc := fmt.Sprintf("From %s to %s", s.From, s.To), "UTC"
+	if s.From == s.To {
+		when = "On " + s.From
+	}
+	if s.Running {
+		utc = "UTC, today so far included"
+	}
+	fmt.Fprintf(&b, "%s (%s) %s cost %s", when, utc, orText(asked, "the cluster"), money(s.Cost))
 	if asked != "" {
 		fmt.Fprintf(&b, ", %s of the %s of the whole cluster", sharePercent(s.Cost, s.ClusterCost), money(s.ClusterCost))
 	}
