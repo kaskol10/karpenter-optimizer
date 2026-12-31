@@ -91,7 +91,7 @@ describe('App navigation', () => {
     const areas = screen.getByRole('navigation', { name: 'Areas' });
     expect(within(areas).getAllByRole('link').map((a) => a.textContent.replace(/\d+$/, ''))).toEqual(['Cluster', 'Inference', 'Optimize']);
     const pages = screen.getByRole('navigation', { name: 'Cluster pages' });
-    expect(within(pages).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/', '/cluster/costs', '/cluster/workloads', '/cluster/nodes', '/cluster/topology', '/cluster/storage', '/cluster/disruptions']);
+    expect(within(pages).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/', '/cluster/costs', '/cluster/spend', '/cluster/workloads', '/cluster/nodes', '/cluster/topology', '/cluster/storage', '/cluster/disruptions']);
     expect(await screen.findByText('overview page')).toBeInTheDocument();
     // The disruption count shows on the Cluster area and the Disruptions page.
     expect(await within(areas).findByText('3')).toBeInTheDocument();

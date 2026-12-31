@@ -30,6 +30,7 @@ const TopologyView = lazy(() => import('./components/topology/TopologyView'));
 const WorkloadsPage = lazy(() => import('./components/WorkloadsPage'));
 const RequestsPage = lazy(() => import('./components/RequestsPage'));
 const CostsPage = lazy(() => import('./components/CostsPage'));
+const SpendPage = lazy(() => import('./components/SpendPage'));
 const StoragePage = lazy(() => import('./components/StoragePage'));
 const SavingsPage = lazy(() => import('./components/SavingsPage'));
 const RecommendationsPage = lazy(() => import('./components/RecommendationsPage'));
@@ -541,6 +542,8 @@ function App() {
           {activeTab === 'requests' && <RequestsPage />}
 
           {activeTab === 'costs' && <CostsPage onOpenPath={openPath} />}
+
+          {activeTab === 'spend' && <SpendPage />}
 
           {activeTab === 'storage' && <StoragePage />}
 

@@ -1,0 +1,197 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import { Coins, Download } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { EmptyState } from './ui/empty-state';
+import { SkeletonRows } from './ui/skeleton';
+import { API_URL } from '../lib/api';
+import { formatCurrency } from '../lib/currency';
+import { longDay, shortDay } from '../lib/costHistory';
+import { PERIODS, byNamespace, byWorkload, headline, recordedNote, shareNote, unitsText } from '../lib/spend';
+import { useUrlParam } from '../hooks/useUrlParam';
+import { cn } from '../lib/utils';
+
+const LIST = 25;
+const TYPING = 400; // ms without a key before it is looked up
+
+function useSettled(value, ms) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
+}
+
+function Choice({ options, value, onChange, label }) {
+  return (
+    <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onChange(o.id)}
+          className={cn('rounded-md border px-3 py-1.5 text-sm', o.id === value ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted')}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// DayBars is what each day cost, from zero. A day without a bar was not recorded.
+function DayBars({ days, money }) {
+  const top = Math.max(...days.map((d) => d.cost));
+  return (
+    <div style={{ maxWidth: Math.max(days.length * 48, 160) }}>
+      <ul className="flex h-32 items-end gap-0.5" aria-label="Cost per day">
+        {days.map((d) => {
+          const missing = d.hours <= 0;
+          const label = `${longDay(d.day)}: ${missing ? 'not recorded' : `${money(d.cost)}${d.hours < 23 ? `, ${Math.round(d.hours)} hours recorded` : ''}`}`;
+          return (
+            <li key={d.day} title={label} aria-label={label} className="flex h-full min-w-0 flex-1 items-end">
+              <span className={cn('w-full rounded-t-sm', missing ? 'border-b border-dashed border-muted-foreground/50' : d.hours < 23 ? 'bg-primary/50' : 'bg-primary')}
+                style={{ height: missing || !(top > 0) ? 1 : `${Math.max((d.cost / top) * 100, 1)}%` }} />
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-1 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
+        <span>{shortDay(days[0].day)}</span>
+        {days.length > 1 && <span>{shortDay(days[days.length - 1].day)}</span>}
+      </div>
+      {days.some((d) => d.hours > 0 && d.hours < 23) && <p className="mt-1 text-xs text-muted-foreground">Lighter: recorded for part of the day.</p>}
+    </div>
+  );
+}
+
+// SpendPage is what the last days really cost, for a namespace or the workloads
+// whose name matches. Read-only.
+export default function SpendPage() {
+  const [days, setDays] = useUrlParam('days', '7', PERIODS.map((p) => p.id));
+  const [namespace, setNamespace] = useUrlParam('namespace');
+  const [find, setFind] = useUrlParam('find');
+  const [by, setBy] = useUrlParam('by', '', ['namespace', 'workload']);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [showAll, setShowAll] = useState(false);
+  const last = useRef(0);
+  const wanted = useSettled(find.trim(), TYPING);
+
+  const load = useCallback(async (extra) => axios.get(`${API_URL}/api/v1/costs/spent`, {
+    params: { days, ...(namespace && { namespace }), ...(wanted && { find: wanted }), ...extra?.params }, ...(extra?.blob && { responseType: 'blob' }),
+  }), [days, namespace, wanted]);
+
+  const show = useCallback(async () => {
+    last.current += 1;
+    const id = last.current;
+    try {
+      const res = await load();
+      if (id !== last.current) return; // something else was asked since
+      setData(res.data);
+      setError(null);
+    } catch (err) {
+      if (id === last.current) setError(err.response?.data?.error || err.message);
+    }
+  }, [load]);
+  useEffect(() => {
+    show();
+  }, [show]);
+
+  const download = async () => {
+    try {
+      const res = await load({ params: { format: 'csv' }, blob: true });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(res.data);
+      a.download = `costs-${data.from}-${data.to}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  if (!data) {
+    return error
+      ? <EmptyState icon={Coins} title="The costs could not be read" hint={error} onRetry={() => { setFind(''); show(); }} />
+      : <SkeletonRows rows={5} />;
+  }
+
+  const money = (v) => formatCurrency(v, data.currency);
+  const narrowed = Boolean(namespace || wanted);
+  const group = by || (narrowed ? 'workload' : 'namespace');
+  const rows = group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows);
+  const max = Math.max(...rows.map((r) => r.cost), 0.0001);
+  const names = namespace && !data.namespaces.includes(namespace) ? [namespace, ...data.namespaces] : data.namespaces;
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle>{headline(data, money)}</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {shareNote(data, money)} What it cost in those days, today so far included, not a rate per month. Days are UTC.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <Choice label="Period" options={PERIODS} value={days} onChange={setDays} />
+            <select aria-label="Namespace" value={namespace} onChange={(e) => setNamespace(e.target.value)} className="h-9 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm sm:max-w-xs">
+              <option value="">All namespaces</option>
+              {names.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Workload, as a regular expression" aria-invalid={Boolean(error)}
+              placeholder="Workload, e.g. ^web|worker$" className="h-9 w-full min-w-0 rounded-md border bg-background px-3 font-mono text-sm sm:w-72" />
+            <button type="button" onClick={download} disabled={data.rows.length === 0} className="flex h-9 items-center gap-1 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50">
+              <Download className="h-4 w-4" aria-hidden="true" />CSV
+            </button>
+          </div>
+          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}. Shown is what was asked before.</p>}
+          <p className="text-xs text-muted-foreground">
+            A regular expression for the name of the workload, or namespace/name. Pods count under their workload: to find the pod web-7d9c5-x2x4z, look for web.
+          </p>
+          {recordedNote(data) && <p className="text-sm text-amber-800 dark:text-amber-300">{recordedNote(data)}</p>}
+          <DayBars days={data.days} money={money} />
+          {!data.durable && <p className="text-xs text-amber-800 dark:text-amber-300">Kept in memory: a restart loses it. Set GATEWAY_HISTORY_DSN or COST_HISTORY_DSN to keep it in Postgres.</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-lg">What it went to</CardTitle>
+            <Choice label="Add up by" options={[{ id: 'namespace', label: 'Namespace' }, { id: 'workload', label: 'Workload' }]} value={group} onChange={setBy} />
+          </div>
+        </CardHeader>
+        <CardContent>
+          {rows.length === 0 && <p className="py-4 text-sm text-muted-foreground">Nothing with a cost matches in those days.</p>}
+          <ul className="divide-y" aria-label="Costs">
+            {(showAll ? rows : rows.slice(0, LIST)).map((r) => (
+              <li key={r.key} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 text-sm">
+                <div className="min-w-0">
+                  <p className="break-words font-medium">
+                    {group === 'namespace' && r.namespace && !namespace
+                      ? <button type="button" className="text-left text-primary hover:underline" onClick={() => { setNamespace(r.namespace); setBy(''); }}>{r.name}</button>
+                      : r.name}
+                  </p>
+                  <p className="break-words text-xs text-muted-foreground">
+                    {group === 'namespace'
+                      ? r.workloads > 0 && `${r.workloads} ${r.workloads === 1 ? 'workload' : 'workloads'}`
+                      : [r.namespace, unitsText(r)].filter(Boolean).join(', ')}
+                  </p>
+                </div>
+                <p className="text-right font-medium tabular-nums">{r.cost < 0.005 ? `under ${money(0.01)}` : money(r.cost)}</p>
+                <div className="col-span-2 h-2" aria-hidden="true">
+                  <span className="block h-full min-w-[2px] rounded-sm bg-primary" style={{ width: `${(r.cost / max) * 100}%` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          {!showAll && rows.length > LIST && (
+            <button type="button" className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setShowAll(true)}>Show all {rows.length}</button>
+          )}
+          <p className="mt-4 text-xs text-muted-foreground">
+            An estimate, not your bill: list and Spot prices of nodes and volumes at the hours each one was there. Discounts, traffic, load balancers, snapshots and the control plane are not in it.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
