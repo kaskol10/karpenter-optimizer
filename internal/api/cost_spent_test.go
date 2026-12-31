@@ -23,6 +23,8 @@ func spentTestRows(day string) []costhistory.Row {
 		{Day: day, Kind: costhistory.Workload, Namespace: "search", Name: "Web-index", Cost: 2, Units: 12},
 		{Day: day, Kind: costhistory.Volumes, Namespace: "shop", Cost: 0.5, Units: 12},
 		{Day: day, Kind: costhistory.Free, Name: "general", Cost: 4, Units: 36},
+		{Day: day, Kind: costhistory.Storage},
+		{Day: day, Kind: costhistory.Storage, Namespace: "shop", Name: "web", Units: 0.75},
 		{Day: day, Kind: costhistory.GPU, Name: costhistory.GPUMoney, Units: 99},
 	}
 }
@@ -41,6 +43,17 @@ func TestSpent(t *testing.T) {
 	}
 	if first := all.Rows[0]; first.Kind != costhistory.Free || !near(first.Cost, 8) || !near(first.Units, 3) {
 		t.Errorf("the most expensive: %+v", first)
+	}
+
+	if all.VolumesFrom != "2030-01-06" || all.volumesLate() || !near(all.Rows[1].VolumesCost, 1.5) || all.Rows[0].VolumesCost != 0 {
+		t.Errorf("volumes from %q: %+v", all.VolumesFrom, all.Rows)
+	}
+	text := spentText(all, "", "$", "")
+	wantAll(t, text, "What it went to: room that workloads hold on nodes $10, volumes in use $1.50, volumes no pod uses $1.00, free room on nodes $8.00.\n")
+	old := append([]costhistory.Row{{Day: "2030-01-05", Kind: costhistory.Hours, Units: 24}, {Day: "2030-01-05", Kind: costhistory.Workload, Namespace: "shop", Name: "web", Cost: 5}}, rows...)
+	wantAll(t, spentText(buildSpent(old, spentFilter{}, now, 7), "", "$", ""), "counted with the nodes on the days before 2030-01-06.")
+	if n := len(buildSpent(old[:2], spentFilter{}, now, 7).VolumesFrom); n != 0 {
+		t.Error("volumes were never told apart")
 	}
 
 	for _, c := range []struct {
@@ -96,7 +109,7 @@ func TestGetCostSpent(t *testing.T) {
 	}
 	w := get("?format=csv&namespace=shop")
 	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
-	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0") ||
+	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours,volumes_cost" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0,0.750000") || !strings.HasSuffix(lines[1], ",12.0,") ||
 		!strings.Contains(w.Header().Get("Content-Disposition"), "attachment; filename=costs-") {
 		t.Errorf("csv: %v\n%s", w.Header(), w.Body)
 	}

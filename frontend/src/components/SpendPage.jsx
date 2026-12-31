@@ -7,7 +7,8 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, byNamespace, byWorkload, headline, keptNote, periodsKept, recordedNote, shareNote, unitsText } from '../lib/spend';
+import { PERIODS, byNamespace, byWorkload, headline, keptNote, partsText, periodsKept, recordedNote, share, shareNote, spendParts, unitsText, volumesNote } from '../lib/spend';
+import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
 
@@ -118,6 +119,7 @@ export default function SpendPage() {
   const narrowed = Boolean(namespace || wanted);
   const group = by || (narrowed ? 'workload' : 'namespace');
   const rows = group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows);
+  const parts = spendParts(data.rows);
   const max = Math.max(...rows.map((r) => r.cost), 0.0001);
   const names = namespace && !data.namespaces.includes(namespace) ? [namespace, ...data.namespaces] : data.namespaces;
 
@@ -162,6 +164,12 @@ export default function SpendPage() {
           </div>
         </CardHeader>
         <CardContent>
+          {parts.length > 1 && (
+            <div className="mb-2 mt-3 space-y-2">
+              <Bill list={parts} total={data.cost} money={money} label="What the money went to" />
+              {volumesNote(data) && <p className="text-xs text-muted-foreground">{volumesNote(data)}</p>}
+            </div>
+          )}
           {rows.length === 0 && <p className="py-4 text-sm text-muted-foreground">Nothing with a cost matches in those days.</p>}
           <ul className="divide-y" aria-label="Costs">
             {(showAll ? rows : rows.slice(0, LIST)).map((r) => (
@@ -177,10 +185,16 @@ export default function SpendPage() {
                       ? r.workloads > 0 && `${r.workloads} ${r.workloads === 1 ? 'workload' : 'workloads'}`
                       : [r.namespace, unitsText(r)].filter(Boolean).join(', ')}
                   </p>
+                  {partsText(r.parts, money) && <p className="break-words text-xs text-muted-foreground">{partsText(r.parts, money)}</p>}
                 </div>
-                <p className="text-right font-medium tabular-nums">{r.cost < 0.005 ? `under ${money(0.01)}` : money(r.cost)}</p>
+                <p className="text-right font-medium tabular-nums">
+                  {r.cost < 0.005 ? `under ${money(0.01)}` : money(r.cost)}
+                  <span className="block text-xs font-normal text-muted-foreground">{share(r.cost, data.cost)}</span>
+                </p>
                 <div className="col-span-2 h-2" aria-hidden="true">
-                  <span className="block h-full min-w-[2px] rounded-sm bg-primary" style={{ width: `${(r.cost / max) * 100}%` }} />
+                  <span className="flex h-full min-w-[2px] gap-px" style={{ width: `${(r.cost / max) * 100}%` }}>
+                    {r.parts.map((p) => <span key={p.id} title={`${p.label}: ${money(p.value)}`} className={cn('min-w-px rounded-sm', FILL[p.id])} style={{ flex: grow(p.value, r.cost) }} />)}
+                  </span>
                 </div>
               </li>
             ))}

@@ -33,6 +33,11 @@ const (
 	GPU      = "gpu"
 	GPUMoney = "money"
 	GPUHours = "hours"
+	// Storage is what the volumes that a workload mounts cost, to tell them from
+	// its nodes. It is in the row of the workload already, so Cost is 0 and Units
+	// has the money. A day that has it has a row without a name too, also when
+	// nothing mounts a volume. Older days have none.
+	Storage = "storage"
 )
 
 // Row is a cost of one day. Cost is money, Units is pods, nodes or volumes
