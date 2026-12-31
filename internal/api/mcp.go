@@ -48,7 +48,9 @@ type findSavingsArgs struct {
 type explainCostsArgs struct {
 	Namespace string `json:"namespace,omitempty" jsonschema:"Only this namespace, workload by workload. Leave out for the whole cluster."`
 	Days      int    `json:"days,omitempty" jsonschema:"What the last days really cost, today included, such as 7 or 30, instead of what a month costs at the size of now"`
-	Find      string `json:"find,omitempty" jsonschema:"Regular expression for the name of the workload, or namespace/name, such as ^web or shop/.*-worker. Looks at the last 7 days unless days is given. Pods count under their workload."`
+	Month     string `json:"month,omitempty" jsonschema:"What a calendar month really cost, such as 2026-01, instead of the last days"`
+	Day       string `json:"day,omitempty" jsonschema:"What one day really cost, such as 2026-01-31, instead of the last days. Days are UTC."`
+	Find      string `json:"find,omitempty" jsonschema:"Regular expression for the name of the workload, or namespace/name, such as ^web or shop/.*-worker. Looks at the last 7 days unless days, month or day is given. Pods count under their workload."`
 }
 
 type canItFitArgs struct {
@@ -95,7 +97,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 		"Everything about one node: type, price, health, how full it is, what runs on it, whether something blocks its removal and how often AWS takes its Spot type back.",
 		s.mcpExplainNode)
 	addMCPTool(s, server, "explain_costs", "Explain the costs",
-		"Where the money goes: what the cluster costs a month, how much of that is really used, requested and not used, or free room, which namespaces or workloads hold it, the estimated CO2e of each, which workload alone keeps a node, and what changed since the days before. With days or find: what a namespace, or the workloads whose name matches, really cost over the last days.",
+		"Where the money goes: what the cluster costs a month, how much of that is really used, requested and not used, or free room, which namespaces or workloads hold it, the estimated CO2e of each, which workload alone keeps a node, and what changed since the days before. With days, month, day or find: what a namespace, or the workloads whose name matches, really cost over the last days, in a month or on a day.",
 		s.mcpExplainCosts)
 	addMCPTool(s, server, "find_savings", "Find savings",
 		"Every way found to pay less, the largest first: GPUs that hardly work, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes, requests that fit, volumes no pod uses or far larger than their data. Then the cheapest nodes that hold each Karpenter NodePool's pods, with the risk and, for one NodePool, the YAML change. May take 30 seconds the first time.",

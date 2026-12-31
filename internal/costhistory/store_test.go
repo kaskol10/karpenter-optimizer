@@ -12,6 +12,9 @@ func testStore(t *testing.T, s Store) {
 	row := func(day, name string, cost float64) Row {
 		return Row{Day: day, Kind: Workload, Namespace: "shop", Name: name, Cost: cost, Units: cost * 2}
 	}
+	if first, err := s.First(); err != nil || first != "" {
+		t.Errorf("first of an empty store: %q, %v", first, err)
+	}
 	if last, err := s.Last(); err != nil || !last.IsZero() {
 		t.Errorf("last of an empty store = %v, %v", last, err)
 	}
@@ -29,6 +32,9 @@ func testStore(t *testing.T, s Store) {
 	}
 	if last, err := s.Last(); err != nil || !last.Equal(testNow().Add(2*time.Minute)) {
 		t.Errorf("last = %v, %v", last, err)
+	}
+	if first, err := s.First(); err != nil || first != "2026-01-09" {
+		t.Errorf("first = %q, %v", first, err)
 	}
 	got, err := s.Rows("2025-01-01", "2026-01-09")
 	if err != nil || len(got) != 2 || got[0] != row("2026-01-09", "db", 2) || got[1] != row("2026-01-09", "web", 4) {

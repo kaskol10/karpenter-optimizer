@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, byNamespace, byWorkload, headline, keptNote, partsText, periodsKept, recordedNote, share, shareNote, spendParts, unitsText, volumesNote } from '../lib/spend';
+import { PERIODS, byNamespace, byWorkload, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, spendParts, unitsText, volumesNote } from '../lib/spend';
 import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -37,8 +37,9 @@ function Choice({ options, value, onChange, label }) {
   );
 }
 
-// DayBars is what each day cost, from zero. A day without a bar was not recorded.
-function DayBars({ days, money }) {
+// DayBars is what each day cost, from zero. A day without a bar was not
+// recorded. A click on a day shows only that one, and again all of them.
+function DayBars({ days, money, chosen, onChoose }) {
   const top = Math.max(...days.map((d) => d.cost));
   return (
     <div style={{ maxWidth: Math.max(days.length * 48, 160) }}>
@@ -47,9 +48,12 @@ function DayBars({ days, money }) {
           const missing = d.hours <= 0;
           const label = `${longDay(d.day)}: ${missing ? 'not recorded' : `${money(d.cost)}${d.hours < 23 ? `, ${Math.round(d.hours)} hours recorded` : ''}`}`;
           return (
-            <li key={d.day} title={label} aria-label={label} className="flex h-full min-w-0 flex-1 items-end">
-              <span className={cn('w-full rounded-t-sm', missing ? 'border-b border-dashed border-muted-foreground/50' : d.hours < 23 ? 'bg-primary/50' : 'bg-primary')}
-                style={{ height: missing || !(top > 0) ? 1 : `${Math.max((d.cost / top) * 100, 1)}%` }} />
+            <li key={d.day} className="h-full min-w-0 flex-1">
+              <button type="button" title={label} aria-label={label} aria-pressed={d.day === chosen} disabled={missing} onClick={() => onChoose(d.day === chosen ? '' : d.day)}
+                className={cn('flex h-full w-full items-end', !missing && 'hover:bg-muted', chosen && d.day !== chosen && 'opacity-40')}>
+                <span className={cn('w-full rounded-t-sm', missing ? 'border-b border-dashed border-muted-foreground/50' : d.hours < 23 ? 'bg-primary/50' : 'bg-primary')}
+                  style={{ height: missing || !(top > 0) ? 1 : `${Math.max((d.cost / top) * 100, 1)}%` }} />
+              </button>
             </li>
           );
         })}
@@ -58,7 +62,9 @@ function DayBars({ days, money }) {
         <span>{shortDay(days[0].day)}</span>
         {days.length > 1 && <span>{shortDay(days[days.length - 1].day)}</span>}
       </div>
-      {days.some((d) => d.hours > 0 && d.hours < 23) && <p className="mt-1 text-xs text-muted-foreground">Lighter: recorded for part of the day.</p>}
+      <p className="mt-1 text-xs text-muted-foreground">
+        {highest(days, money)} {days.some((d) => d.hours > 0 && d.hours < 23) && 'Lighter: recorded for part of the day.'} Select a day to see what it went to.
+      </p>
     </div>
   );
 }
@@ -67,18 +73,22 @@ function DayBars({ days, money }) {
 // whose name matches. Read-only.
 export default function SpendPage() {
   const [days, setDays] = useUrlParam('days', '7', PERIODS.map((p) => p.id));
+  const [month, setMonth] = useUrlParam('month');
+  const [day, setDay] = useUrlParam('day');
   const [namespace, setNamespace] = useUrlParam('namespace');
   const [find, setFind] = useUrlParam('find');
   const [by, setBy] = useUrlParam('by', '', ['namespace', 'workload']);
   const [data, setData] = useState(null);
+  const [chart, setChart] = useState(null); // the days of the period, also while one of them is chosen
   const [error, setError] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const last = useRef(0);
   const wanted = useSettled(find.trim(), TYPING);
 
   const load = useCallback(async (extra) => axios.get(`${API_URL}/api/v1/costs/spent`, {
-    params: { days, ...(namespace && { namespace }), ...(wanted && { find: wanted }), ...extra?.params }, ...(extra?.blob && { responseType: 'blob' }),
-  }), [days, namespace, wanted]);
+    params: { ...(day ? { day } : month ? { month } : { days }), ...(namespace && { namespace }), ...(wanted && { find: wanted }), ...extra?.params }, ...(extra?.blob && { responseType: 'blob' }),
+  }), [days, month, day, namespace, wanted]);
+  const period = [month || days, namespace, wanted].join('|');
 
   const show = useCallback(async () => {
     last.current += 1;
@@ -86,12 +96,13 @@ export default function SpendPage() {
     try {
       const res = await load();
       if (id !== last.current) return; // something else was asked since
-      setData(res.data);
+      setData({ ...res.data, asked: { month, day } }); // the title is of what is shown, not of what is loading
+      if (!day) setChart({ period, days: res.data.days });
       setError(null);
     } catch (err) {
       if (id === last.current) setError(err.response?.data?.error || err.message);
     }
-  }, [load]);
+  }, [load, month, day, period]);
   useEffect(() => {
     show();
   }, [show]);
@@ -111,7 +122,7 @@ export default function SpendPage() {
 
   if (!data) {
     return error
-      ? <EmptyState icon={Coins} title="The costs could not be read" hint={error} onRetry={() => { setFind(''); show(); }} />
+      ? <EmptyState icon={Coins} title="The costs could not be read" hint={error} onRetry={() => { setFind(''); setMonth(''); setDay(''); show(); }} />
       : <SkeletonRows rows={5} />;
   }
 
@@ -121,20 +132,29 @@ export default function SpendPage() {
   const rows = group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows);
   const parts = spendParts(data.rows);
   const max = Math.max(...rows.map((r) => r.cost), 0.0001);
+  const months = monthsKept(data, month);
+  const notes = [volumesNote(data), ...lateNotes(data, parts)].filter(Boolean);
   const names = namespace && !data.namespaces.includes(namespace) ? [namespace, ...data.namespaces] : data.namespaces;
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle>{headline(data, money)}</CardTitle>
+          <CardTitle>{headline(data, money, data.asked)}</CardTitle>
           <p className="text-sm text-muted-foreground">
-            {shareNote(data, money)} What it cost in those days, today so far included, not a rate per month. Days are UTC.
+            {shareNote(data, money)} What it cost{data.running && ', today so far included'}, not a rate per month. Days are UTC.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <Choice label="Period" options={periodsKept(data.retentionDays, days)} value={days} onChange={setDays} />
+            <Choice label="Period" options={periodsKept(data.retentionDays, days)} value={month || day ? '' : days} onChange={(id) => { setDays(id); setMonth(''); setDay(''); }} />
+            {months.length > 0 && (
+              <select aria-label="Month" value={month} onChange={(e) => { setMonth(e.target.value); setDay(''); }}
+                className={cn('h-9 rounded-md border bg-background px-3 text-sm', month && !day && 'border-primary bg-primary/10 font-medium')}>
+                <option value="">Month</option>
+                {months.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            )}
             <select aria-label="Namespace" value={namespace} onChange={(e) => setNamespace(e.target.value)} className="h-9 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm sm:max-w-xs">
               <option value="">All namespaces</option>
               {names.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -150,7 +170,8 @@ export default function SpendPage() {
             A regular expression for the name of the workload, or namespace/name. Pods count under their workload: to find the pod web-7d9c5-x2x4z, look for web.
           </p>
           {recordedNote(data) && <p className="text-sm text-amber-800 dark:text-amber-300">{recordedNote(data)}</p>}
-          <DayBars days={data.days} money={money} />
+          {(chart?.period === period || !day) && <DayBars days={chart?.period === period ? chart.days : data.days} money={money} chosen={day} onChoose={setDay} />}
+          {day && <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setDay('')}>Show all the days</button>}
           {keptNote(data) && <p className="text-xs text-muted-foreground">{keptNote(data)}</p>}
           {!data.durable && <p className="text-xs text-amber-800 dark:text-amber-300">Kept in memory: a restart loses it. Set GATEWAY_HISTORY_DSN or COST_HISTORY_DSN to keep it in Postgres.</p>}
         </CardContent>
@@ -167,7 +188,7 @@ export default function SpendPage() {
           {parts.length > 1 && (
             <div className="mb-2 mt-3 space-y-2">
               <Bill list={parts} total={data.cost} money={money} label="What the money went to" />
-              {volumesNote(data) && <p className="text-xs text-muted-foreground">{volumesNote(data)}</p>}
+              {notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
             </div>
           )}
           {rows.length === 0 && <p className="py-4 text-sm text-muted-foreground">Nothing with a cost matches in those days.</p>}

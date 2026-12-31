@@ -30,8 +30,8 @@ describe('SpendPage', () => {
     expect(await screen.findByText('$21.00 from Jan 5 to Jan 7')).toBeInTheDocument();
     expect(axios.get.mock.calls[0][1].params).toEqual({ days: '7' });
     expect(screen.getByText(/Only 36 of these 60 hours/)).toHaveTextContent('the real cost is higher. The first day with costs is Jan 6.');
-    expect(screen.getByRole('listitem', { name: 'Mon, Jan 5: not recorded' })).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Wed, Jan 7: $7.00, 12 hours recorded' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mon, Jan 5: not recorded' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Wed, Jan 7: $7.00, 12 hours recorded' })).toBeInTheDocument();
     expect(items()).toEqual(['shop2 workloads$9.0043%', 'Free room, general$8.0038%', 'search1 workload$4.0019%']);
     await userEvent.click(screen.getByRole('button', { name: 'Workload' }));
     expect(items()[2]).toBe('orders-workershop, 0.5 pods on average$2.0010%');
@@ -60,6 +60,39 @@ describe('SpendPage', () => {
     axios.get.mockResolvedValue({ data: { ...data, cost: 20, rows } });
     render(<SpendPage />);
     expect(await screen.findByText(/they were not recorded apart/)).toBeInTheDocument();
+  });
+
+  test('a month, and a day of the chart', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-07T12:00:00Z') });
+    axios.get.mockResolvedValue({ data: { ...data, firstDay: '2025-11-20', running: true, lateFrom: { balancers: '2026-01-07', internet: '2026-01-07' }, rows: [...data.rows, { kind: 'balancers', namespace: 'shop', name: 'web', cost: 1, units: 1 }] } });
+    const user = userEvent.setup();
+    render(<SpendPage />);
+    const select = await screen.findByRole('combobox', { name: 'Month' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Month', 'January 2026', 'December 2025', 'November 2025']);
+    expect(screen.getByText(/today so far included/)).toBeInTheDocument();
+    expect(screen.getByText('The first day with a cost of load balancers is Jan 7: the days before have none of it.')).toBeInTheDocument();
+    expect(screen.queryByText(/cost of internet traffic/)).not.toBeInTheDocument(); // none is shown
+    expect(screen.getByText(/The highest is Tue, Jan 6, \$14.00/)).toBeInTheDocument();
+
+    axios.get.mockResolvedValue({ data: { ...data, firstDay: '2025-11-20' } });
+    await user.selectOptions(select, '2025-12');
+    expect(await screen.findByText('$21.00 in December 2025')).toBeInTheDocument();
+    expect(axios.get.mock.calls.at(-1)[1].params).toEqual({ month: '2025-12' });
+    expect(window.location.search).toBe('?month=2025-12');
+    expect(screen.queryByText(/today so far included/)).not.toBeInTheDocument();
+
+    axios.get.mockResolvedValue({ data: { ...data, cost: 14, days: data.days.slice(1, 2) } });
+    await user.click(screen.getByRole('button', { name: /^Tue, Jan 6/ }));
+    expect(await screen.findByText('$14.00 on Tue, Jan 6')).toBeInTheDocument();
+    expect(axios.get.mock.calls.at(-1)[1].params).toEqual({ day: '2026-01-06' });
+    expect(screen.getByRole('button', { name: /^Tue, Jan 6/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Wed, Jan 7/ })).toBeInTheDocument(); // the others stay to choose from
+    axios.get.mockResolvedValue({ data });
+    await user.click(screen.getByRole('button', { name: 'Show all the days' }));
+    expect(await screen.findByText('$21.00 in December 2025')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() => expect(window.location.search).toBe('?days=30'));
+    vi.useRealTimers();
   });
 
   test('no period that is longer than what is kept', async () => {
