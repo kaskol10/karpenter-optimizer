@@ -174,17 +174,28 @@ helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer \
 
 See the [Helm chart documentation](charts/karpenter-optimizer/README.md) for detailed configuration options.
 
-To enable **durable LiteLLM gateway cost history** (per-day spend/tokens that survive restarts), set `database.enabled=true` — this provisions a small CloudNativePG (CNPG) `PostgresCluster`. The CNPG operator must already be installed in the cluster:
+**Keep the costs per day.** What the cluster cost over 7, 30 or 90 days (Spend), what changed, and the days of use behind right-sizing need a Postgres database. Without one they are in memory and a restart loses them. The chart can make a small one, when the [CloudNativePG operator](https://cloudnative-pg.io/documentation/current/installation_upgrade/) is installed in the cluster:
 
 ```bash
 helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer \
   --namespace karpenter-optimizer \
   --create-namespace \
   --set database.enabled=true \
-  --set database.cluster.retentionHours=720
+  --set config.aws.region=eu-west-1 \
+  --set usage.prometheusUrl=http://prometheus-operated.monitoring:9090
 ```
 
-Without it, cost history is kept in-memory and resets when the optimizer pod restarts.
+or it can use one that you have, from a Secret with its address:
+
+```bash
+kubectl -n karpenter-optimizer create secret generic optimizer-postgres \
+  --from-literal=dsn='postgres://user:password@host:5432/dbname?sslmode=require'
+helm install ... --set database.existingSecret=optimizer-postgres
+```
+
+To upgrade, pass your values file again, or `--reset-then-reuse-values` (Helm 3.14 or later). Not `--reuse-values`: it keeps the images of the old release and fails when the new one has more settings.
+
+`usage.prometheusUrl` is optional, but what is really used, right-sizing, traffic and its cost come from Prometheus. How long the costs are kept: `costHistory.retention` and `costHistory.retentionSize`.
 
 ### Using Docker
 
@@ -378,7 +389,7 @@ The app has an [MCP](https://modelcontextprotocol.io) server at `/mcp` (Streamab
 ```bash
 kubectl create secret generic karpenter-optimizer-mcp \
   --namespace karpenter-optimizer --from-literal=mcp-auth-token="$(openssl rand -hex 32)"
-helm upgrade karpenter-optimizer karpenter-optimizer/karpenter-optimizer --reuse-values \
+helm upgrade karpenter-optimizer karpenter-optimizer/karpenter-optimizer --reset-then-reuse-values \
   --set mcp.authTokenSecret=karpenter-optimizer-mcp \
   --set mcp.publicUrl=https://karpenter-optimizer.example.com
 ```

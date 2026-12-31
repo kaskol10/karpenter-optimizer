@@ -618,7 +618,7 @@ updates live as intervals are sampled.
 - Backed by an **in-memory store** by default (resets on process restart); set
   `GATEWAY_HISTORY_DSN` (or the `GATEWAY_HISTORY_DB_*` parts) to use a durable
   Postgres/CNPG store that survives restarts. The Helm chart provisions a small
-  CNPG `PostgresCluster` when `database.enabled: true`.
+  CNPG `Cluster` when `database.enabled: true`.
 - Counter resets (a gateway replica restarts) clamp the interval diff to 0, so
   a restarted replica under-counts that interval rather than reporting a spike.
 

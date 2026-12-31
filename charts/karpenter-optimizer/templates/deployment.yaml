@@ -30,6 +30,40 @@ spec:
       serviceAccountName: {{ include "karpenter-optimizer.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or .Values.database.enabled .Values.database.existingSecret }}
+      initContainers:
+        # The app keeps its histories in memory until its next restart when the
+        # database does not answer as it starts. After 5 minutes it starts anyway.
+        - name: wait-for-database
+          image: "{{ .Values.database.cluster.postgresImage.repository }}:{{ .Values.database.cluster.postgresImage.tag }}"
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              for i in $(seq 100); do
+                pg_isready -q -t 2 -d "$DSN" && exit 0
+                sleep 3
+              done
+              echo "The database does not answer. Starting without it: histories are in memory."
+          env:
+            - name: DSN
+              {{- if .Values.database.existingSecret }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: {{ .Values.database.existingSecretKey }}
+              {{- else }}
+              value: "host={{ .Values.database.cluster.name }}-rw port=5432 dbname={{ .Values.database.cluster.database }} user={{ .Values.database.cluster.user }}"
+              {{- end }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           securityContext:
@@ -105,12 +139,19 @@ spec:
             - name: SCALEWAY_ZONE
               value: {{ .Values.config.pricing.scalewayZone | quote }}
             {{- end }}
-            {{- if .Values.database.enabled }}
-            # Durable LiteLLM gateway cost history (CNPG). The app composes the
-            # DSN from these parts; the password comes from the CNPG credentials
-            # secret (<cluster>-<database>-credentials).
+            {{- if .Values.database.existingSecret }}
+            # All histories are kept in this Postgres.
+            - name: GATEWAY_HISTORY_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: {{ .Values.database.existingSecretKey }}
+            {{- else if .Values.database.enabled }}
+            # All histories are kept in the Postgres of this chart (CNPG). The app
+            # composes the DSN from these parts; the operator makes the Service
+            # and the Secret.
             - name: GATEWAY_HISTORY_DB_HOST
-              value: {{ .Values.database.cluster.name }}
+              value: {{ .Values.database.cluster.name }}-rw
             - name: GATEWAY_HISTORY_DB_PORT
               value: "5432"
             - name: GATEWAY_HISTORY_DB_USER
@@ -120,8 +161,10 @@ spec:
             - name: GATEWAY_HISTORY_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.database.cluster.name }}-{{ .Values.database.cluster.database }}-credentials
+                  name: {{ .Values.database.cluster.name }}-app
                   key: password
+            {{- end }}
+            {{- if or .Values.database.enabled .Values.database.existingSecret }}
             - name: GATEWAY_HISTORY_RETENTION_HOURS
               value: {{ .Values.database.cluster.retentionHours | quote }}
             - name: GATEWAY_USAGE_RETENTION_DAYS
