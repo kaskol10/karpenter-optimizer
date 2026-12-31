@@ -239,6 +239,9 @@ func listSavings(in savingsInput) []Saving {
 			continue
 		}
 		mind := append([]string{}, r.RiskReasons...)
+		if note := averageNote(r); note != "" {
+			mind = append([]string{note}, mind...)
+		}
 		if held, all := heldIn(in.held, r.NodePoolName); held > 0 {
 			mind = append(mind, fmt.Sprintf("Karpenter cannot move %d of its %s now: see Disruptions.", held, count(all, "node")))
 		}
@@ -246,7 +249,7 @@ func listSavings(in savingsInput) []Saving {
 			mind = append(mind, less)
 		}
 		add(Saving{
-			Kind: "cheaper-nodes", Title: "Cheaper nodes for NodePool " + r.NodePoolName, PerMonth: r.CostSavings * hoursPerMonth,
+			Kind: "cheaper-nodes", Title: "Cheaper nodes for NodePool " + r.NodePoolName, PerMonth: savesPerMonth(r),
 			How:  fmt.Sprintf("%d × %s would hold its pods, instead of %s.", r.RecommendedNodes, r.RecommendedInstanceTypes[0], strings.Join(r.CurrentInstanceTypes, ", ")),
 			Mind: mind, Action: "See the change", Path: pathTo("/optimize/recommendations", "pool", r.NodePoolName),
 		})

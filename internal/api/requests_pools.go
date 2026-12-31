@@ -96,13 +96,13 @@ func poolsThatFit(sized savingsResult) []FittedPool {
 	already := map[string]float64{}
 	for _, r := range sized.recs {
 		if r.HasRecommendation {
-			already[r.NodePoolName] = r.CostSavings * hoursPerMonth
+			already[r.NodePoolName] = savesPerMonth(r)
 		}
 	}
 	out := []FittedPool{}
 	for _, r := range sized.fitted {
 		p := FittedPool{
-			Name: r.NodePoolName, Nodes: r.CurrentNodes, InstanceTypes: r.CurrentInstanceTypes, CostPerMonth: r.CurrentCost * hoursPerMonth,
+			Name: r.NodePoolName, Nodes: r.CurrentNodes, InstanceTypes: r.CurrentInstanceTypes, CostPerMonth: r.CurrentCost * ranShare(r) * hoursPerMonth,
 			AlreadyPerMonth: already[r.NodePoolName], Risks: append([]string{}, r.RiskReasons...),
 		}
 		cost := 0.0
@@ -119,7 +119,10 @@ func poolsThatFit(sized savingsResult) []FittedPool {
 		default:
 			continue
 		}
-		p.ToCostPerMonth = cost * hoursPerMonth
+		p.ToCostPerMonth = cost * ranShare(r) * hoursPerMonth
+		if note := averageNote(r); note != "" {
+			p.Risks = append(p.Risks, note)
+		}
 		p.SavePerMonth = p.CostPerMonth - p.ToCostPerMonth
 		if p.SavePerMonth-p.AlreadyPerMonth >= minSaving {
 			out = append(out, p)

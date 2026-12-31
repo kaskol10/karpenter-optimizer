@@ -353,7 +353,7 @@ func (s *Server) mcpFindSavings(ctx context.Context, in findSavingsArgs) (string
 
 func savingsText(res savingsResult, pool, currency string, link func(string) string) (string, error) {
 	recs := append([]recommender.NodePoolCapacityRecommendation(nil), res.recs...)
-	sort.SliceStable(recs, func(i, j int) bool { return recs[i].CostSavings > recs[j].CostSavings })
+	sort.SliceStable(recs, func(i, j int) bool { return savesPerMonth(recs[i]) > savesPerMonth(recs[j]) })
 	if pool != "" {
 		var names []string
 		for _, r := range recs {
@@ -382,16 +382,20 @@ func savingsText(res savingsResult, pool, currency string, link func(string) str
 			rest = append(rest, r.NodePoolName)
 			continue
 		}
-		total += r.CostSavings
-		fmt.Fprintf(&b, "- %s: %s to %d x %s, %s%s less a month (%.0f%%), %s risk\n", r.NodePoolName, count(r.CurrentNodes, "node"), r.RecommendedNodes,
-			strings.Join(r.RecommendedInstanceTypes, ", "), currency, whole(r.CostSavings*hoursPerMonth), r.CostSavingsPercent, r.Risk)
+		total += savesPerMonth(r)
+		note := ""
+		if n := averageNote(r); n != "" {
+			note = ". " + n
+		}
+		fmt.Fprintf(&b, "- %s: %s to %d x %s, %s less a month (%.0f%%), %s risk%s\n", r.NodePoolName, count(r.CurrentNodes, "node"), r.RecommendedNodes,
+			strings.Join(r.RecommendedInstanceTypes, ", "), moneyText(currency, savesPerMonth(r)), r.CostSavingsPercent, r.Risk, note)
 	}
 	head := "No NodePool can run on clearly cheaper nodes.\n"
 	if res.tooEarly() {
 		head = "No clearly cheaper nodes yet: the list of instance types is still being downloaded, and only a few common ones were compared. Ask again in a minute.\n"
 	}
 	if total > 0 {
-		head = fmt.Sprintf("Estimated saving: %s%s a month, of %s%s the NodePools cost now.\n", currency, whole(total*hoursPerMonth), currency, whole(current*hoursPerMonth))
+		head = fmt.Sprintf("Estimated saving: %s%s a month, of %s%s the NodePools cost now.\n", currency, whole(total), currency, whole(current*hoursPerMonth))
 	}
 	if len(empty) > 0 {
 		fmt.Fprintf(&b, "Nearly empty, and no cheaper type would help: %s. What could be saved is the nodes themselves, if their pods can run somewhere else.\n", strings.Join(empty, ", "))
@@ -409,7 +413,10 @@ func onePoolText(r recommender.NodePoolCapacityRecommendation, asOf time.Time, c
 	if !r.HasRecommendation {
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Estimated saving: %s%s a month. Prices: %s.\n", currency, whole(r.CostSavings*hoursPerMonth), priceBasis(string(r.PricingSource)))
+	if note := averageNote(r); note != "" {
+		b.WriteString(note + "\n")
+	}
+	fmt.Fprintf(&b, "Estimated saving: %s a month. Prices: %s.\n", moneyText(currency, savesPerMonth(r)), priceBasis(string(r.PricingSource)))
 	if len(r.AlternativeInstanceTypes) > 0 {
 		fmt.Fprintf(&b, "Types that can stand in: %s.\n", strings.Join(r.AlternativeInstanceTypes, ", "))
 	}

@@ -140,6 +140,8 @@ func (s *Server) sizeNodePools(ctx context.Context) (savingsResult, error) {
 	if res.recs, err = s.recommender.SizeNodePools(ctx, pools); err != nil {
 		return savingsResult{}, err
 	}
+	averages := s.poolAverages(newPools(pools, time.Now()), time.Now())
+	setAverages(res.recs, averages)
 	fits, err := s.fitReport(ctx)
 	switch {
 	case err != nil || fits.Days == 0 && !fits.Loading:
@@ -149,6 +151,7 @@ func (s *Server) sizeNodePools(ctx context.Context) (savingsResult, error) {
 		if res.fitted, err = s.recommender.SizeNodePools(ctx, fittedPools(pools, fits.onNode)); err != nil {
 			log.Printf("warning: sizing NodePools with requests that fit: %v", err)
 		}
+		setAverages(res.fitted, averages)
 	}
 	return res, nil
 }

@@ -320,23 +320,29 @@ func (s *Server) recordedCosts(now time.Time) *CostPeriod {
 	return recordedPeriod(rows)
 }
 
-func recordedPeriod(rows []costhistory.Row) *CostPeriod {
-	hours := map[string]float64{}
+// recordedDays is how many hours were recorded of each day, and the days, in
+// order, of which enough were.
+func recordedDays(rows []costhistory.Row) (hours map[string]float64, days []string) {
+	hours = map[string]float64{}
 	for _, r := range rows {
 		if r.Kind == costhistory.Hours {
 			hours[r.Day] += r.Units
 		}
 	}
-	var days []string
 	for day, h := range hours {
 		if h >= minRecordedHours {
 			days = append(days, day)
 		}
 	}
+	sort.Strings(days)
+	return hours, days
+}
+
+func recordedPeriod(rows []costhistory.Row) *CostPeriod {
+	hours, days := recordedDays(rows)
 	if len(days) == 0 {
 		return nil
 	}
-	sort.Strings(days)
 	p, by := costPeriod(rows, hours, days)
 	for k, v := range by {
 		if v[0] >= 0.01 {
