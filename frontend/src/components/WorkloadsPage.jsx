@@ -13,7 +13,7 @@ import { formatCurrency } from '../lib/currency';
 import { formatCarbon } from '../lib/footprint';
 import { withRooms } from '../lib/rightsize';
 import { KEEPS_NOTE, SORTS, allWorkloads, amount, gpuText, idleText, isIdle, keepsText, meters, over, quietText, rowsOf, totals, typeName, typesOf, unitOf, withFootprint, withRecorded } from '../lib/workloads';
-import { refreshEvery } from '../lib/loading';
+import { oldNote, refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
 import { useRightsize } from '../hooks/useRightsize';
@@ -167,6 +167,7 @@ export default function WorkloadsPage({ onOpenPath }) {
         {!real && !narrowed && sum.costPerMonth > 0 && data.costPerMonth > sum.costPerMonth && (
           <p className="text-sm">The cluster costs {money(data.costPerMonth)} in all: the rest is free room on nodes and volumes no pod uses. {link('/cluster/costs', 'See the costs')}</p>
         )}
+        {oldNote(data) && <p role="status" className="text-sm text-muted-foreground">{oldNote(data)}</p>}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not refresh: {error}</p>}
         {show === 'quiet' && (
           <p className="text-sm">Each pod received at most 10 MB a day, about what health checks alone make, and hardly used the CPU. A tool opened now and then, a standby or a webhook looks the same: ask who needs it before you stop it.</p>

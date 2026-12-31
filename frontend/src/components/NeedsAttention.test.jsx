@@ -27,6 +27,13 @@ describe('NeedsAttention', () => {
     expect(onOpenPath).toHaveBeenCalledWith('/cluster/topology?node=n1');
   });
 
+  test('the last list is there at once, with its age, while a new one is made', async () => {
+    serve({ items: [item(1)], checks: [], refreshing: true, checkedAt: new Date(Date.now() - 20 * 60000).toISOString() });
+    render(<NeedsAttention onOpenPath={() => {}} />);
+    expect(await screen.findByText('item 1')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('From 20 minutes ago.');
+  });
+
   test('long evidence can be opened, and what is down is never cut', async () => {
     const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(200);
     serve({ items: [item(1, { severity: 'critical' }), item(2)], checks: [] });

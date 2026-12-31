@@ -130,6 +130,7 @@ func (s *Server) startCostSampler(ctx context.Context) {
 			if err := retry(ctx, costSampleTries, costSampleRetry, func() error { return s.sampleCosts(ctx, started) }); err != nil && ctx.Err() == nil {
 				log.Printf("cost history: this half hour is not recorded yet: %v", err)
 			}
+			s.attentionReport(ctx) // so that the Overview has one to open with
 			wait = costSampleInterval
 		}
 	}()
