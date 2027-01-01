@@ -29,17 +29,41 @@ The MCP server at `/mcp` has its own token, `MCP_AUTH_TOKEN`, and answers 404 wi
 GET /api/v1/health
 ```
 
-Check API health and service status.
+Whether the API runs. `prometheus` only says if it is set.
 
 **Response**:
 ```json
 {
   "status": "healthy",
   "service": "karpenter-optimizer",
-  "version": "0.0.1",
   "kubernetes": "connected",
-  "aws_pricing": "available",
-  "ollama": "available"
+  "prometheus": "configured"
+}
+```
+
+### Where the Numbers Come From
+
+```http
+GET /api/v1/sources
+```
+
+Whether Prometheus answers, and which of the metrics that are read from it are there. `prometheus` is `connected`, `not-answering` (with the reason in `error`) or `not-configured`. The `state` of a source is `found`, `missing`, `not-found` (right unless the cluster has what it is about, such as GPUs) or `unknown`. `historyDurable` is false when a restart loses the recorded costs.
+
+**Response**:
+```json
+{
+  "prometheus": "connected",
+  "historyDurable": true,
+  "sources": [
+    {
+      "id": "node-labels",
+      "name": "The type of nodes that are gone",
+      "from": "kube-state-metrics, with the labels of nodes",
+      "state": "missing",
+      "missing": ["kube_node_labels"],
+      "hint": "Set metricLabelsAllowlist of kube-state-metrics to nodes=[*]. ..."
+    }
+  ]
 }
 ```
 

@@ -15,6 +15,7 @@ import { SkeletonRows } from './components/ui/skeleton';
 import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
 import { StatusStrip } from './components/StatusStrip';
 import AlertsSettings from './components/AlertsSettings';
+import { SourcesSettings } from './components/SourcesSettings';
 import { cn } from './lib/utils';
 import { CurrencyContext } from './lib/currency';
 import { API_URL } from './lib/api';
@@ -406,6 +407,8 @@ function App() {
                         )}
                       </CardContent>
                     </Card>
+
+                    <SourcesSettings />
 
                     {/* LLM Configuration */}
                     <Card>

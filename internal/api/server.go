@@ -155,7 +155,10 @@ type Server struct {
 	// volumeUsage reads how full volumes are; nil without PROMETHEUS_URL.
 	volumeUsage volumeReader
 	storage     storageCache
-	costs       costsCache
+	// metrics says which metrics are there; nil without PROMETHEUS_URL.
+	metrics metricFinder
+	sources sourcesCache
+	costs   costsCache
 
 	// costHistory keeps the cost per day; costHistoryDurable is false when a
 	// restart loses it.
@@ -304,6 +307,7 @@ func NewServer(cfg *config.Config) *Server {
 		prom := usage.NewPrometheus(cfg.PrometheusURL)
 		prom.Tenant = cfg.PrometheusTenant
 		server.volumeUsage = prom
+		server.metrics = prom
 		server.usageHistory = &usageHistory{reader: prom, store: newUsageDayStore(cfg)}
 		server.traffic = &trafficHistory{reader: prom}
 		server.network = &networkHistory{reader: prom}
@@ -575,6 +579,7 @@ func (s *Server) setupRoutes() {
 		protected.GET("/savings", s.getSavings)
 		protected.GET("/savings/all", s.getAllSavings)
 		protected.GET("/storage", s.getStorage)
+		protected.GET("/sources", s.getSources)
 		protected.GET("/costs", s.getCosts)
 		protected.GET("/costs/history", s.getCostHistory)
 		protected.GET("/costs/spent", s.getCostSpent)
@@ -740,8 +745,11 @@ func (s *Server) healthCheck(c *gin.Context) {
 		health["kubernetes"] = "not configured"
 	}
 
-	// Prometheus support removed - recommendations use Kubernetes resource requests and node usage data
-	health["prometheus"] = "not supported"
+	// Only whether it is set: GET /sources says if it answers.
+	health["prometheus"] = "not configured"
+	if s.metrics != nil {
+		health["prometheus"] = "configured"
+	}
 
 	c.JSON(200, health)
 }
