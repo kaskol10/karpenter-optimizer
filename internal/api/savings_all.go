@@ -492,6 +492,7 @@ func noRoomFound(n HeldNode) bool {
 // empty when nothing known holds them.
 func stepsToFree(nodes []string, held []HeldNode) string {
 	budgets, annotated, pools, restless := map[string]bool{}, false, map[string]bool{}, map[string]bool{}
+	databases, made := map[string]bool{}, map[string]bool{}
 	for _, n := range held {
 		if !slices.Contains(nodes, n.Name) {
 			continue
@@ -499,7 +500,15 @@ func stepsToFree(nodes []string, held []HeldNode) string {
 		for _, h := range n.Holds {
 			switch {
 			case h.Kind == kubernetes.HoldBudget && h.Object != "":
-				budgets[h.Object] = true
+				namespace, _, _ := strings.Cut(h.Object, "/")
+				switch {
+				case h.Maker == nil:
+					budgets[h.Object] = true
+				case h.Maker.CloudNativePG():
+					databases[namespace+"/"+h.Maker.Name] = true
+				default:
+					made[h.Object+" in "+h.Maker.Kind+" "+h.Maker.Name] = true
+				}
 			case h.Kind == kubernetes.HoldAnnotation:
 				annotated = true
 			case h.Kind == kubernetes.HoldPolicy:
@@ -512,6 +521,12 @@ func stepsToFree(nodes []string, held []HeldNode) string {
 	var steps []string
 	if len(budgets) > 0 {
 		steps = append(steps, "Let the disruption budget of "+names(sortedKeysOf(budgets))+" allow a pod to go, with one more replica if there is only one.")
+	}
+	if len(databases) > 0 {
+		steps = append(steps, "If it may stop while its pod moves, set spec.enablePDB: false in the Cluster of CloudNativePG "+names(sortedKeysOf(databases))+": the operator puts its budget back when only that is changed, and a replica does not free the primary.")
+	}
+	if len(made) > 0 {
+		steps = append(steps, "Change the disruption budget "+names(sortedKeysOf(made))+", whose operator makes it, so that it allows a pod to go.")
 	}
 	if annotated {
 		steps = append(steps, "Take karpenter.sh/do-not-disrupt off the pods that can move, or wait for them to end.")

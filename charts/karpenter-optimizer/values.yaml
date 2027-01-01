@@ -241,6 +241,11 @@ database:
       tag: "16.4"
     database: karpenter_optimizer
     user: gateway_history
+    # A disruption budget for its only pod would keep Karpenter from ever moving
+    # the node it is on. Without one the database stops while its pod moves, and
+    # costs are recorded again after it. Operators before 1.23 do not know the
+    # setting: use true there.
+    enablePDB: false
     # Retention for per-day cost history (hours). The app purges rows older
     # than this. 720 = 30 days.
     retentionHours: 720

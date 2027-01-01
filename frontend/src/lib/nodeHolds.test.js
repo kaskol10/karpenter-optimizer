@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { groupByReason, holdLines, holdText, isStuck, totals } from './nodeHolds';
+import { groupByReason, holdLines, holdText, isStuck, makerNotes, totals } from './nodeHolds';
 
 const nodes = [
   { name: 'a', why: 'fits', costPerMonth: 50, freePerMonth: 5, holds: [] },
@@ -38,4 +38,16 @@ test('jobs that start all the time share a line', () => {
   ])).toEqual(['shop/db (for 1 pod)', message, 'Most often: ci/poll, ci/sync']);
   expect(holdLines([])).toEqual([]);
   expect(isStuck({ why: 'restless' })).toBe(true);
+});
+
+test('budgets of an operator are changed where it reads them', () => {
+  const cluster = (name) => ({ group: 'postgresql.cnpg.io', kind: 'Cluster', name });
+  const held = (object, maker) => ({ holds: [{ kind: 'budget', object, covers: 1, maker }] });
+  expect(holdText(held('shop/orders-primary', cluster('orders')).holds[0])).toBe('shop/orders-primary (for 1 pod)'); // the name says it
+  expect(holdText(held('shop/cache', { group: 'example.com', kind: 'Cache', name: 'sessions' }).holds[0])).toBe('shop/cache (for 1 pod), made by Cache sessions');
+  expect(makerNotes([held('shop/web')])).toEqual([]);
+  const notes = makerNotes([held('shop/orders-primary', cluster('orders')), held('shop/orders-primary', cluster('orders')), held('crm/db-primary', cluster('db')), held('shop/cache', { group: 'example.com', kind: 'Cache', name: 'sessions' })]);
+  expect(notes).toHaveLength(2);
+  expect(notes[0]).toMatch(/^2 of the budgets are made by CloudNativePG.*spec\.enablePDB: false/);
+  expect(notes[1]).toMatch(/^1 of the budgets is made by another operator/);
 });
