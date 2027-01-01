@@ -30,6 +30,7 @@ Karpenter Optimizer helps you optimize your Karpenter NodePool configurations by
 - 🌗 **Dark/Light Theme**: sun/moon toggle in the header (persisted, defaults to system preference, no flash on first paint) — every view, chart, and table is themed through semantic tokens
 - 🖼️ **Polished UI States**: consistent empty-state cards with retry actions, loading skeletons that avoid layout shift, and error banners with retry across every tab
 - ⌘ **Command palette** (⌘K / Ctrl+K): jump to any page, node, pod, GPU or model by typing part of its name, or type `drain <node>`, `logs <pod>` or `fit 40GiB 3`. The header also shows one status line: cluster connection, Karpenter, last refresh and firing alerts
+- 🧾 **Spend**: what each namespace and workload cost over 7, 30 or 90 days, a month or a day, filtered by namespace or a regular expression, with nodes, volumes, load balancers and internet traffic, and as CSV. No DaemonSet. See [What the cluster costs](docs/costs.md)
 - 💰 **Costs**: where a month of the cluster goes, by namespace and workload: what is really used, what is requested and not used, the free room on nodes and the volumes no pod uses. The same map for the estimated footprint. What changed since the days before, and which workloads moved it
 - 📏 **Requests**: what each workload requests next to what it used over up to 7 days, a request that would fit, and the nodes that could go with it (needs Prometheus)
 - 💾 **Storage**: what the cluster's volumes cost, how much of them holds data and which ones no pod uses. EBS list prices need no AWS key; how full a volume is comes from Prometheus (optional)
@@ -154,7 +155,7 @@ We welcome community input! If you have ideas or feature requests, please:
 
 ### Prerequisites
 
-- Kubernetes cluster with Karpenter installed
+- A Kubernetes cluster. Recommendations and disruptions need Karpenter; costs, storage, right-sizing and the rest work without it
 - kubectl configured with cluster access
 - (Optional) Ollama instance for AI-powered explanations
 - (Optional) IRSA (IAM Roles for Service Accounts) configured for EKS clusters (recommended)
@@ -195,7 +196,7 @@ helm install ... --set database.existingSecret=optimizer-postgres
 
 To upgrade, pass your values file again, or `--reset-then-reuse-values` (Helm 3.14 or later). Not `--reuse-values`: it keeps the images of the old release and fails when the new one has more settings.
 
-`usage.prometheusUrl` is optional, but what is really used, right-sizing, traffic and its cost come from Prometheus. How long the costs are kept: `costHistory.retention` and `costHistory.retentionSize`.
+`usage.prometheusUrl` is optional, but what is really used, right-sizing, traffic and its cost come from Prometheus. How long the costs are kept: `costHistory.retention` and `costHistory.retentionSize`. How the amounts are made and which metrics they need: [What the cluster costs](docs/costs.md).
 
 ### Using Docker
 
@@ -254,7 +255,7 @@ The API will be available at `http://localhost:8080` and the frontend at `http:/
 - `FOOTPRINT_ESTIMATE_GRID_URL`: Energy-Charts API with the electricity generated per source (default: `https://api.energy-charts.info`). Only a country code and dates are sent
 - `SERVING_HISTORY_DSN`: Postgres DSN for durable serving-history samples (optional). Empty = in-memory only (trend windows capped at `HISTORY_WINDOW_HOURS`). When set, the Serving tab's trend selector gains a **7d** option and history survives restarts. Reuses the gateway's `GATEWAY_HISTORY_DB_*` parts when no explicit DSN is set, so both histories can share one CNPG instance
 - `SERVING_HISTORY_RETENTION_HOURS`: how long to keep durable serving samples (default: 168 = 7 days)
-- `PRICING_PROVIDER`: whose list prices nodes are costed with, `aws` (default) or `scaleway`. For Scaleway Kapsule, set `SCALEWAY_ZONE` to the zone of the nodes (default `fr-par-1`; fr-par-3 costs more than the others). The public catalogue at `api.scaleway.com` is read once a day; no key is needed and nothing about the cluster is sent. Costs are in EUR and `SPOT_MARKET_URL` is ignored. Only costs are covered: instance type recommendations are for EC2. Chart values `config.pricing.*`
+- `PRICING_PROVIDER`: whose list prices nodes are costed with, `aws` (default) or `scaleway`. For Scaleway Kapsule, set `SCALEWAY_ZONE` to the zone of the nodes (default `fr-par-1`; fr-par-3 costs more than the others). The public catalogue at `api.scaleway.com` is read every 4 hours; no key is needed and nothing about the cluster is sent. Costs are in EUR and `SPOT_MARKET_URL` is ignored. Only costs are covered: instance type recommendations are for EC2. Chart values `config.pricing.*`
 - `PLACEMENT_HISTORY_HOURS`: how much placement history the Topology time travel keeps (default 24, max 72, `0` turns the sampler off). In memory, and also in Postgres when a database is configured, so it survives restarts
 - `PLACEMENT_HISTORY_DSN`: Postgres for the placement history. Optional: without it the serving-history DSN is used, then the gateway's (the chart's `database.enabled: true` covers all three)
 - `PLACEMENT_HISTORY_INTERVAL_SECS`: how often placement is sampled (default 120, minimum 30). Each sample lists every node and pod once, like opening the Topology tab
@@ -271,6 +272,7 @@ The API will be available at `http://localhost:8080` and the frontend at `http:/
 
 - [Quick Start Guide](QUICKSTART.md) - Get started in minutes
 - [Deployment Guide](docs/deployment.md) - Detailed deployment instructions
+- [What the cluster costs](docs/costs.md) - Costs by namespace and workload: what to set up, how they are made, what is not in them
 - [IRSA Setup Guide](docs/irsa-setup.md) - Configure IAM Roles for Service Accounts (EKS)
 - [Architecture Documentation](docs/architecture.md) - System architecture details
 - [API Reference](docs/api-reference.md) - Complete API documentation

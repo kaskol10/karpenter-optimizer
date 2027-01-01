@@ -1,0 +1,84 @@
+# What the cluster costs, by namespace and workload
+
+This page is for whoever wants to answer "what did this namespace cost in the last 30 days?" with Karpenter Optimizer, also instead of another cost tool: what to set up, how each amount is made, and what is not in it.
+
+It runs as one Deployment, with a small Postgres for the history. There is no DaemonSet: what pods use and send is read from a Prometheus that you have already.
+
+## Set up
+
+1. **A database**, so that a restart does not lose the days: `database.enabled=true` with the CloudNativePG operator, or `database.existingSecret` for one of yours.
+2. **Prometheus**: `usage.prometheusUrl`. Without it there are costs, but no traffic, and what is really used only as far as metrics-server knows it. See [which metrics](#metrics).
+3. **The price list**: AWS is the default and needs `config.aws.region`. For Scaleway, set `config.pricing.provider=scaleway` and `config.pricing.scalewayZone`. Other clouds have no price list yet.
+4. **Spot prices**, if you use Spot: set `spotMarket.url`. Without it a Spot node is counted at 40% of its on-demand price, which can be far off, and the Costs page says so.
+
+```yaml
+# values.yaml
+database:
+  enabled: true
+usage:
+  prometheusUrl: http://prometheus-operated.monitoring:9090
+config:
+  aws:
+    region: eu-west-1
+costHistory:
+  retention: 400d      # as in Prometheus: by time,
+  retentionSize: 1GB   # by size, or whichever is first
+```
+
+**The history starts when you install it.** Costs are recorded every half hour and nothing is filled in for the days before, so if you replace another tool, let both run until this one has the 7 or 30 days that you look at.
+
+## Ask
+
+| | Where |
+|---|---|
+| A namespace, over 7, 30 or 90 days, a month or a day | **Cluster → Spend** |
+| Workloads by a regular expression, such as `^web\|worker$` or `shop/.*` | the search box on Spend. It looks at the name of the workload and at `namespace/name`, upper and lower case alike |
+| What a team cost in all, its part of the free room included | "Share the free room on nodes" on Spend |
+| A spreadsheet, with a line per day and workload | the CSV button on Spend |
+| The same from a script | `GET /api/v1/costs/spent?days=30&namespace=shop&find=worker&share=free&format=csv` |
+| The same from an AI assistant | `explain_costs` of the [MCP server](../README.md#connect-an-ai-assistant-mcp) |
+| What a month costs at today's size, and how much of it is really used | **Cluster → Costs** |
+| What to do about it | **Optimize → Savings** and **Requests** |
+
+Pods count under their workload: for the pod `web-7d9c5-x2x4z`, look for `web`. There is no filter by label.
+
+## How each amount is made
+
+| Amount | How | Goes to |
+|---|---|---|
+| Nodes | Price of an hour × the hours the node was there | Its pods. Each holds what it requests, or what it uses when that is more, as a share of the CPU and memory that pods can have; half of the price goes by each. On a GPU node all of it goes to the pods that hold the GPUs |
+| Free room on nodes | What is left of each node | A line of its own by NodePool, or to the workloads that were on that NodePool or node group when it is shared |
+| Volumes | Size × price of the type | The workloads that mount them, or the namespace when no pod does |
+| Load balancers | Price of an hour, without traffic | The Service or Ingress that asked for it. Ingresses that share an ALB pay the same part each |
+| Internet traffic | GB that a route answered × price of a GB | The HTTPRoute or Ingress. Only for the gateways below |
+
+Prices are public list prices, so no cloud key is needed for the amounts.
+
+### Traffic
+
+What pods send is measured, but the metrics do not say where it went. So traffic only has a cost where a gateway says what it answered to the internet: **Envoy Gateway** and **ingress-nginx**. For pods right behind an ALB or NLB, and for traffic between zones, the Costs page shows the most that it can be, outside of every total. The Scaleway price list has no price for traffic.
+
+### Metrics
+
+| Metric | From | For |
+|---|---|---|
+| `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes` | kubelet (cAdvisor) | what pods really use |
+| `container_network_transmit_bytes_total`, `container_network_receive_bytes_total` | kubelet (cAdvisor) | what pods send and get |
+| `kubelet_volume_stats_used_bytes`, `kubelet_volume_stats_capacity_bytes` | kubelet | how full volumes are |
+| `nginx_ingress_controller_response_size_sum` | ingress-nginx, with its metrics on | internet traffic of each Ingress |
+| `envoy_cluster_upstream_cx_rx_bytes_total` | the proxies of Envoy Gateway | internet traffic of each HTTPRoute |
+| `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED` | DCGM exporter | how much GPUs work |
+
+The first three rows are there with the usual kube-prometheus-stack. To see if the traffic of a gateway is there, look for its metric in Prometheus: a gateway that nobody scrapes looks the same as one without traffic.
+
+## What is not in it
+
+It is an estimate to compare namespaces, workloads and days, not the bill:
+
+- discounts: Savings Plans, reserved instances, credits and prices agreed with the provider
+- the control plane, NAT gateways, snapshots, public IPv4 addresses and the capacity units (LCU) of load balancers
+- traffic between zones, and internet traffic that no gateway above measures
+- anything outside of the cluster, such as managed databases or buckets
+- other clusters: each one has its own installation
+
+Hours that were not recorded are left out and the page says how many there are: the real cost is then higher. Days are UTC.
