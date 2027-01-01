@@ -161,7 +161,7 @@ export default function RequestsPage() {
   if (data.loading) {
     // One quiet day would suggest too little: wait for all of them.
     return (
-      <EmptyState icon={Scaling} title="Reading what the workloads used" hint={`Prometheus is asked for one day at a time, up to 7, which takes a few minutes the first time. ${data.days > 0 ? `${days(data.days)} read so far.` : ''}`} />
+      <EmptyState icon={Scaling} title="Reading what the workloads used" hint={`Prometheus is asked for one day at a time, and the last 7 come first, which takes a few minutes. ${data.days > 0 ? `${days(data.days)} read so far.` : ''}`} />
     );
   }
   if (!(data.days > 0) && data.workloads.length === 0) {
