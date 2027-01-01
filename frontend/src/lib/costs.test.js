@@ -220,3 +220,11 @@ describe('recorded days without load balancers', () => {
     expect(countedText(data, { holders: [{ kind: 'balancers' }] })).toBe('nodes, volumes and load balancers');
   });
 });
+
+test('the free room of the last days is by NodePool or node group', async () => {
+  const { recordedCosts: recorded, tilesOf: tiles } = await import('./costs');
+  const past = recorded({ recorded: { costPerMonth: 9, holders: [{ kind: 'free', name: 'group/gpu', costPerMonth: 5 }, { kind: 'free', name: 'gpu', costPerMonth: 3 }, { kind: 'free', costPerMonth: 1 }] } });
+  const drawn = tiles(past, '');
+  expect(drawn.map((t) => [t.short, t.label])).toEqual([['gpu', 'Free room, node group gpu'], ['gpu', 'Free room, gpu'], ['no NodePool', 'Free room, nodes without a NodePool']]);
+  expect(new Set(drawn.map((t) => t.id)).size).toBe(3);
+});

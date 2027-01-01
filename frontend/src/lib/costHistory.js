@@ -2,8 +2,14 @@
 
 const UNITS = { workload: ['pod', 'pods'], free: ['node', 'nodes'], volumes: ['volume', 'volumes'], balancers: ['load balancer', 'load balancers'], internet: ['GB a day', 'GB a day'] };
 
+// roomOf is the NodePool or node group that free room is of, as the history
+// names it: "general" or "group/general".
+export const roomOf = (name = '') => (name.startsWith('group/') ? { nodePool: '', nodeGroup: name.slice(6) } : { nodePool: name });
+
+const roomName = ({ nodePool, nodeGroup }) => nodePool || (nodeGroup ? `node group ${nodeGroup}` : 'nodes without a NodePool');
+
 export function moveName(m) {
-  if (m.kind === 'free') return `Free room, ${m.name || 'nodes without a NodePool'}`;
+  if (m.kind === 'free') return `Free room, ${roomName(roomOf(m.name))}`;
   if (m.kind === 'volumes') return 'Volumes no pod uses';
   if (m.kind === 'balancers') return `Load balancer, ${m.name}`;
   if (m.kind === 'internet') return `Internet traffic, ${m.name}`;

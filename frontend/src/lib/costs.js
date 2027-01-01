@@ -1,6 +1,6 @@
 // Helpers for the Costs page (GET /costs): a month of the cluster, by who
 // holds it and what it pays for.
-import { range } from './costHistory';
+import { range, roomOf } from './costHistory';
 import { busyText, poolLabel } from './nodes';
 import { findsWorkload, finder } from './find';
 
@@ -152,7 +152,7 @@ export function recordedCosts({ recorded: r }) {
   const byName = new Map();
   const freeRoom = [];
   r.holders.forEach((h) => {
-    if (h.kind === 'free') freeRoom.push({ nodePool: h.name || '', costPerMonth: h.costPerMonth });
+    if (h.kind === 'free') freeRoom.push({ ...roomOf(h.name), costPerMonth: h.costPerMonth });
     else if (h.kind === 'unsplit') freeRoom.push({ nodePool: '', label: 'Nodes of unknown size', costPerMonth: h.costPerMonth });
     else {
       const name = h.namespace || '';

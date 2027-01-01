@@ -71,8 +71,10 @@ type CostPeriod struct {
 // CostHolder is a workload, free room or unused volumes, and what it cost over
 // several days with the hours it was not there.
 type CostHolder struct {
-	Kind         string  `json:"kind"` // workload, free, volumes, unsplit
-	Namespace    string  `json:"namespace,omitempty"`
+	Kind      string `json:"kind"` // workload, free, volumes, unsplit
+	Namespace string `json:"namespace,omitempty"`
+	// Name of free room is its NodePool, or "group/" and the node group of the
+	// provider; empty when the days did not say it.
 	Name         string  `json:"name,omitempty"`
 	CostPerMonth float64 `json:"costPerMonth"`
 }
@@ -376,6 +378,7 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 	if len(days) == 0 {
 		return nil
 	}
+	rows = splitFree(rows)
 	rows, left := lateRates(rows, hours, days)
 	p, by := costPeriod(rows, hours, days)
 	p.LeftOut = left

@@ -93,6 +93,8 @@ func (s *CostSpent) compare(rows, oldRows []costhistory.Row, f spentFilter, now 
 		}
 	}
 	scale := s.RecordedHours / was.RecordedHours
+	// Days that do not say the node groups have their free room in one row.
+	groups := sharedAlike(oldRows, rows)
 	then := map[moveKey]SpentRow{}
 	for _, r := range was.Rows {
 		r.Cost *= scale
@@ -107,13 +109,16 @@ func (s *CostSpent) compare(rows, oldRows []costhistory.Row, f spentFilter, now 
 			b.Now -= r.Cost
 			continue
 		}
+		if !groups && isGroupRoom(r.Kind, r.Name) {
+			continue
+		}
 		k := moveKey{r.Kind, r.Namespace, r.Name}
 		cost := then[k].Cost
 		r.Before = &cost
 		delete(then, k)
 	}
 	for _, r := range was.Rows { // in order, the most expensive first
-		if r, ok := then[moveKey{r.Kind, r.Namespace, r.Name}]; ok {
+		if r, ok := then[moveKey{r.Kind, r.Namespace, r.Name}]; ok && (groups || !isGroupRoom(r.Kind, r.Name)) {
 			b.Gone = append(b.Gone, r)
 		}
 	}

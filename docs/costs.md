@@ -68,7 +68,7 @@ Pods count under their workload: for the pod `web-7d9c5-x2x4z`, look for `web`. 
 | Amount | How | Goes to |
 |---|---|---|
 | Nodes | Price of an hour × the hours the node was there | Its pods. Each holds what it requests, or what it uses when that is more, as a share of the CPU and memory that pods can have; half of the price goes by each. On a GPU node all of it goes to the pods that hold the GPUs |
-| Free room on nodes | What is left of each node | A line of its own by NodePool, or to the workloads that were on that NodePool or node group when it is shared |
+| Free room on nodes | What is left of each node | A line of its own by NodePool or node group, or to the workloads that were on that NodePool or node group when it is shared |
 | Volumes | Size × price of the type | The workloads that mount them, or the namespace when no pod does |
 | Load balancers | Price of an hour, without traffic | The Service or Ingress that asked for it. Ingresses that share an ALB pay the same part each |
 | Internet traffic | GB that a route answered × price of a GB | The HTTPRoute or Ingress. Only for the gateways below |
