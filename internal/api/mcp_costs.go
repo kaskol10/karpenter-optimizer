@@ -83,6 +83,7 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 	}
 	spent := s.spent(rows, filter, now, period)
 	spent.FreeShared = in.ShareFree
+	s.addBefore(spent, rows, filter, now, period, strings.TrimSpace(in.Month) != "")
 	return spentText(spent, strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
 }
 

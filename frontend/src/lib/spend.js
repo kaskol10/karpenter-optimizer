@@ -76,6 +76,64 @@ export function sharedNote(data) {
   return `Free room is shared inside each NodePool or node group, day by day. DaemonSets take no part of it. A pool with nothing else is shared over the whole cluster.${before}`;
 }
 
+const KIND_NAMES = { balancers: 'load balancers', internet: 'internet traffic' };
+
+// beforeNote compares with the period before; beforeText in
+// internal/api/spent_before.go.
+export function beforeNote(data, money) {
+  const b = data.before;
+  if (!b) return '';
+  const when = `${b.from === b.to ? 'on' : 'from'} ${range(b)}`;
+  const diff = b.now - b.cost;
+  const size = Math.abs(diff);
+  let text;
+  if (b.cost < 0.005) text = `It had no cost ${when}.`;
+  else if (size < 0.005 || size < b.cost / 100) text = `About the same as ${when}.`;
+  else text = `${money(size)} (${Math.round((size / b.cost) * 100)}%) ${diff > 0 ? 'more' : 'less'} than ${when}, for the same number of hours.`;
+  if (b.leftOut?.length > 0) text += ` Compared without ${b.leftOut.map((k) => KIND_NAMES[k] || k).join(' and ')}, not recorded then.`;
+  if (b.filled) text += ' Some or all of that was worked out from Prometheus.';
+  if (b.prices?.length > 0) text += ` List prices changed in between, which counts where it runs on them: ${b.prices.slice(0, 3).map((p) => `${p.what === 'balancer' ? 'load balancer ' : ''}${p.type} (${p.after > p.before ? '+' : '-'}${Math.round(Math.abs(p.after / p.before - 1) * 100)}%)`).join(', ')}.`;
+  return text;
+}
+
+// changeText is how much more or less a row cost than in the period before, or
+// '' when that is nothing to speak of.
+export function changeText({ now, before }, money) {
+  if (before === undefined || now === undefined) return '';
+  const diff = now - before;
+  if (Math.abs(diff) < 0.01 || Math.abs(diff) < before / 100) return '';
+  return before < 0.005 ? 'new' : `${money(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}`;
+}
+
+// goneText names what had a cost in the period before and has none now.
+const GONE = 5;
+export function goneText(groups, money) {
+  const gone = groups.filter((g) => g.before >= 0.01);
+  if (gone.length === 0) return '';
+  const rest = gone.slice(GONE);
+  const more = rest.length > 0 ? `, and ${rest.length} more for ${money(rest.reduce((sum, g) => sum + g.before, 0))}` : '';
+  return `Without a cost now: ${gone.slice(0, GONE).map((g) => `${g.name} (${money(g.before)} before)`).join(', ')}${more}.`;
+}
+
+// goneGroups is what rows do not have any more, by namespace or by workload.
+export function goneGroups(data, byNs) {
+  const gone = (data.before?.gone || []).map((r) => ({ key: byNs ? r.namespace || `${r.kind}/${r.name || ''}` : `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: (byNs && r.namespace) || moveName(r), before: r.cost }));
+  const groups = new Map();
+  gone.forEach((g) => groups.set(g.key, { ...g, before: (groups.get(g.key)?.before || 0) + g.before }));
+  return groups;
+}
+
+// withBefore adds to the groups what they cost in the period before.
+export function withBefore(groups, data, byNs) {
+  const gone = goneGroups(data, byNs);
+  const rows = groups.map((g) => {
+    const more = gone.get(g.key);
+    gone.delete(g.key);
+    return more && g.before !== undefined ? { ...g, before: g.before + more.before } : g;
+  });
+  return { rows, gone: [...gone.values()].sort((a, b) => b.before - a.before) };
+}
+
 // byNamespace adds the rows up by namespace; what has none keeps its own name.
 export function byNamespace(rows) {
   const groups = new Map();
@@ -85,13 +143,17 @@ export function byNamespace(rows) {
     const g = groups.get(key);
     g.cost += r.cost;
     g.parts = addParts(g.parts, partsOf(r));
+    if (r.before !== undefined) {
+      g.now = (g.now || 0) + r.cost;
+      g.before = (g.before || 0) + r.before;
+    }
     if (r.kind === 'workload') g.workloads += 1;
   });
   return [...groups.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name));
 }
 
 // byWorkload keeps the rows, with a name for each.
-export const byWorkload = (rows) => rows.map((r) => ({ ...r, key: `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: moveName(r), parts: partsOf(r) }));
+export const byWorkload = (rows) => rows.map((r) => ({ ...r, now: r.before === undefined ? undefined : r.cost, key: `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: moveName(r), parts: partsOf(r) }));
 
 export const share = (part, whole) => {
   const p = (part / whole) * 100;

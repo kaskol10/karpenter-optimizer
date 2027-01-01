@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, byNamespace, byWorkload, filledNote, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, volumesNote } from '../lib/spend';
+import { PERIODS, beforeNote, byNamespace, byWorkload, changeText, filledNote, goneText, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, volumesNote, withBefore } from '../lib/spend';
 import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -130,7 +130,7 @@ export default function SpendPage() {
   const money = (v) => formatCurrency(v, data.currency);
   const narrowed = Boolean(namespace || wanted);
   const group = by || (narrowed ? 'workload' : 'namespace');
-  const rows = group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows);
+  const { rows, gone } = withBefore(group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows), data, group === 'namespace');
   const parts = spendParts(data.rows);
   const max = Math.max(...rows.map((r) => r.cost), 0.0001);
   const months = monthsKept(data, month);
@@ -142,6 +142,7 @@ export default function SpendPage() {
       <Card>
         <CardHeader className="pb-3">
           <CardTitle>{headline(data, money, data.asked)}</CardTitle>
+          {beforeNote(data, money) && <p className="text-sm">{beforeNote(data, money)}</p>}
           <p className="text-sm text-muted-foreground">
             {shareNote(data, money)} What it cost{data.running && ', today so far included'}, not a rate per month. Days are UTC.
           </p>
@@ -220,7 +221,7 @@ export default function SpendPage() {
                 </div>
                 <p className="text-right font-medium tabular-nums">
                   {r.cost < 0.005 ? `under ${money(0.01)}` : money(r.cost)}
-                  <span className="block text-xs font-normal text-muted-foreground">{share(r.cost, data.cost)}</span>
+                  <span className="block text-xs font-normal text-muted-foreground">{share(r.cost, data.cost)}{changeText(r, money) && `, ${changeText(r, money)}`}</span>
                 </p>
                 <div className="col-span-2 h-2" aria-hidden="true">
                   <span className="flex h-full min-w-[2px] gap-px" style={{ width: `${(r.cost / max) * 100}%` }}>
@@ -230,6 +231,7 @@ export default function SpendPage() {
               </li>
             ))}
           </ul>
+          {goneText(gone, money) && <p className="mt-2 break-words text-xs text-muted-foreground">{goneText(gone, money)}</p>}
           {!showAll && rows.length > LIST && (
             <button type="button" className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setShowAll(true)}>Show all {rows.length}</button>
           )}

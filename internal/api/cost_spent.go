@@ -50,6 +50,9 @@ type SpentRow struct {
 	// FreeCost is the part of Cost, of a workload, that is its share of the free
 	// room on nodes. Only when that was asked for.
 	FreeCost float64 `json:"freeCost,omitempty"`
+	// Before is what it cost in the period before, for as many hours; 0 when it
+	// was not there. nil when that is not compared.
+	Before *float64 `json:"before,omitempty"`
 }
 
 // CostSpent is what the recorded hours of the last days cost: money, not a rate
@@ -83,6 +86,8 @@ type CostSpent struct {
 	LateFrom map[string]string `json:"lateFrom,omitempty"`
 	// FreeShared is true when the free room is in the costs of the workloads.
 	FreeShared bool `json:"freeShared,omitempty"`
+	// Before is the period before, nil when not enough of it was recorded.
+	Before *SpentBefore `json:"before,omitempty"`
 	// Namespaces is all that had a cost in those days, to choose from.
 	Namespaces []string `json:"namespaces"`
 	// Durable is false when a restart loses the history.
@@ -279,7 +284,7 @@ func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 
 // getCostSpent godoc
 // @Summary      What some days cost, by namespace and workload
-// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. A day with filled was before this was installed, and worked out from Prometheus. Pods count under their workload. With format=csv there is one line per day and workload.
+// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. A day with filled was before this was installed, and worked out from Prometheus. Pods count under their workload. before is the same of the period before, as long as this one, when enough of both was recorded. With format=csv there is one line per day and workload.
 // @Tags         cluster
 // @Produce      json
 // @Produce      text/csv
@@ -335,6 +340,7 @@ func (s *Server) getCostSpent(c *gin.Context) {
 	}
 	spent := s.spent(rows, filter, now, period)
 	spent.FreeShared = share != ""
+	s.addBefore(spent, rows, filter, now, period, c.Query("month") != "")
 	c.JSON(200, spent)
 }
 
@@ -536,6 +542,7 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 			fmt.Fprintf(&b, "The history only keeps %s (COST_HISTORY_RETENTION).\n", count(s.RetentionDays, "day"))
 		}
 	}
+	b.WriteString(s.beforeText(money))
 	b.WriteString(s.filledText())
 	if len(s.Rows) == 0 {
 		b.WriteString("Nothing with a cost matches in those days.\n")

@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
 import SpendPage from './SpendPage';
-import { sharedNote } from '../lib/spend';
+import { beforeNote, sharedNote } from '../lib/spend';
 
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
 
@@ -47,6 +47,37 @@ describe('SpendPage', () => {
     expect(screen.getByText(/^Jan 5 to Jan 6: before this was installed/)).toHaveTextContent('at the prices of the day it was installed');
     expect(screen.getByText(/Only 50 of these 60 hours have a cost/)).toBeInTheDocument();
     expect(screen.getByText(/Outlined: worked out from Prometheus/)).toBeInTheDocument();
+  });
+
+  test('more or less than the period before, in all and for each', async () => {
+    const before = { from: '2026-01-02', to: '2026-01-04', cost: 16, now: 20, leftOut: ['balancers'], prices: [{ what: 'on-demand', type: 'm5.large', before: 1, after: 1.25 }],
+      gone: [{ kind: 'workload', namespace: 'shop', name: 'old', cost: 2 }, { kind: 'workload', namespace: 'tests', name: 'load', cost: 3 }] };
+    const rows = [
+      { kind: 'workload', namespace: 'shop', name: 'web', cost: 12, units: 2, before: 5 },
+      { kind: 'workload', namespace: 'shop', name: 'same', cost: 4, units: 1, before: 4.01 },
+      { kind: 'workload', namespace: 'search', name: 'index', cost: 4, units: 1, before: 0 },
+      { kind: 'balancers', namespace: 'shop', name: 'web', cost: 1, units: 1 },
+    ];
+    axios.get.mockResolvedValue({ data: { ...data, rows, before } });
+    render(<SpendPage />);
+    expect(await screen.findByText(/^\$4\.00 \(25%\) more than from Jan 2 to Jan 4, for the same number of hours\./)).toHaveTextContent('Compared without load balancers, not recorded then. List prices changed in between, which counts where it runs on them: m5.large (+25%).');
+    // shop: 16 without its load balancer, against 5 + 4.01 and the 2 of what is gone.
+    expect(items()[0]).toMatch(/^shop2 workloads.*81%, \$4\.99 more$/);
+    expect(items()[1]).toMatch(/19%, new$/);
+    expect(screen.getByText('Without a cost now: tests ($3.00 before).')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Workload' }));
+    expect(items()[0]).toMatch(/\$7\.00 more$/);
+    expect(items()[1]).toMatch(/19%$/);
+    expect(screen.getByText('Without a cost now: load ($3.00 before), old ($2.00 before).')).toBeInTheDocument();
+  });
+
+  test('the same, less or nothing before', () => {
+    const money = (v) => `$${v}`;
+    const b = { from: '2026-01-04', to: '2026-01-04' };
+    expect(beforeNote({ before: { ...b, cost: 10, now: 10.05 } }, money)).toBe('About the same as on Jan 4.');
+    expect(beforeNote({ before: { ...b, cost: 10, now: 5, filled: true } }, money)).toMatch(/^\$5 \(50%\) less than on Jan 4, .*worked out from Prometheus/);
+    expect(beforeNote({ before: { ...b, cost: 0, now: 5 } }, money)).toBe('It had no cost on Jan 4.');
+    expect(beforeNote({}, money)).toBe('');
   });
 
   test('free room can be shared, so that namespaces add up to the cluster', async () => {
