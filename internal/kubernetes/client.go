@@ -1907,11 +1907,11 @@ type ResourceInfo struct {
 }
 
 // GetNodeDisruptions retrieves current/live node disruptions based on node state
-// This checks nodes that are currently marked for deletion or disruption, not historical events
-// It specifically looks for FailedDraining events to identify blocked disruptions
-func (c *Client) GetNodeDisruptions(ctx context.Context, sinceHours int) ([]NodeDisruptionInfo, error) {
+// This checks nodes that are currently marked for deletion or disruption, not the ones that
+// are gone: see GetRecentNodeDeletions. It specifically looks for FailedDraining events to
+// identify blocked disruptions
+func (c *Client) GetNodeDisruptions(ctx context.Context) ([]NodeDisruptionInfo, error) {
 	var disruptions []NodeDisruptionInfo
-	now := time.Now()
 
 	// Collect the set of live nodes to analyze: nodes with FailedDraining
 	// events and nodes marked for deletion.
@@ -2120,87 +2120,6 @@ func (c *Client) GetNodeDisruptions(ctx context.Context, sinceHours int) ([]Node
 		c.checkBlockingConstraints(disruption, podsByNode[node.Name], pdbs.Items)
 
 		disruptions = append(disruptions, *disruption)
-	}
-
-	// Also check for recent Karpenter events to catch nodes that might have been disrupted
-	// but are no longer in the cluster (already deleted)
-	events, err := c.clientset.CoreV1().Events("").List(ctx, metav1.ListOptions{
-		FieldSelector: "involvedObject.kind=Node",
-	})
-	if err == nil {
-		// Calculate time window for events (to catch recently deleted nodes)
-		sinceTime := metav1.NewTime(now.Add(-time.Duration(sinceHours) * time.Hour))
-
-		// Track nodes we've already seen
-		seenNodes := make(map[string]bool)
-		for _, d := range disruptions {
-			seenNodes[d.NodeName] = true
-		}
-
-		// Look for Karpenter disruption events for nodes we haven't seen yet.
-		// Group by node so a node with several events yields one entry with a
-		// real event count.
-		eventsByNode := make(map[string][]corev1.Event)
-		for _, event := range events.Items {
-			if event.FirstTimestamp.Before(&sinceTime) {
-				continue
-			}
-
-			// Check if this is a Karpenter disruption event
-			isKarpenterEvent := event.Source.Component == "karpenter" ||
-				strings.Contains(event.Source.Component, "karpenter") ||
-				strings.Contains(event.Reason, "Terminating") ||
-				strings.Contains(event.Reason, "Disrupting") ||
-				strings.Contains(event.Reason, "Consolidating")
-			if !isKarpenterEvent {
-				continue
-			}
-
-			nodeName := event.InvolvedObject.Name
-			if nodeName == "" || seenNodes[nodeName] {
-				continue
-			}
-			eventsByNode[nodeName] = append(eventsByNode[nodeName], event)
-		}
-
-		for nodeName, events := range eventsByNode {
-			// Check if node still exists
-			_, err := c.clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
-			if err == nil {
-				continue // Node exists - handled (or not) by the live pass
-			}
-
-			// Node was deleted - this is a completed disruption.
-			sort.Slice(events, func(i, j int) bool {
-				return events[i].LastTimestamp.After(events[j].LastTimestamp.Time)
-			})
-			latest := events[0]
-			reason := latest.Reason
-			message := latest.Message
-
-			// Extract disruption reason from event message if available
-			messageLower := strings.ToLower(message)
-			if strings.Contains(messageLower, "consolidat") {
-				reason = "Consolidation"
-			} else if strings.Contains(messageLower, "expir") || strings.Contains(messageLower, "drift") {
-				reason = "Expiration"
-			} else if strings.Contains(messageLower, "terminat") || strings.Contains(messageLower, "delet") {
-				reason = "Termination"
-			}
-
-			disruption := &NodeDisruptionInfo{
-				NodeName:        nodeName,
-				Reason:          reason,
-				Message:         message,
-				FirstSeen:       events[len(events)-1].FirstTimestamp.Format(time.RFC3339),
-				LastSeen:        latest.LastTimestamp.Format(time.RFC3339),
-				EventCount:      len(events),
-				Labels:          make(map[string]string),
-				Annotations:     make(map[string]string),
-				NodeStillExists: false,
-			}
-			disruptions = append(disruptions, *disruption)
-		}
 	}
 
 	// Sort: blocked disruptions first, then by deletion timestamp (most recent first)
@@ -2628,30 +2547,6 @@ func parseTime(timeStr string) time.Time {
 		return time.Time{}
 	}
 	return t
-}
-
-// GetRecentNodeDeletions gets information about nodes that were recently deleted
-func (c *Client) GetRecentNodeDeletions(ctx context.Context, sinceHours int) ([]NodeDisruptionInfo, error) {
-	// Get disruption events (which include node deletions)
-	disruptions, err := c.GetNodeDisruptions(ctx, sinceHours)
-	if err != nil {
-		return nil, err
-	}
-
-	// Filter for actual deletions/terminations
-	var deletions []NodeDisruptionInfo
-	for _, disruption := range disruptions {
-		// Check if this is a deletion event
-		if strings.Contains(strings.ToLower(disruption.Reason), "terminat") ||
-			strings.Contains(strings.ToLower(disruption.Reason), "delet") ||
-			strings.Contains(strings.ToLower(disruption.Message), "terminat") ||
-			strings.Contains(strings.ToLower(disruption.Message), "delet") ||
-			strings.Contains(strings.ToLower(disruption.Message), "remov") {
-			deletions = append(deletions, disruption)
-		}
-	}
-
-	return deletions, nil
 }
 
 // LLMPodInfo identifies an LLM serving pod (vLLM/sglang) that can be probed

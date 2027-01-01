@@ -386,20 +386,33 @@ over a week old.
 GET /api/v1/disruptions
 ```
 
-Get node disruption information (on-demand nodes only).
+Nodes that are being removed now: marked for deletion, or that Karpenter failed to drain.
 
 **Response**:
 ```json
-[
-  {
-    "nodeName": "node-1",
-    "nodePool": "general-pool",
-    "disruptionReason": "FailedDraining",
-    "blocked": true,
-    "blockedReason": "Pod has PDB"
-  }
-]
+{
+  "count": 1,
+  "disruptions": [
+    {
+      "nodeName": "node-1",
+      "nodePool": "general-pool",
+      "reason": "FailedDraining",
+      "isBlocked": true,
+      "blockingReason": "Blocked by 1 PDB(s)",
+      "nodeStillExists": true
+    }
+  ],
+  "summary": { "blockedCount": 1, "activeCount": 0 }
+}
 ```
+
+### Get Nodes That Left
+
+```http
+GET /api/v1/disruptions/recent?hours=24
+```
+
+Nodes that are gone, the latest first, and why: `reason` is Karpenter's word, such as `Empty`, `Underutilized`, `Drifted` or `SpotInterrupted`, and empty when no event says it. Read from events, which Kubernetes often keeps for an hour only.
 
 ### Get What Holds Nodes
 

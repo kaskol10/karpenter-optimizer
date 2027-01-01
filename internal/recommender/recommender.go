@@ -345,7 +345,7 @@ func (r *Recommender) GenerateRecommendationsFromClusterSummary(clusterCPUUsed, 
 		progressCallback("Analyzing node disruptions...", 10.0)
 	}
 	disruptionCtx, disruptionCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	disruptions, err := r.k8sClient.GetNodeDisruptions(disruptionCtx, 168) // Last 7 days
+	disruptions, err := r.k8sClient.GetNodeDisruptions(disruptionCtx)
 	disruptionCancel()
 	if err != nil {
 		disruptions = []kubernetes.NodeDisruptionInfo{} // Use empty list if fetch fails
@@ -1044,11 +1044,10 @@ func (r *Recommender) GenerateClusterRecommendations() ([]NodePoolRecommendation
 
 	// Get disruption data to inform recommendations
 	// This returns live disruptions (nodes currently marked for deletion)
-	// The hours parameter is only used for historical events of already-deleted nodes
 	var disruptions []kubernetes.NodeDisruptionInfo
 	if r.k8sClient != nil {
 		disruptionCtx, disruptionCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		disruptions, _ = r.k8sClient.GetNodeDisruptions(disruptionCtx, 168) // Hours only for historical deleted nodes
+		disruptions, _ = r.k8sClient.GetNodeDisruptions(disruptionCtx)
 		disruptionCancel()
 	}
 
