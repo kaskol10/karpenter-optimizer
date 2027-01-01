@@ -6,7 +6,7 @@ import { EmptyState } from './ui/empty-state';
 import { SimpleSelect } from './ui/simple-select';
 import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
-import { RightsizeNote, Room } from './RightsizeNote';
+import { RightsizeNote, Room, RoomNote } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { holderCosts, ranText, realMonth, restText } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
@@ -19,6 +19,7 @@ import { useWorkloadFootprint } from '../hooks/useWorkloadFootprint';
 import { useRightsize } from '../hooks/useRightsize';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
+import { FIND_HINT } from '../lib/find';
 
 const LIST = 25;
 const COLUMNS = 'lg:grid-cols-[minmax(0,1.7fr)_repeat(3,minmax(0,1fr))_6.5rem]';
@@ -178,7 +179,9 @@ export default function WorkloadsPage({ onOpenPath }) {
         {show !== 'idle' && idle && (
           <p className="text-sm">{idle} <button type="button" className="text-primary hover:underline" onClick={() => setShow('idle')}>Show them</button></p>
         )}
-        {show !== 'idle' && <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />}
+        {show !== 'idle' && (narrowed
+          ? <RoomNote fits={fits} rows={rows} money={money} link={link} find={text.trim()} />
+          : <RightsizeNote fits={fits} money={money} link={link} gpus={data.gpu?.nodes > 0} />)}
         {data.notes.map((n) => <p key={n} className="text-sm text-amber-800 dark:text-amber-300">{n}</p>)}
         <div className="flex flex-wrap items-center gap-2 pt-2">
           <div className="flex flex-wrap gap-1" role="group" aria-label="Type">
@@ -196,7 +199,7 @@ export default function WorkloadsPage({ onOpenPath }) {
             </button>
           ))}
           <SimpleSelect value={order} onValueChange={setSort} options={sorts} ariaLabel="Order" className="h-9 w-[200px]" />
-          <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace"
+          <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace" title={FIND_HINT}
             placeholder="Workload or namespace" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
         </div>
       </CardHeader>

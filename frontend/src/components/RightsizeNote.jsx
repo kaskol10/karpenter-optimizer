@@ -17,6 +17,19 @@ export function RightsizeNote({ fits, money, link, gpus = false }) {
   );
 }
 
+// RoomNote is the same for some of the workloads. What nodes could go is only
+// known for all of them, so it has the room and not a saving.
+export function RoomNote({ fits, rows, money, link, find }) {
+  const room = rows.reduce((sum, w) => sum + (w.roomPerMonth || 0), 0);
+  if (!fits || room < 1) return null;
+  return (
+    <p className="text-sm">
+      Right-sized, these would give back room worth about {money(room)} a month. The bill drops only when a node can go.{' '}
+      {link(`/optimize/requests${find ? `?find=${encodeURIComponent(find)}` : ''}`, 'What each one could request')}
+    </p>
+  );
+}
+
 // Room is the same for one workload: its share of the cost gets smaller.
 export const Room = ({ perMonth, money }) => (perMonth >= 0.5
   ? <p className="text-xs font-normal text-emerald-700 dark:text-emerald-400" title="The room it would give back with requests that fit. The bill drops only when a node can go.">{money(perMonth)} to free</p>

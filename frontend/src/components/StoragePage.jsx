@@ -11,6 +11,7 @@ import { FILTERS, SOON, byRoom, byWaste, formatGiB, groupByNamespace, growthText
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
+import { FIND_HINT } from '../lib/find';
 
 const LIST = 25;
 const NAMESPACES = 12;
@@ -220,7 +221,7 @@ export default function StoragePage() {
             </button>
           ))}
         </div>
-        <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a volume, namespace or workload"
+        <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a volume, namespace or workload" title={FIND_HINT}
           placeholder="Volume, namespace or workload" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
       </div>
 

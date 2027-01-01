@@ -11,6 +11,7 @@ import { PERIODS, beforeNote, byNamespace, byWorkload, changeText, filledNote, g
 import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
+import { PathLink } from './PathLink';
 
 const LIST = 25;
 const TYPING = 400; // ms without a key before it is looked up
@@ -69,9 +70,23 @@ function DayBars({ days, money, chosen, onChoose }) {
   );
 }
 
+// Onward goes from what something cost to why, with the same workloads on the
+// other pages. They take one search, so with both it is the whole namespace.
+function Onward({ namespace, find, onOpenPath }) {
+  const query = `find=${encodeURIComponent(namespace ? `^${namespace}/` : find)}`;
+  return (
+    <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      <span className="text-muted-foreground">{namespace ? `${find ? 'All of ' : ''}${namespace} now:` : 'These now:'}</span>
+      <PathLink path={`/cluster/workloads?${query}`} onOpenPath={onOpenPath}>What they really use</PathLink>
+      <PathLink path={`/optimize/requests?${query}`} onOpenPath={onOpenPath}>What they could request</PathLink>
+      <PathLink path={`/cluster/storage?${query}`} onOpenPath={onOpenPath}>Their volumes</PathLink>
+    </p>
+  );
+}
+
 // SpendPage is what the last days really cost, for a namespace or the workloads
 // whose name matches. Read-only.
-export default function SpendPage() {
+export default function SpendPage({ onOpenPath }) {
   const [days, setDays] = useUrlParam('days', '7', PERIODS.map((p) => p.id));
   const [month, setMonth] = useUrlParam('month');
   const [day, setDay] = useUrlParam('day');
@@ -202,6 +217,7 @@ export default function SpendPage() {
               {notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
             </div>
           )}
+          {narrowed && rows.length > 0 && <Onward namespace={namespace} find={wanted} onOpenPath={onOpenPath} />}
           {rows.length === 0 && <p className="py-4 text-sm text-muted-foreground">Nothing with a cost matches in those days.</p>}
           <ul className="divide-y" aria-label="Costs">
             {(showAll ? rows : rows.slice(0, LIST)).map((r) => (

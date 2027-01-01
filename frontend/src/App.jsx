@@ -546,7 +546,7 @@ function App() {
 
           {activeTab === 'costs' && <CostsPage onOpenPath={openPath} />}
 
-          {activeTab === 'spend' && <SpendPage />}
+          {activeTab === 'spend' && <SpendPage onOpenPath={openPath} />}
 
           {activeTab === 'storage' && <StoragePage />}
 

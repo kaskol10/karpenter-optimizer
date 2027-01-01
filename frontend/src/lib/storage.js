@@ -1,3 +1,5 @@
+import { finder } from './find';
+
 // Helpers for the Storage page (GET /storage): volumes with their list price
 // and how full they are.
 
@@ -57,8 +59,8 @@ export function byRoom(a, b) {
 }
 
 export function matches(v, filter, text) {
-  const t = text.trim().toLowerCase();
-  const named = !t || [v.namespace, v.name, ...(v.workloads || [])].some((s) => (s || '').toLowerCase().includes(t));
+  const found = finder(text);
+  const named = found(...[v.name, ...(v.workloads || [])].flatMap((s) => [s, `${v.namespace}/${s}`]));
   return named && (FILTERS.find((f) => f.id === filter) || FILTERS[0]).test(v);
 }
 
