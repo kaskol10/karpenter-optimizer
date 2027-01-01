@@ -105,6 +105,7 @@ export function growthText(v) {
     return isFull(v) && v.changeGiB >= v.sizeGiB / 100 ? `holds ${formatGiB(v.changeGiB)} more than ${v.growthDays} days ago` : null;
   }
   const grows = `fills by ${formatGiB(v.growthPerDayGiB)} on a normal day`;
+  if (v.levelsAtGiB > 0) return `${grows}, until about ${formatGiB(v.levelsAtGiB)} (estimated): Prometheus then has all ${v.keepsDays > 0 ? `the ${Math.round(v.keepsDays)} days ` : ''}that it keeps`;
   return isFilling(v) ? `${grows}: at that pace it is full in about ${v.fullInDays} ${v.fullInDays === 1 ? 'day' : 'days'}` : grows;
 }
 

@@ -290,6 +290,48 @@ func (p *Prometheus) VolumeDays(ctx context.Context) (map[string][]float64, erro
 	return out, nil
 }
 
+// What a Prometheus says about itself: how much it may keep, and since when it
+// has data. It deletes whole blocks, the oldest first.
+const (
+	promKeepsTimeQuery  = `max by (namespace, pod) (prometheus_tsdb_retention_limit_seconds)`
+	promKeepsBytesQuery = `max by (namespace, pod) (prometheus_tsdb_retention_limit_bytes)`
+	promOldestQuery     = `max by (namespace, pod) (time() - prometheus_tsdb_lowest_timestamp_seconds)`
+)
+
+// Retention is how much a Prometheus keeps, and how much of it is there.
+type Retention struct {
+	Days float64 // 0 is not known, or no limit
+	GiB  float64 // the same
+	Has  float64 // days of data
+}
+
+// Retentions reads the limits of each Prometheus that is scraped, keyed
+// "namespace/pod". Older versions do not say their time.
+func (p *Prometheus) Retentions(ctx context.Context) (map[string]Retention, error) {
+	out := map[string]Retention{}
+	for _, q := range []struct {
+		query string
+		set   func(*Retention, float64)
+	}{
+		{promKeepsTimeQuery, func(r *Retention, v float64) { r.Days = v / 86400 }},
+		{promKeepsBytesQuery, func(r *Retention, v float64) { r.GiB = v / (1 << 30) }},
+		{promOldestQuery, func(r *Retention, v float64) { r.Has = v / 86400 }},
+	} {
+		samples, err := p.query(ctx, q.query)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range samples {
+			if key := podKeyFromLabels(s.Metric); key != "" {
+				r := out[key]
+				q.set(&r, s.Value)
+				out[key] = r
+			}
+		}
+	}
+	return out, nil
+}
+
 // --- metrics-server -----------------------------------------------------
 
 // MetricsServerPath is the metrics.k8s.io pod metrics list for all namespaces.

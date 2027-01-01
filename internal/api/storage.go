@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,6 +59,11 @@ type StorageVolume struct {
 	ChangeGiB float64 `json:"changeGiB,omitempty"`
 	// FullInDays is an estimate: when it is full if every day is like that one.
 	FullInDays *int `json:"fullInDays,omitempty"`
+	// LevelsAtGiB is an estimate for the volume of a Prometheus: how much it
+	// holds once it has all the days it keeps (KeepsDays) or the size it may
+	// take. It grows until then, so it has no FullInDays when that fits.
+	LevelsAtGiB float64 `json:"levelsAtGiB,omitempty"`
+	KeepsDays   float64 `json:"keepsDays,omitempty"`
 	// FitsGiB is a smaller size that would do, and SavePerMonth what it would
 	// save (an estimate). Only when that is worth the work of copying the data.
 	FitsGiB      float64 `json:"fitsGiB,omitempty"`
@@ -106,11 +112,13 @@ type storageCache struct {
 
 	days   map[string][]float64 // see VolumeDays
 	daysAt time.Time            // when to read them again
+	keeps  map[string]usage.Retention
 }
 
 type volumeReader interface {
 	Volumes(context.Context) (map[string]usage.VolumeUsage, error)
 	VolumeDays(context.Context) (map[string][]float64, error)
+	Retentions(context.Context) (map[string]usage.Retention, error)
 }
 
 // getStorage godoc
@@ -171,6 +179,12 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 		stop()
 		if daysErr == nil {
 			c.days, c.daysAt = days, time.Now().Add(growthTTL)
+			// Only corrects the days: without it they are as for any volume.
+			keepsCtx, stop := context.WithTimeout(ctx, growthTimeout)
+			if keeps, err := s.volumeUsage.Retentions(keepsCtx); err == nil {
+				c.keeps = keeps
+			}
+			stop()
 		} else {
 			c.daysAt = time.Now().Add(growthRetry) // the days read before still say how it goes
 		}
@@ -193,6 +207,7 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 	}
 
 	report := buildStorage(list.Volumes, used, c.days, prices)
+	levelOff(report.Volumes, c.keeps)
 	report.Notes = append(report.Notes, notes...)
 	report.PricesLoading = loading
 	report.Currency = recommender.Currency(s.config)
@@ -288,6 +303,38 @@ func (v *StorageVolume) fill(u usage.VolumeUsage, atEnd []float64) {
 	}
 }
 
+// retentionSlack is for the block that is only deleted once all of it is too
+// old: Prometheus makes them as long as a tenth of what it keeps.
+const retentionSlack = 1.1
+
+// levelOff corrects the volumes of Prometheus that do not have all the days yet
+// that they keep: they grow every day until then, and no more after it.
+func levelOff(volumes []StorageVolume, keeps map[string]usage.Retention) {
+	for i := range volumes {
+		v := &volumes[i]
+		if v.FullInDays == nil || v.UsedGiB == nil || v.UsedPercent == nil || *v.UsedPercent <= 0 {
+			continue
+		}
+		for pod, k := range keeps {
+			namespace, name, _ := strings.Cut(pod, "/")
+			// A claim of a StatefulSet is called after its template and its pod.
+			if v.Namespace != namespace || !strings.HasSuffix(v.Name, "-"+name) {
+				continue
+			}
+			top := math.Inf(1)
+			if left := k.Days*retentionSlack - k.Has; k.Days > 0 && k.Has > 0 && left > 0 {
+				top = *v.UsedGiB + *v.GrowthPerDayGiB*left
+			}
+			if k.GiB > 0 { // the log of the last hours comes on top
+				top = min(top, max(k.GiB*retentionSlack, *v.UsedGiB))
+			}
+			if size := *v.UsedGiB * 100 / *v.UsedPercent; top < size {
+				v.FullInDays, v.LevelsAtGiB, v.KeepsDays = nil, top, k.Days
+			}
+		}
+	}
+}
+
 // sameDisk tells the reading of a volume from the reading of what it sits on:
 // for a folder on the node or a network share, the kubelet reports the whole
 // disk or share. A file system is a little smaller than its disk.
@@ -369,6 +416,8 @@ func fullText(v StorageVolume) string {
 	switch days := count(v.GrowthDays, "day"); {
 	case v.FullInDays != nil:
 		text += fmt.Sprintf(", and on a normal day it fills by %s: at that pace it is full in about %s", memoryText(*v.GrowthPerDayGiB), count(*v.FullInDays, "day"))
+	case v.LevelsAtGiB > 0:
+		text += fmt.Sprintf(", and it stops growing at about %s, when Prometheus has all that it keeps", memoryText(v.LevelsAtGiB))
 	case v.GrowthDays > 0 && v.ChangeGiB >= v.SizeGiB/100:
 		text += fmt.Sprintf(", and %s more in it than %s ago", memoryText(v.ChangeGiB), days)
 	case v.GrowthDays > 0:

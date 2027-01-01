@@ -63,4 +63,5 @@ test('growth is a habit, or what one import added to a volume that is almost ful
   expect(growthText({ ...v, usedPercent: 40 })).toBeNull();
   expect(growthText({ ...v, changeGiB: 1 })).toBeNull();
   expect(growthText({ ...v, growthPerDayGiB: 2 })).toBe('fills by 2 GiB on a normal day');
+  expect(growthText({ ...v, growthPerDayGiB: 2, levelsAtGiB: 52, keepsDays: 14 })).toBe('fills by 2 GiB on a normal day, until about 52 GiB (estimated): Prometheus then has all the 14 days that it keeps');
 });

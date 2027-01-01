@@ -142,6 +142,38 @@ func (f fakeVolumeReader) VolumeDays(context.Context) (map[string][]float64, err
 	return nil, f.err
 }
 
+func (f fakeVolumeReader) Retentions(context.Context) (map[string]usage.Retention, error) {
+	return nil, f.err
+}
+
+// A Prometheus grows until it has all that it keeps.
+func TestLevelOff(t *testing.T) {
+	const claim = "data-prometheus-0"
+	for name, c := range map[string]struct {
+		keeps map[string]usage.Retention
+		top   float64 // 0: it is full in 30 days, as any volume
+	}{
+		"has 9 of 14 days":      {map[string]usage.Retention{"monitoring/prometheus-0": {Days: 14, Has: 9.4}}, 40 + 2*6},
+		"has all, still grows":  {map[string]usage.Retention{"monitoring/prometheus-0": {Days: 14, Has: 15.5}}, 0},
+		"keeps too many days":   {map[string]usage.Retention{"monitoring/prometheus-0": {Days: 90, Has: 10}}, 0},
+		"its size is limited":   {map[string]usage.Retention{"monitoring/prometheus-0": {Days: 90, Has: 10, GiB: 50}}, 55},
+		"that limit is no help": {map[string]usage.Retention{"monitoring/prometheus-0": {GiB: 95}}, 0},
+		"of somebody else":      {map[string]usage.Retention{"other/prometheus-0": {Days: 14, Has: 9}, "monitoring/prometheus-1": {Days: 14, Has: 9}}, 0},
+		"nothing known":         {nil, 0},
+	} {
+		r := buildStorage([]kubernetes.Volume{{Namespace: "monitoring", Name: claim, SizeGiB: 100, State: kubernetes.VolumeInUse}},
+			map[string]usage.VolumeUsage{"monitoring/" + claim: {UsedGiB: 40, SizeGiB: 100}}, map[string][]float64{"monitoring/" + claim: {32, 34, 36, 38, 40}}, nil)
+		levelOff(r.Volumes, c.keeps)
+		v := r.Volumes[0]
+		if !near(v.LevelsAtGiB, c.top) || (v.FullInDays == nil) != (c.top > 0) {
+			t.Errorf("%s: levels at %v, full in %v", name, v.LevelsAtGiB, v.FullInDays)
+		}
+		if text := volumeText(v, "$"); strings.Contains(text, "until about") != (c.top > 0) {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
 func (f fakeVolumeReader) Volumes(context.Context) (map[string]usage.VolumeUsage, error) {
 	return nil, f.err
 }
