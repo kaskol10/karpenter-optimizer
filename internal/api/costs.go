@@ -403,7 +403,11 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	if storageErr != nil {
 		r.Notes = append(r.Notes, "Volumes are not counted, they could not be read: "+storageErr.Error())
 	} else {
-		r.Notes = append(r.Notes, storage.Notes...)
+		for _, note := range storage.Notes {
+			if note != growthNote { // changes no cost
+				r.Notes = append(r.Notes, note)
+			}
+		}
 		r.PricesLoading = storage.PricesLoading
 		r.complete = !storage.PricesLoading && r.NodesPerMonth > 0 && balancerErr == nil && !networkLoading
 	}

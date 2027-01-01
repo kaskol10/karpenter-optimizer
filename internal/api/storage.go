@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ const (
 	// How fast volumes fill changes slowly, so it is read now and then.
 	growthTTL     = 30 * time.Minute
 	growthRetry   = 5 * time.Minute
+	firstRetry    = time.Minute // while nothing was read yet
 	growthTimeout = 8 * time.Second
 	// growthMinDays is how many days it takes to tell a habit from an accident.
 	growthMinDays = 3
@@ -40,6 +42,8 @@ const (
 	growthRoomDays = 90
 	volumeMinGiB   = 5.0
 )
+
+const growthNote = "How fast volumes fill, and which are far too large, is not known yet: " + askedAgain + "."
 
 // StorageVolume is a volume with what it costs and how full it is.
 type StorageVolume struct {
@@ -105,6 +109,9 @@ type StorageReport struct {
 	Currency string          `json:"currency"`
 	// Notes say what is missing and why, for people.
 	Notes []string `json:"notes"`
+	// GrowthUnknown is true when Prometheus did not say yet how the volumes fill:
+	// then none has a FitsGiB or FullInDays, which does not mean there is none.
+	GrowthUnknown bool `json:"growthUnknown,omitempty"`
 	// PricesLoading is true while the price list is being downloaded.
 	PricesLoading bool   `json:"pricesLoading"`
 	CheckedAt     string `json:"checkedAt"`
@@ -197,10 +204,18 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 			}
 			stop()
 		} else {
+			log.Printf("storage: how volumes fill could not be read: %v", daysErr)
 			c.daysAt = time.Now().Add(growthRetry) // the days read before still say how it goes
+			if c.days == nil {
+				c.daysAt = time.Now().Add(firstRetry)
+			}
 		}
 	}
 
+	growthUnknown := len(used) > 0 && c.days == nil
+	if growthUnknown {
+		notes = append(notes, growthNote)
+	}
 	var last map[string]usage.VolumeUsage
 	if len(used) > 0 {
 		last = c.lastSeen(ctx, s.volumeUsage, unmounted(list.Volumes, used))
@@ -227,6 +242,7 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 	levelOff(report.Volumes, c.keeps)
 	report.Notes = append(report.Notes, notes...)
 	report.PricesLoading = loading
+	report.GrowthUnknown = growthUnknown
 	report.Currency = recommender.Currency(s.config)
 	report.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	if !loading {

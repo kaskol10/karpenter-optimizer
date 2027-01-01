@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/client-go/kubernetes/fake"
 
@@ -202,6 +203,46 @@ func TestStorageSaysWhatIsMissing(t *testing.T) {
 		}
 		if again, _ := s.storageReport(context.Background()); again != r {
 			t.Error("the report was built twice within its cache time")
+		}
+	}
+}
+
+type slowDays struct {
+	fakeVolumeReader
+	days map[string][]float64
+}
+
+func (r slowDays) Volumes(context.Context) (map[string]usage.VolumeUsage, error) {
+	return map[string]usage.VolumeUsage{"shop/db": {UsedGiB: 1, SizeGiB: 10}}, nil
+}
+
+func (r slowDays) VolumeDays(context.Context) (map[string][]float64, error) {
+	if r.days == nil {
+		return nil, errors.New("timed out")
+	}
+	return r.days, nil
+}
+
+// No volume is far too large while nobody knows how they fill, which is not the
+// same as none being so.
+func TestStorageGrowthUnknown(t *testing.T) {
+	for _, c := range []struct {
+		days    map[string][]float64
+		unknown bool
+	}{{nil, true}, {map[string][]float64{}, false}} {
+		s := mcpTestServer(t)
+		s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+		s.volumeUsage, s.recommender = slowDays{days: c.days}, nil
+		r, err := s.storageReport(context.Background())
+		if err != nil || r.GrowthUnknown != c.unknown || strings.Contains(strings.Join(r.Notes, " "), "is not known yet: Prometheus did not answer") != c.unknown {
+			t.Errorf("%+v, %v", r, err)
+		}
+		if wait := time.Until(s.storage.daysAt); (wait <= firstRetry) != c.unknown {
+			t.Errorf("asked again in %s", wait)
+		}
+		missing := strings.Join(s.allSavings(context.Background()).Missing, ", ")
+		if strings.Contains(missing, largePart+" ("+askedAgain+")") != c.unknown {
+			t.Errorf("missing %q", missing)
 		}
 	}
 }
