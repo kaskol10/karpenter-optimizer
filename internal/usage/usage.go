@@ -22,6 +22,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +70,10 @@ const (
 	// What the kubelet of the node that mounts a volume reports, now.
 	promVolumeUsedQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)`
 	promVolumeSizeQuery = `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)`
+	// The same for some volumes, when they were last mounted in the last week. The
+	// size takes every reading, so what it does not have was not mounted.
+	promVolumeLastSizeQuery = `max by (namespace, persistentvolumeclaim) (last_over_time(kubelet_volume_stats_capacity_bytes%s[7d]))`
+	promVolumeLastUsedQuery = `(max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes%s))[7d:10m]`
 	// The last reading of each day (UTC) of the last week: a volume can be mounted
 	// in working hours only, and have none at midnight.
 	promVolumeDaysQuery = `(max by (namespace, persistentvolumeclaim) (last_over_time(kubelet_volume_stats_used_bytes[1d])))[7d:1d]`
@@ -228,6 +233,9 @@ func (p *Prometheus) ask(ctx context.Context, q, kind string, result any) error 
 type VolumeUsage struct {
 	UsedGiB float64
 	SizeGiB float64 // of the file system, a little less than the disk
+	// At is when it was read, only from LastVolumes: zero when that is not known
+	// to some minutes.
+	At time.Time
 }
 
 // Volumes reads how full each mounted volume is, keyed "namespace/claim". A
@@ -250,6 +258,54 @@ func (p *Prometheus) Volumes(ctx context.Context) (map[string]VolumeUsage, error
 	for _, s := range used {
 		if size := bySize[key(s)]; size > 0 {
 			out[key(s)] = VolumeUsage{UsedGiB: s.Value / (1 << 30), SizeGiB: size}
+		}
+	}
+	return out, nil
+}
+
+// LastVolumes reads how full some volumes ("namespace/claim") were when a pod
+// last had them mounted in the last week. What is not in the answer was not
+// mounted, as far as Prometheus saw. Only for a few: a week of every volume takes
+// a small Prometheus many seconds.
+func (p *Prometheus) LastVolumes(ctx context.Context, claims []string) (map[string]VolumeUsage, error) {
+	names, wanted := []string{}, map[string]bool{}
+	for _, claim := range claims {
+		_, name, _ := strings.Cut(claim, "/")
+		names, wanted[claim] = append(names, regexp.QuoteMeta(name)), true
+	}
+	only := fmt.Sprintf("{persistentvolumeclaim=~%q}", strings.Join(names, "|"))
+	sizes, err := p.query(ctx, fmt.Sprintf(promVolumeLastSizeQuery, only))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]VolumeUsage{}
+	for _, s := range sizes {
+		if key := s.Metric["namespace"] + "/" + s.Metric["persistentvolumeclaim"]; wanted[key] {
+			out[key] = VolumeUsage{SizeGiB: s.Value / (1 << 30)}
+		}
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	var result []struct {
+		Metric map[string]string `json:"metric"`
+		Values [][2]any          `json:"values"`
+	}
+	if err := p.ask(ctx, fmt.Sprintf(promVolumeLastUsedQuery, only), "matrix", &result); err != nil {
+		return nil, err
+	}
+	for _, r := range result {
+		key := r.Metric["namespace"] + "/" + r.Metric["persistentvolumeclaim"]
+		u, seen := out[key]
+		for _, pair := range r.Values {
+			if at, timed := pair[0].(float64); timed {
+				if v, ok := promValue(pair); ok {
+					u.UsedGiB, u.At = v/(1<<30), time.Unix(int64(at), 0)
+				}
+			}
+		}
+		if seen {
+			out[key] = u
 		}
 	}
 	return out, nil

@@ -44,10 +44,15 @@ const (
 // StorageVolume is a volume with what it costs and how full it is.
 type StorageVolume struct {
 	kubernetes.Volume
-	// UsedGiB and UsedPercent are measured, now; nil when nothing measured
-	// them, as for a volume no pod mounts.
+	// UsedGiB and UsedPercent are measured: now, or at MeasuredAt when no pod has
+	// it mounted now. nil when nothing measured them in the last week.
 	UsedGiB     *float64 `json:"usedGiB,omitempty"`
 	UsedPercent *float64 `json:"usedPercent,omitempty"`
+	// MeasuredAt is when a running pod last had it mounted; nil when one has now.
+	MeasuredAt *time.Time `json:"measuredAt,omitempty"`
+	// NotMountedDays is for how many days Prometheus has seen no pod with it; 0
+	// when it has, or cannot tell.
+	NotMountedDays int `json:"notMountedDays,omitempty"`
 	// CostPerMonth is the list price of its size; nil when not known.
 	CostPerMonth *float64 `json:"costPerMonth,omitempty"`
 	// GrowthPerDayGiB is how much it filled on a normal day of the last
@@ -113,11 +118,17 @@ type storageCache struct {
 	days   map[string][]float64 // see VolumeDays
 	daysAt time.Time            // when to read them again
 	keeps  map[string]usage.Retention
+
+	// seen is the last reading of the volumes in asked, that have none now.
+	seen   map[string]usage.VolumeUsage
+	asked  []string
+	seenAt time.Time // when to read them again
 }
 
 type volumeReader interface {
 	Volumes(context.Context) (map[string]usage.VolumeUsage, error)
 	VolumeDays(context.Context) (map[string][]float64, error)
+	LastVolumes(context.Context, []string) (map[string]usage.VolumeUsage, error)
 	Retentions(context.Context) (map[string]usage.Retention, error)
 }
 
@@ -190,6 +201,11 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 		}
 	}
 
+	var last map[string]usage.VolumeUsage
+	if len(used) > 0 {
+		last = c.lastSeen(ctx, s.volumeUsage, unmounted(list.Volumes, used))
+	}
+
 	var prices map[string]float64
 	loading := false
 	if s.recommender != nil && !list.TypesHidden {
@@ -207,6 +223,7 @@ func (s *Server) storageReport(ctx context.Context) (*StorageReport, error) {
 	}
 
 	report := buildStorage(list.Volumes, used, c.days, prices)
+	report.addLast(used, last, c.days)
 	levelOff(report.Volumes, c.keeps)
 	report.Notes = append(report.Notes, notes...)
 	report.PricesLoading = loading
@@ -248,23 +265,31 @@ func buildStorage(volumes []kubernetes.Volume, used map[string]usage.VolumeUsage
 			if !ok || !sameDisk(u.SizeGiB, v.SizeGiB) {
 				break
 			}
-			share := min(u.UsedGiB/u.SizeGiB, 1)
-			pct, gib := share*100, u.UsedGiB
-			sv.UsedPercent, sv.UsedGiB = &pct, &gib
-			sum.Measured++
-			sum.MeasuredGiB += v.SizeGiB
-			sum.UsedGiB += gib
-			sum.EmptyCostPerMonth += cost * (1 - share)
-			sv.fill(u, days[v.Namespace+"/"+v.Name])
-			sum.GrowthDays = max(sum.GrowthDays, sv.GrowthDays)
-			if sv.FitsGiB > 0 {
-				sum.Oversized++
-				sum.OversizedSavePerMonth += sv.SavePerMonth
-			}
+			sum.measured(&sv, u, days[v.Namespace+"/"+v.Name])
 		}
 		r.Volumes = append(r.Volumes, sv)
 	}
 	return r
+}
+
+// measured adds the reading of a volume in use.
+func (sum *StorageSummary) measured(v *StorageVolume, u usage.VolumeUsage, atEnd []float64) {
+	v.hold(u)
+	sum.Measured++
+	sum.MeasuredGiB += v.SizeGiB
+	sum.UsedGiB += *v.UsedGiB
+	sum.EmptyCostPerMonth += monthly(*v) * (1 - *v.UsedPercent/100)
+	v.fill(u, atEnd)
+	sum.GrowthDays = max(sum.GrowthDays, v.GrowthDays)
+	if v.FitsGiB > 0 {
+		sum.Oversized++
+		sum.OversizedSavePerMonth += v.SavePerMonth
+	}
+}
+
+func (v *StorageVolume) hold(u usage.VolumeUsage) {
+	pct, gib := min(u.UsedGiB/u.SizeGiB, 1)*100, u.UsedGiB
+	v.UsedPercent, v.UsedGiB = &pct, &gib
 }
 
 // performanceBySize are the EBS types whose speed, or smallest size, depends on
@@ -350,7 +375,7 @@ func storageItems(in attentionInput) []AttentionItem {
 	var filling, unused []string
 	for _, v := range in.storage.Volumes {
 		name := v.Namespace + "/" + v.Name
-		if v.UsedPercent != nil && *v.UsedPercent >= volumeFullPct {
+		if almostFull(v) {
 			full = append(full, v)
 		} else if v.FullInDays != nil && *v.FullInDays <= volumeSoonDays {
 			filling = append(filling, fmt.Sprintf("%s holds %.1f of %.0f GiB and fills by %.1f GiB on a normal day: at that pace it is full in about %s.%s", name, *v.UsedGiB, v.SizeGiB, *v.GrowthPerDayGiB, count(*v.FullInDays, "day"), growAdvice(v, in.currency)))
@@ -395,7 +420,7 @@ func storageItems(in attentionInput) []AttentionItem {
 			Title: fmt.Sprintf("%s not used by any pod, for %s%s a month", are(len(unused), "volume"), in.currency, whole(sum.UnusedCostPerMonth)),
 			Evidence: []string{
 				names(unused) + ".",
-				"A job, or a workload scaled to zero, may still need its volume: check before you delete it.",
+				notMountedText(in.storage.Volumes) + "A job, or a workload scaled to zero, may still need its volume: check before you delete it.",
 			},
 			CostPerHour: sum.UnusedCostPerMonth / hoursPerMonth,
 			Action:      "See the volumes", Path: "/cluster/storage",
@@ -424,6 +449,9 @@ func fullText(v StorageVolume) string {
 		text += ", and it has hardly grown in " + days
 	}
 	text += "."
+	if v.MeasuredAt != nil {
+		text += " That was at " + v.MeasuredAt.UTC().Format("15:04 UTC on 2 January") + ", when a pod last had it mounted."
+	}
 	if len(v.Workloads) > 0 {
 		text += " Used by " + names(v.Workloads) + "."
 	}

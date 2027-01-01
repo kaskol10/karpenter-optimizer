@@ -28,7 +28,7 @@ var volumeGroups = []struct {
 	head  string
 	takes func(StorageVolume) bool
 }{
-	{"Almost full (measured):", func(v StorageVolume) bool { return v.UsedPercent != nil && *v.UsedPercent >= volumeFullPct }},
+	{"Almost full (measured):", almostFull},
 	{fmt.Sprintf("Full within %d days at the pace of a normal day (estimated):", volumeSoonDays), func(v StorageVolume) bool { return v.FullInDays != nil && *v.FullInDays <= volumeSoonDays }},
 	{"The claim lost its volume:", func(v StorageVolume) bool { return v.State == kubernetes.VolumeLost }},
 	{"Not used by any pod. A job, or a workload scaled to zero, may still need its volume, and a deleted volume does not come back:", unusedVolume},
@@ -60,7 +60,7 @@ func storageText(r *StorageReport, namespace, currency string, link func(string)
 			priced++
 			cost += *v.CostPerMonth
 		}
-		if v.UsedGiB != nil {
+		if v.UsedGiB != nil && !unusedVolume(v) {
 			measured++
 			used += *v.UsedGiB
 			usedOf += v.SizeGiB
@@ -157,7 +157,11 @@ func volumeText(v StorageVolume, currency string) string {
 		parts = append(parts, moneyText(currency, *v.CostPerMonth)+" a month")
 	}
 	if v.UsedGiB != nil && v.UsedPercent != nil {
-		parts = append(parts, fmt.Sprintf("%.1f GiB used (%.0f%%)", *v.UsedGiB, *v.UsedPercent))
+		text := fmt.Sprintf("%.1f GiB used (%.0f%%)", *v.UsedGiB, *v.UsedPercent)
+		if v.MeasuredAt != nil {
+			text += " when a pod last had it mounted, at " + v.MeasuredAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		parts = append(parts, text)
 	} else if v.State == kubernetes.VolumeInUse {
 		parts = append(parts, "use not measured")
 	}
@@ -183,6 +187,9 @@ func volumeText(v StorageVolume, currency string) string {
 		parts = append(parts, text)
 	} else if unusedVolume(v) && !v.CreatedAt.IsZero() {
 		parts = append(parts, "created "+v.CreatedAt.UTC().Format("2006-01-02"))
+	}
+	if v.NotMountedDays > 0 {
+		parts = append(parts, "not mounted in the last "+count(v.NotMountedDays, "day")+", as far as Prometheus saw")
 	}
 	if len(v.Workloads) > 0 {
 		parts = append(parts, "mounted by "+names(v.Workloads))

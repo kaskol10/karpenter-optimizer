@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { FILTERS, SOON, byRoom, byWaste, formatGiB, groupByNamespace, growthText, isFilling, isFull, isLarge, isUnused, matches, stateText, usedText, volumeKey } from '../lib/storage';
+import { FILTERS, SOON, byRoom, byWaste, formatGiB, groupByNamespace, growthText, isFilling, isFull, isLarge, isUnused, lastText, matches, stateText, usedText, volumeKey } from '../lib/storage';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -105,6 +105,7 @@ function VolumeRow({ volume, money, selected }) {
         <p className="break-words font-medium">{volume.name}</p>
         <p className="break-words text-muted-foreground">{volume.namespace ? `${volume.namespace}. ` : ''}{stateText(volume)}.</p>
         <MetaLine items={[volume.ebsType || volume.driver, volume.class && `class ${volume.class}`, volume.reclaimPolicy === 'Retain' && 'kept when its claim is deleted', volume.state === 'released' && volume.pv]} className="break-words" />
+        {lastText(volume) && <p className="text-xs text-muted-foreground">{lastText(volume)}.</p>}
         {growthText(volume) && <p className={cn('text-xs text-muted-foreground', isFilling(volume) && volume.fullInDays <= SOON && 'font-medium text-red-700 dark:text-red-300')}>It {growthText(volume)}.</p>}
         {isLarge(volume) && <p className="text-xs text-emerald-700 dark:text-emerald-400">{formatGiB(volume.fitsGiB)} would do, for {money(volume.savePerMonth)} less a month.</p>}
       </div>
@@ -185,7 +186,7 @@ export default function StoragePage() {
                 detail={`${formatGiB(sum.usedGiB)} used of ${formatGiB(sum.measuredGiB)}, measured on ${sum.measured} of ${sum.volumes} volumes`} />
             )}
             <Fact label="No pod uses them" value={sum.unused === 0 ? 'None' : `${sum.unused} ${sum.unused === 1 ? 'volume' : 'volumes'}`}
-              detail={sum.unused === 0 ? 'Every volume is mounted' : [formatGiB(sum.unusedGiB), priced && `${money(sum.unusedCostPerMonth)} a month`].filter(Boolean).join(', ')} />
+              detail={sum.unused === 0 ? 'Each has a pod that uses it' : [formatGiB(sum.unusedGiB), priced && `${money(sum.unusedCostPerMonth)} a month`].filter(Boolean).join(', ')} />
             <Fact label="Almost full" value={volumes.filter(isFull).length || 'None'} detail={sum.measured > 0 ? '85% or more in use' : 'Not measured'}>
               <FillingUp volumes={volumes} onShow={() => setFilter('filling')} />
             </Fact>
