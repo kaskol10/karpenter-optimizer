@@ -37,6 +37,9 @@ type PastNode struct {
 	CPUCores  float64
 	MemoryGiB float64
 	GPUs      float64
+	// GPUBusy is the percentage of its time that its GPUs worked; nil without a
+	// reading of them.
+	GPUBusy *float64
 }
 
 // PastPod is a pod of a past day, on one node.
@@ -86,7 +89,7 @@ func (p *Prometheus) PastDay(ctx context.Context, end time.Time, labels []string
 		names[i] = metricLabel(l)
 	}
 	results := map[string][]promSample{}
-	for _, q := range []string{promPastNodesQuery, fmt.Sprintf(promPastLabelsQuery, strings.Join(names, ", ")), promPastSizeQuery, promPastPodsQuery, promPastPhaseQuery, promPastRequestQuery, promPastCPUQuery, promPastMemQuery} {
+	for _, q := range []string{promPastNodesQuery, fmt.Sprintf(promPastLabelsQuery, strings.Join(names, ", ")), promPastSizeQuery, promPastPodsQuery, promPastPhaseQuery, promPastRequestQuery, promPastCPUQuery, promPastMemQuery, promGPUBusyQuery} {
 		if results[q], err = p.query(ctx, q); err != nil {
 			return nil, err
 		}
@@ -108,6 +111,12 @@ func (p *Prometheus) PastDay(ctx context.Context, end time.Time, labels []string
 	for _, s := range results[promPastSizeQuery] {
 		if n := nodes[s.Metric["node"]]; n != nil {
 			setResource(s, &n.CPUCores, &n.MemoryGiB, &n.GPUs, nil)
+		}
+	}
+	for _, s := range results[promGPUBusyQuery] {
+		if n := nodes[s.Metric["Hostname"]]; n != nil {
+			busy := s.Value
+			n.GPUBusy = &busy
 		}
 	}
 	for _, n := range nodes {

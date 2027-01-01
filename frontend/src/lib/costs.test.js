@@ -228,3 +228,16 @@ test('the free room of the last days is by NodePool or node group', async () => 
   expect(drawn.map((t) => [t.short, t.label])).toEqual([['gpu', 'Free room, node group gpu'], ['gpu', 'Free room, gpu'], ['no NodePool', 'Free room, nodes without a NodePool']]);
   expect(new Set(drawn.map((t) => t.id)).size).toBe(3);
 });
+
+test('the map of the last days is filled with what was really used', async () => {
+  const { recordedCosts: recorded, tilesOf: tiles } = await import('./costs');
+  const web = { kind: 'workload', namespace: 'shop', name: 'web', costPerMonth: 10, usedPerMonth: 2, measuredPerMonth: 8 };
+  const blind = { kind: 'workload', namespace: 'shop', name: 'blind', costPerMonth: 5 };
+  const past = recorded({ recorded: { costPerMonth: 15, holders: [web, blind] } });
+  expect(past.knowsUse).toBe(true);
+  expect(tiles(past, '')[0]).toMatchObject({ value: 15, used: 2, idle: 6, unmeasured: 7, held: undefined });
+  expect(tiles(past, 'shop')[1]).toMatchObject({ label: 'blind', used: 0, idle: 0, unmeasured: 5 });
+  const old = recorded({ recorded: { costPerMonth: 5, holders: [blind] } });
+  expect(old.knowsUse).toBe(false);
+  expect(tiles(old, '')[0]).toMatchObject({ held: 5, unmeasured: undefined });
+});

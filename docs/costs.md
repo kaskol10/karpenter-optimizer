@@ -74,7 +74,7 @@ Pods count under their workload: for the pod `web-7d9c5-x2x4z`, look for `web`. 
 | Load balancers | Price of an hour, without traffic | The Service or Ingress that asked for it. Ingresses that share an ALB pay the same part each |
 | Internet traffic | GB that a route answered × price of a GB | The HTTPRoute or Ingress. Only for the gateways below |
 
-**Really used**, on Spend, is the part of that cost that did something: CPU and memory used against what the pod holds, GPUs for the time they worked, and volumes as far as they are full. The use is measured, its price is estimated. Free room is not in it, as no workload holds it, and neither is what has no reading. Days before the install have the CPU and memory of those days, the volumes as full as at the install, and no use of GPUs. When the use of more than a tenth of it is not known, the page says of which amount the share is. The day of an upgrade from a version without it is left out.
+**Really used**, on Spend, is the part of that cost that did something: CPU and memory used against what the pod holds, GPUs for the time they worked, and volumes as far as they are full. The use is measured, its price is estimated. Free room is not in it, as no workload holds it, and neither is what has no reading. Days before the install have the CPU, memory and GPUs of those days, and the volumes as full as at the install. When the use of more than a tenth of it is not known, the page says of which amount the share is. The day of an upgrade from a version without it is left out.
 
 Prices are public list prices, so no cloud key is needed for the amounts.
 

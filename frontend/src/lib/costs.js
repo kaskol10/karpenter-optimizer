@@ -146,29 +146,36 @@ export function workloadRows(data, { namespace = '', text = '', sort = 'cost' } 
 }
 
 // recordedCosts is who held what the last days really cost, in the shape of
-// /costs, for the map. null when the cluster of now says it well enough.
+// /costs, for the map. null when the cluster of now says it well enough. What
+// has no known use is unmeasured, or only held when none of it has.
 export function recordedCosts({ recorded: r }) {
   if (!r?.holders?.length) return null;
   const byName = new Map();
   const freeRoom = [];
+  const knowsUse = r.holders.some((h) => h.measuredPerMonth > 0);
+  const splitOf = ({ costPerMonth, usedPerMonth = 0, measuredPerMonth = 0 }) => (knowsUse
+    ? { costPerMonth, usedPerMonth, idlePerMonth: Math.max(measuredPerMonth - usedPerMonth, 0), unmeasuredPerMonth: Math.max(costPerMonth - measuredPerMonth, 0) }
+    : { costPerMonth, heldPerMonth: costPerMonth });
   r.holders.forEach((h) => {
     if (h.kind === 'free') freeRoom.push({ ...roomOf(h.name), costPerMonth: h.costPerMonth });
     else if (h.kind === 'unsplit') freeRoom.push({ nodePool: '', label: 'Nodes of unknown size', costPerMonth: h.costPerMonth });
     else {
       const name = h.namespace || '';
-      const ns = byName.get(name) || { name, workloads: [], costPerMonth: 0, heldPerMonth: 0, unusedVolumes: 0, unusedVolumesPerMonth: 0, loadBalancersPerMonth: 0, internetPerMonth: 0 };
+      const ns = byName.get(name) || { name, workloads: [], costPerMonth: 0, unusedVolumes: 0, unusedVolumesPerMonth: 0, loadBalancersPerMonth: 0, internetPerMonth: 0 };
       if (h.kind === 'volumes') ns.unusedVolumesPerMonth += h.costPerMonth;
       else if (h.kind === 'balancers') ns.loadBalancersPerMonth += h.costPerMonth;
       else if (h.kind === 'internet') ns.internetPerMonth += h.costPerMonth;
       else {
-        ns.workloads.push({ name: h.name, costPerMonth: h.costPerMonth, heldPerMonth: h.costPerMonth });
-        ns.costPerMonth += h.costPerMonth;
-        ns.heldPerMonth += h.costPerMonth;
+        const split = splitOf(h);
+        ns.workloads.push({ name: h.name, ...split });
+        Object.entries(split).forEach(([k, v]) => {
+          ns[k] = (ns[k] || 0) + v;
+        });
       }
       byName.set(name, ns);
     }
   });
-  return { costPerMonth: r.costPerMonth, namespaces: [...byName.values()], freeRoom };
+  return { costPerMonth: r.costPerMonth, knowsUse, namespaces: [...byName.values()], freeRoom };
 }
 
 const BALANCERS = { network: 'Network Load Balancer', application: 'Application Load Balancer', classic: 'Classic Load Balancer' };
