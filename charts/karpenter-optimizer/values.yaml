@@ -157,7 +157,7 @@ config:
   # to follow AWS security best practices and enable future enhancements.
   # To use IRSA, configure the serviceAccount.annotations above with your IAM role ARN.
   # Whose list prices nodes are costed with: "aws" (default) or "scaleway".
-  # Scaleway needs no key: its public catalogue is read once a day from
+  # Scaleway needs no key: its public catalogue is read every 4 hours from
   # api.scaleway.com, and costs are in EUR. Recommendations are EC2 only.
   pricing:
     provider: "aws"
@@ -260,8 +260,8 @@ database:
 # How long the cost per day is kept, behind the Spend page and "What changed" on
 # the Costs page. As in Prometheus: by time, by size, or whichever is first. The
 # oldest days are deleted for good, never today. The size counts the rows and
-# their index, about 200 bytes per workload and day: 1000 workloads for a year are
-# about 70 MB. On disk Postgres can take two or three times that.
+# their index, about 400 bytes per workload and day: 1000 workloads for a year are
+# about 150 MB. On disk Postgres can take two or three times that.
 costHistory:
   # 4d, 2w, 1y
   retention: 400d
