@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,6 +241,39 @@ func TestNewCostHistoryRetention(t *testing.T) {
 		store, got, durable := newCostHistory(&config.Config{CostHistoryRetention: c.age, CostHistoryRetentionSize: c.size})
 		if store == nil || got != c.want || durable {
 			t.Errorf("%q, %q = %v, %v", c.age, c.size, got, durable)
+		}
+	}
+}
+
+// A kind that is recorded for some of the days counts at the rate of the days
+// that have it whole, and is left out until there is one.
+func TestRecordedPeriodLateKinds(t *testing.T) {
+	period := func(from, last int) *CostPeriod { // load balancers from that day of the month on
+		var rows []costhistory.Row
+		for d := 1; d <= last; d++ {
+			day := fmt.Sprintf("2030-01-%02d", d)
+			rows = append(rows, costhistory.Row{Day: day, Kind: costhistory.Hours, Units: 24}, costhistory.Row{Day: day, Kind: costhistory.Free, Cost: 100.0 / hoursPerMonth * 24})
+			if d >= from {
+				cost := 50.0 / hoursPerMonth * 24
+				if d == from && from > 1 {
+					cost /= 4 // it started late that day
+				}
+				rows = append(rows, costhistory.Row{Day: day, Kind: costhistory.Balancers, Namespace: "gateway", Name: "public", Cost: cost, Units: 24})
+			}
+		}
+		return recordedPeriod(rows)
+	}
+	for _, c := range []struct {
+		from, last int
+		want       float64
+		left       string
+	}{{1, 3, 150, ""}, {3, 3, 100, "2030-01-03"}, {3, 4, 150, ""}, {2, 7, 150, ""}, {9, 7, 100, ""}} {
+		p := period(c.from, c.last)
+		if !near(p.CostPerMonth, c.want) || p.LeftOut[costhistory.Balancers] != c.left {
+			t.Errorf("from day %d of %d: %+v, want %v", c.from, c.last, p, c.want)
+		}
+		if text := leftOutText(p); (text != "") != (c.left != "") || !strings.Contains(text, c.left) {
+			t.Errorf("text %q", text)
 		}
 	}
 }

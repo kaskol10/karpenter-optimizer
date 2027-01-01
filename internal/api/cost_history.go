@@ -60,6 +60,9 @@ type CostPeriod struct {
 	// Holders is who held it, the most expensive first. Only in recorded of
 	// /costs, when the cluster of now costs something else.
 	Holders []CostHolder `json:"holders,omitempty"`
+	// LeftOut is the kinds that no whole day has yet, and the day each is
+	// recorded from: they are not in CostPerMonth.
+	LeftOut map[string]string `json:"leftOut,omitempty"`
 }
 
 // CostHolder is a workload, free room or unused volumes, and what it cost over
@@ -365,7 +368,9 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 	if len(days) == 0 {
 		return nil
 	}
+	rows, left := lateRates(rows, hours, days)
 	p, by := costPeriod(rows, hours, days)
+	p.LeftOut = left
 	for k, v := range by {
 		if v[0] >= 0.01 {
 			p.Holders = append(p.Holders, CostHolder{Kind: k.kind, Namespace: k.namespace, Name: k.name, CostPerMonth: v[0]})
@@ -379,6 +384,55 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 		return a.Kind+"/"+a.Namespace+"/"+a.Name < b.Kind+"/"+b.Namespace+"/"+b.Name
 	})
 	return p
+}
+
+// lateRates makes the kinds that are recorded for fewer of the days count at
+// the rate of the days that have them whole: as if free on the others, the
+// month would be too cheap. The day one starts on has only a part of it. A
+// kind without a whole day yet is left out, with the day it starts on.
+func lateRates(rows []costhistory.Row, hours map[string]float64, days []string) (out []costhistory.Row, left map[string]string) {
+	from := map[string]string{}
+	for _, r := range rows {
+		if slices.Contains(lateKinds, r.Kind) && (from[r.Kind] == "" || r.Day < from[r.Kind]) {
+			from[r.Kind] = r.Day
+		}
+	}
+	scale := map[string]float64{}
+	for kind, first := range from {
+		if first <= days[0] {
+			continue // there from the start
+		}
+		all, whole := 0.0, 0.0
+		for _, d := range days {
+			all += hours[d]
+			if d > first {
+				whole += hours[d]
+			}
+		}
+		if whole > 0 {
+			scale[kind] = all / whole
+			continue
+		}
+		scale[kind] = 0
+		if left == nil {
+			left = map[string]string{}
+		}
+		left[kind] = first
+	}
+	if len(scale) == 0 {
+		return rows, nil
+	}
+	for _, r := range rows {
+		if by, late := scale[r.Kind]; late {
+			if by == 0 || r.Day <= from[r.Kind] {
+				continue
+			}
+			r.Cost *= by
+			r.Units *= by
+		}
+		out = append(out, r)
+	}
+	return out, left
 }
 
 type moveKey struct{ kind, namespace, name string }

@@ -323,6 +323,17 @@ func (r *CostReport) ranOtherwise() bool {
 	return math.Abs(r.Recorded.CostPerMonth-now) >= now*minPaceShare
 }
 
+// leftOutText says what the amount of the recorded days does not have.
+func leftOutText(p *CostPeriod) string {
+	text := ""
+	for _, kind := range lateKinds {
+		if from := p.LeftOut[kind]; from != "" {
+			text += fmt.Sprintf(" The %s, recorded since %s, is not in it yet.", map[string]string{costhistory.Balancers: "cost of load balancers", costhistory.Internet: "cost of internet traffic"}[kind], from)
+		}
+	}
+	return text
+}
+
 // heldText names who held most of what the last days really cost. At night,
 // without the GPU nodes, those of now can be a small part of it.
 func heldText(b *strings.Builder, p *CostPeriod, money func(float64) string) {
@@ -346,7 +357,7 @@ const maxHeld = 8
 func paceText(b *strings.Builder, r *CostReport, money func(float64) string) {
 	// The hours of a week of the GPU nodes say more than fewer days of all.
 	if p := r.Recorded; p != nil && (r.GPUPace == nil || p.Days >= costPeriodDays) && r.ranOtherwise() {
-		fmt.Fprintf(b, "It really ran at %s a month over the %s recorded from %s to %s, with the nodes that came and went.\n", money(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
+		fmt.Fprintf(b, "It really ran at %s a month over the %s recorded from %s to %s, with the nodes that came and went.%s\n", money(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To, leftOutText(p))
 	}
 	if r.Recorded != nil && r.Recorded.Days >= costPeriodDays {
 		return

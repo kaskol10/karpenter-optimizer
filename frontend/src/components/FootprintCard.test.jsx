@@ -36,6 +36,15 @@ describe('FootprintCard', () => {
     expect(screen.getByText('2026-03-14')).toBeInTheDocument();
   });
 
+  test('opens with the last month while nothing of this one is reported', async () => {
+    const empty = { enabled: true, provider: 'scaleway', from: '2026-04-01', to: '2026-04-01', lastDay: '2026-03-30', totals: { kgCO2e: 0, m3Water: 0 }, byDay: [], byCategory: [], bySku: [] };
+    axios.get.mockResolvedValueOnce({ data: empty }).mockResolvedValue({ data: { ...empty, from: '2026-03-01', to: '2026-03-31', totals: { kgCO2e: 12, m3Water: 0.01 }, byDay: [{ day: '2026-03-30', kgCO2e: 12, m3Water: 0.01 }] } });
+    render(<FootprintCard />);
+    expect((await screen.findAllByText('12.0 kg')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('combobox', { name: 'Footprint period' })).toHaveTextContent('Last month');
+    expect(axios.get).toHaveBeenCalledTimes(2);
+  });
+
   test('splits the GPU footprint between models, with idle capacity apart', async () => {
     axios.get.mockResolvedValue({
       data: {

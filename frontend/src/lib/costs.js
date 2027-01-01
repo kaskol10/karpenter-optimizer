@@ -181,16 +181,32 @@ export const balancersOf = (data, namespace) => (data.loadBalancers || [])
 
 // countedText is what the amount in the title is for.
 export function countedText(data, real) {
-  if (!(data.storagePerMonth > 0)) return data.loadBalancersPerMonth > 0 && !real ? 'nodes and load balancers' : 'nodes only';
-  return data.loadBalancersPerMonth > 0 && !real ? 'nodes, volumes and load balancers' : 'nodes and volumes';
+  const balancers = real ? (real.holders || []).some((h) => h.kind === 'balancers') : data.loadBalancersPerMonth > 0;
+  if (!(data.storagePerMonth > 0)) return balancers ? 'nodes and load balancers' : 'nodes only';
+  return balancers ? 'nodes, volumes and load balancers' : 'nodes and volumes';
+}
+
+// comparable is the month of now without what the recorded days do not have yet.
+function comparable({ costPerMonth, recorded: r, loadBalancersPerMonth = 0, internetPerMonth = 0 }) {
+  const { balancers, internet } = r?.leftOut || {};
+  return costPerMonth - (balancers ? loadBalancersPerMonth : 0) - (internet ? internetPerMonth : 0);
+}
+
+// leftOutNote says what is not in the amount of the recorded days.
+function leftOutNote({ leftOut = {} }) {
+  const from = leftOut.balancers || leftOut.internet;
+  if (!from) return '';
+  const what = [leftOut.balancers && 'load balancers', leftOut.internet && 'internet traffic'].filter(Boolean).join(' and ');
+  return ` Without ${what}, recorded since ${range({ from, to: from })}.`;
 }
 
 // realMonth is the recorded days when the cluster of now is so far from them
 // that its cost would mislead: at night without the GPU nodes, or by day with
 // them. Then they come first on every page. null otherwise.
 const FAR_FROM_NOW = 0.25;
-export function realMonth({ recorded: r, costPerMonth }) {
-  return r?.costPerMonth > 0 && Math.abs(r.costPerMonth - costPerMonth) >= FAR_FROM_NOW * r.costPerMonth ? r : null;
+export function realMonth(data) {
+  const { recorded: r } = data;
+  return r?.costPerMonth > 0 && Math.abs(r.costPerMonth - comparable(data)) >= FAR_FROM_NOW * r.costPerMonth ? r : null;
 }
 
 // ranText is when that was: "on Jan 1".
@@ -206,7 +222,7 @@ const atPace = ({ costPerMonth, gpuPace: g }) => costPerMonth - g.nowPerMonth + 
 // the hours of the GPU nodes make of it, which are known for a whole one.
 export function ranNote(data, money) {
   const { recorded: r, gpuPace: g } = data;
-  const start = 'With the nodes that came and went.';
+  const start = `With the nodes that came and went.${leftOutNote(r)}`;
   if (r.days >= 7) return start;
   if (!g || Math.abs(atPace(data) - r.costPerMonth) < r.costPerMonth * MIN_PACE_SHARE) return `${start} That is less than a whole week.`;
   return `${start} That is less than a whole week: with the GPU nodes at their hours of the last ${g.days} days it is about ${money(atPace(data))}.`;
@@ -251,8 +267,8 @@ export function paceNotes(data, money) {
   const { recorded: r, newNodes, newNodesPerMonth, gpuPace: g } = data;
   const least = data.costPerMonth * MIN_PACE_SHARE;
   // The hours of a week of the GPU nodes say more than fewer days of all.
-  if (r && (!g || r.days >= 7) && Math.abs(r.costPerMonth - data.costPerMonth) >= least) {
-    notes.push(`It really ran at ${money(r.costPerMonth)} a month ${ranText(r)}, with the nodes that came and went.${r.days < 7 ? ' That is less than a whole week.' : ''}`);
+  if (r && (!g || r.days >= 7) && Math.abs(r.costPerMonth - comparable(data)) >= least) {
+    notes.push(`It really ran at ${money(r.costPerMonth)} a month ${ranText(r)}, with the nodes that came and went.${leftOutNote(r)}${r.days < 7 ? ' That is less than a whole week.' : ''}`);
   }
   if (r?.days >= 7) return notes;
   if (g) {
