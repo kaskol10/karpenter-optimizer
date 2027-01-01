@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { SimpleSelect } from './ui/simple-select';
@@ -95,8 +95,18 @@ function GpuModels({ gpuModels, provider }) {
 // provider's own; none is estimated here.
 export default function FootprintCard() {
   const [period, setPeriod] = useState('month');
+  const [fellBack, setFellBack] = useState(false);
   const { status, data, error } = useFootprint(period);
   const series = useMemo(() => dailySeries(data?.byDay), [data]);
+  // In the first days of a month nothing of it is reported yet: open with the
+  // last one, once, so that this month can still be chosen.
+  const nothingYet = status === 'ready' && period === 'month' && series.length === 0 && Boolean(data.lastDay);
+  useEffect(() => {
+    if (nothingYet && !fellBack) {
+      setFellBack(true);
+      setPeriod('last-month');
+    }
+  }, [nothingYet, fellBack]);
 
   const parts = useMemo(() => footprintParts(data), [data]);
 
@@ -140,12 +150,12 @@ export default function FootprintCard() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <div>
             <p className="text-sm text-muted-foreground">Carbon</p>
-            <p className="text-2xl font-bold">{formatCarbon(total)}</p>
+            <p className="text-2xl font-bold">{series.length === 0 ? 'Not reported yet' : formatCarbon(total)}</p>
             <p className="text-xs text-muted-foreground">CO₂ equivalent</p>
           </div>
           <div>
             <p className="text-sm text-muted-foreground">Water</p>
-            <p className="text-2xl font-bold">{formatWater(data.totals?.m3Water || 0)}</p>
+            <p className="text-2xl font-bold">{series.length === 0 ? 'Not reported yet' : formatWater(data.totals?.m3Water || 0)}</p>
           </div>
           <div>
             <p className="text-sm text-muted-foreground">Period</p>

@@ -201,3 +201,22 @@ test('what the cluster costs besides workloads', () => {
   expect(restText({})).toBe('free room on nodes and volumes no pod uses');
   expect(restText({ loadBalancersPerMonth: 70, internetPerMonth: 9 })).toBe('free room on nodes, volumes no pod uses, load balancers and internet traffic');
 });
+
+describe('recorded days without load balancers', () => {
+  const money = (v) => `$${Math.round(v)}`;
+  const recorded = { from: '2030-01-01', to: '2030-01-03', days: 3, costPerMonth: 600, leftOut: { balancers: '2030-01-03', internet: '2030-01-03' } };
+  const data = { costPerMonth: 690, loadBalancersPerMonth: 70, internetPerMonth: 10, storagePerMonth: 1, newNodesPerMonth: 0, recorded };
+
+  test('they are no difference', () => expect(paceNotes(data, money)).toEqual([]));
+  test('another difference is told, with what is not in it', () => {
+    expect(paceNotes({ ...data, costPerMonth: 780 }, money)).toEqual(['It really ran at $600 a month from Jan 1 to Jan 3, with the nodes that came and went. Without load balancers and internet traffic, recorded since Jan 3. That is less than a whole week.']);
+    expect(realMonth({ ...data, costPerMonth: 820 })).toBeNull();
+    expect(realMonth({ ...data, costPerMonth: 900 })).toBe(recorded);
+    expect(ranNote(data, money)).toBe('With the nodes that came and went. Without load balancers and internet traffic, recorded since Jan 3. That is less than a whole week.');
+  });
+  test('the title names them once they are in it', async () => {
+    const { countedText } = await import('./costs');
+    expect(countedText(data, recorded)).toBe('nodes and volumes');
+    expect(countedText(data, { holders: [{ kind: 'balancers' }] })).toBe('nodes, volumes and load balancers');
+  });
+});
