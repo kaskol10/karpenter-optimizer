@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Requests that fit are worked out from two weeks of use, not one**: a peak of nine days ago was not seen, so Requests could suggest less memory than a container had needed just before. Requests, and everything that follows from it (Savings, `right_size` of the MCP server), now look at up to 14 days, as far as Prometheus goes back. The last 7 are read first, so you wait no longer for the first suggestions, and with a database the days that Prometheus drops are kept
 - **How full a volume is while its pods do not run**: a volume whose pods wait for a node, such as the models of a GPU node that is off at night, was "not measured", and an almost full one went unseen. Storage, "What needs attention", Costs and `explain_storage` now use the last reading of the last 7 days, and say from when it is
 - **For how long nobody used an unused volume**: Storage, "What needs attention" and `explain_storage` say when Prometheus saw no pod with it in the last days, so you know which ones to look at first
 - **From what something cost to where it runs**: Spend, for a namespace or a regular expression, links to the nodes those workloads run on. Nodes takes the same regular expressions as the other pages, says on how many nodes the pods it finds run and what they hold there in a month, and shows them first and in bold among the pods of a node. The filters of Topology take regular expressions too, and its pod filter also looks at the name of the workload

@@ -342,9 +342,22 @@ func TestUsageHistoryKeepsDays(t *testing.T) {
 		t.Errorf("%d days, asked for %v, %v", knownDays(days), prom.asked, err)
 	}
 
+	// The last week is enough to start with; a day of it is not.
+	h := &usageHistory{over: maps.Clone(store.days), running: true}
+	for ago := usageDaysFirst + 1; ago <= usageDays; ago++ {
+		delete(h.over, dateBefore(now, ago))
+	}
+	if days, loading, _ := h.get(now); loading || knownDays(days) != usageDaysFirst {
+		t.Errorf("with the last week: loading %v, %d days", loading, knownDays(days))
+	}
+	delete(h.over, dateBefore(now, usageDaysFirst))
+	if _, loading, _ := h.get(now); !loading {
+		t.Error("a day of the last week is missing")
+	}
+
 	// After a restart only today is read, and there is no waiting for it.
 	prom.fail = "2030-01-10"
-	h := &usageHistory{reader: prom, store: store}
+	h = &usageHistory{reader: prom, store: store}
 	_, _ = readAll(t, h, now)
 	h.mu.Lock()
 	h.readAt = time.Time{}
@@ -376,5 +389,23 @@ func TestRequestReport(t *testing.T) {
 	r, err = s.requestReport(context.Background())
 	if err != nil || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "too slow") {
 		t.Errorf("with a failing Prometheus = %+v, %v", r, err)
+	}
+}
+
+// A peak from before the last week still counts.
+func TestBuildRequestsPeakOfTheWeekBefore(t *testing.T) {
+	pod := kubernetes.PodContainers{Namespace: "shop", Pod: "db-0", WorkloadType: "statefulset", WorkloadName: "db",
+		CreatedAt: requestsNow.AddDate(0, -1, 0), Containers: []kubernetes.Container{{Name: "db", MemoryRequestGiB: 12, MemoryLimitGiB: 12}}}
+	days := make([]*usage.ContainerDay, usageDays+1)
+	for ago := range days {
+		gib := 2.0
+		if ago == 9 {
+			gib = 5
+		}
+		days[ago] = &usage.ContainerDay{Coverage: 1, Containers: map[string]usage.PodUsage{"shop/db-0/db": {MemoryGiB: gib}}}
+	}
+	r := buildRequests([]kubernetes.PodContainers{pod}, nil, days, requestsNow)
+	if r.Days != usageDays || len(r.Workloads) != 1 || r.Workloads[0].Containers[0].Memory.Suggested != 6 {
+		t.Errorf("report = %+v, want 6 GiB from the 5 GiB of nine days ago", r)
 	}
 }

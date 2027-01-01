@@ -38,7 +38,7 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 		return b.String()
 	}
 	fmt.Fprintf(&b, "From %s of measured use.", count(r.Days, "whole day"))
-	if r.Days < usageDays {
+	if r.Days < usageDaysFirst {
 		b.WriteString(" That is less than a week, so a busier day may be missing.")
 	}
 	b.WriteString("\n")

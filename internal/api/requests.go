@@ -25,7 +25,8 @@ const (
 	// for Prometheus.
 	usageDaysTTL     = 6 * time.Hour
 	usageDaysRetry   = 10 * time.Minute
-	usageDays        = 7 // that are over, and today
+	usageDays        = 14 // that are over, and today
+	usageDaysFirst   = 7  // what is waited for; the week before follows
 	usageDaysEvery   = time.Hour
 	usageDaysTimeout = 20 * time.Minute
 
@@ -175,9 +176,9 @@ func dateBefore(now time.Time, days int) string {
 }
 
 // get returns the days known now, today first, and starts reading when they are
-// old. An empty day is not known. loading is true until all have been looked
-// for once: a quiet day alone would suggest too little for a workload that is
-// busy on others.
+// old. An empty day is not known. loading is true until those of the last week
+// have been looked for once: a quiet day alone would suggest too little for a
+// workload that is busy on others.
 func (h *usageHistory) get(now time.Time) (days []*usage.ContainerDay, loading bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -196,7 +197,7 @@ func (h *usageHistory) get(now time.Time) (days []*usage.ContainerDay, loading b
 			day = h.today // after midnight what was read of it still counts
 		}
 		if day == nil {
-			missing = missing || ago > 0
+			missing = missing || (ago > 0 && ago <= usageDaysFirst)
 			day = &usage.ContainerDay{}
 		}
 		days = append(days, day)
@@ -318,7 +319,7 @@ type requestsCache struct {
 
 // getRequests godoc
 // @Summary      Requests against use
-// @Description  What each workload requests next to what it used over the last days (Prometheus, up to 7 days and today), a request that would fit, and the nodes that could go with it.
+// @Description  What each workload requests next to what it used over the last days (Prometheus, up to 14 days and today), a request that would fit, and the nodes that could go with it.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  RequestReport
