@@ -272,6 +272,8 @@ costHistory:
   retention: 400d
   # 500MB, 50GB. Empty = no limit of size.
   retentionSize: ""
+  # Fill the days before a new history, 30 at most, from what Prometheus still has.
+  fill: true
 
 # Durable serving history (raw per-pod serving samples, 7d window). Reuses the
 # same CNPG instance as the gateway cost history when database.enabled is true;

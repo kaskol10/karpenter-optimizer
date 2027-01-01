@@ -345,6 +345,7 @@ func NewServer(cfg *config.Config) *Server {
 		server.startPlacementSampler(rootCtx)
 		server.costHistory, server.costRetention, server.costHistoryDurable = newCostHistory(cfg)
 		server.startCostSampler(rootCtx)
+		server.startCostFill(rootCtx)
 		server.startUsageDays(rootCtx)
 		// The first reading is the slow one: start it before anybody asks.
 		go func() {

@@ -25,7 +25,29 @@ costHistory:
   retentionSize: 1GB   # by size, or whichever is first
 ```
 
-**The history starts when you install it.** Costs are recorded every half hour and nothing is filled in for the days before, so if you replace another tool, let both run until this one has the 7 or 30 days that you look at.
+Costs are recorded every half hour from when you install it.
+
+### The days before the install
+
+A few minutes after the first start, the days before it are worked out from what your Prometheus still has, 30 at most, so that Spend does not start empty. They are outlined in the chart, have `prometheus` as `source` in the CSV, and differ from recorded days:
+
+- The prices are those of the day you install it. If a price changed since, those days are not what you paid then.
+- The volumes and load balancers are those that are still there. The ones that were deleted are missing.
+- There is no internet traffic.
+- The day of the install has only the hours from then on.
+- What was there is read every half hour, so a job or node that lived for minutes can be missing.
+
+Next to days that were really recorded, at the same prices, the nodes and volumes of a filled day came within 1% on the clusters where we compared them. Reading a day is some ten small queries one after the other. It takes seconds, or about a minute on a Prometheus with little CPU.
+
+This needs kube-state-metrics with the labels of nodes, which say the type of a node that is gone. With kube-prometheus-stack:
+
+```yaml
+kube-state-metrics:
+  metricLabelsAllowlist:
+    - nodes=[*]
+```
+
+Without them the days can only be filled as long as every node of that day is still there. The labels are only kept from when you set this, and the log says when they are missing. Prometheus keeps 10 to 15 days unless it is told otherwise, so to replace another cost tool, let both run until this one has the days that you look at. `costHistory.fill: false` turns it off.
 
 ## Ask
 
@@ -67,6 +89,7 @@ What pods send is measured, but the metrics do not say where it went. So traffic
 | `kubelet_volume_stats_used_bytes`, `kubelet_volume_stats_capacity_bytes` | kubelet | how full volumes are |
 | `nginx_ingress_controller_response_size_sum` | ingress-nginx, with its metrics on | internet traffic of each Ingress |
 | `envoy_cluster_upstream_cx_rx_bytes_total` | the proxies of Envoy Gateway | internet traffic of each HTTPRoute |
+| `kube_node_info`, `kube_node_labels`, `kube_node_status_allocatable`, `kube_pod_info`, `kube_pod_status_phase`, `kube_pod_container_resource_requests` | kube-state-metrics | the days before the install |
 | `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED` | DCGM exporter | how much GPUs work |
 
 The first three rows are there with the usual kube-prometheus-stack. To see if the traffic of a gateway is there, look for its metric in Prometheus: a gateway that nobody scrapes looks the same as one without traffic.

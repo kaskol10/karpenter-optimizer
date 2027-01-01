@@ -192,12 +192,14 @@ function comparable({ costPerMonth, recorded: r, loadBalancersPerMonth = 0, inte
   return costPerMonth - (balancers ? loadBalancersPerMonth : 0) - (internet ? internetPerMonth : 0);
 }
 
-// leftOutNote says what is not in the amount of the recorded days.
-function leftOutNote({ leftOut = {} }) {
+// leftOutNote says what is not in the amount of the recorded days, and which of
+// them were not recorded.
+function leftOutNote({ leftOut = {}, filled = 0 }) {
+  const before = filled > 0 ? ` ${filled === 1 ? 'One of those days was' : `${filled} of those days were`} before this was installed, and worked out from Prometheus.` : '';
   const from = leftOut.balancers || leftOut.internet;
-  if (!from) return '';
+  if (!from) return before;
   const what = [leftOut.balancers && 'load balancers', leftOut.internet && 'internet traffic'].filter(Boolean).join(' and ');
-  return ` Without ${what}, recorded since ${range({ from, to: from })}.`;
+  return `${before} Without ${what}, recorded since ${range({ from, to: from })}.`;
 }
 
 // realMonth is the recorded days when the cluster of now is so far from them

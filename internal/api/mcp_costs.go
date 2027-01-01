@@ -323,9 +323,13 @@ func (r *CostReport) ranOtherwise() bool {
 	return math.Abs(r.Recorded.CostPerMonth-now) >= now*minPaceShare
 }
 
-// leftOutText says what the amount of the recorded days does not have.
+// leftOutText says what the amount of the recorded days does not have, and which
+// of them were not recorded; leftOutNote in the frontend's lib/costs.js.
 func leftOutText(p *CostPeriod) string {
 	text := ""
+	if p.Filled > 0 {
+		text = fmt.Sprintf(" Of those days %d were before this was installed, and worked out from Prometheus.", p.Filled)
+	}
 	for _, kind := range lateKinds {
 		if from := p.LeftOut[kind]; from != "" {
 			text += fmt.Sprintf(" The %s, recorded since %s, is not in it yet.", map[string]string{costhistory.Balancers: "cost of load balancers", costhistory.Internet: "cost of internet traffic"}[kind], from)

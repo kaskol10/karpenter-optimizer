@@ -43,6 +43,18 @@ func testStore(t *testing.T, s Store) {
 	if got, _ := s.Rows("2026-01-10", "2026-01-10"); len(got) != 2 {
 		t.Errorf("one day = %+v", got)
 	}
+	if ok, err := s.Fill("2026-01-09", []Row{row("2026-01-09", "web", 7)}); err != nil || ok {
+		t.Errorf("a day that has rows was filled: %v, %v", ok, err)
+	}
+	if ok, err := s.Fill("2026-01-08", []Row{row("2026-01-08", "web", 7), row("2026-01-08", "db", 1)}); err != nil || !ok {
+		t.Errorf("an empty day was not filled: %v, %v", ok, err)
+	}
+	if got, _ := s.Rows("2026-01-08", "2026-01-09"); len(got) != 4 || got[1] != row("2026-01-08", "web", 7) || got[3] != row("2026-01-09", "web", 4) {
+		t.Errorf("after filling = %+v", got)
+	}
+	if last, err := s.Last(); err != nil || !last.Equal(testNow().Add(2*time.Minute)) {
+		t.Errorf("filling moved last to %v, %v", last, err)
+	}
 	if err := s.Close(); err != nil {
 		t.Error(err)
 	}

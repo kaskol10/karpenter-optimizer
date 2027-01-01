@@ -2401,6 +2401,42 @@ var podSuffix = regexp.MustCompile(`-[bcdfghjklmnpqrstvwxz2456789]{5}$`)
 // WithoutPodSuffix is a pod's name without what Kubernetes added to it.
 func WithoutPodSuffix(name string) string { return podSuffix.ReplaceAllString(name, "") }
 
+func knownOwner(kind string) bool {
+	return kind == "ReplicaSet" || kind == "StatefulSet" || kind == "DaemonSet" || kind == "Job"
+}
+
+// WorkloadOf is the workload that a pod counts under, by its owner, and its
+// type: empty when that is not one of Kubernetes' own.
+func WorkloadOf(podName, ownerKind, ownerName string) (name, workloadType string) {
+	switch ownerKind {
+	case "ReplicaSet":
+		// ReplicaSet name format: workloadname-randomstring
+		if i := strings.LastIndex(ownerName, "-"); i >= 0 {
+			return ownerName[:i], "deployment"
+		}
+		return ownerName, "deployment"
+	case "StatefulSet":
+		// StatefulSet pod name format: workloadname-ordinal
+		if i := strings.LastIndex(podName, "-"); i >= 0 {
+			return podName[:i], "statefulset"
+		}
+		return podName, "statefulset"
+	case "DaemonSet":
+		return ownerName, "daemonset"
+	case "Job":
+		return cronJobRun.ReplaceAllString(ownerName, ""), "job"
+	case "", "Node": // the Node owns its static pods
+		return podName, ""
+	}
+	// An operator runs the pods itself, as for a database cluster: its resource
+	// is the workload. One that makes a resource for each pod, such as for the
+	// runners of a CI, gives it the name of the pod: what they share is the rest.
+	if ownerName == podName {
+		return WithoutPodSuffix(podName), ""
+	}
+	return ownerName, ""
+}
+
 // buildPodInfoFromObject converts a full pod object into a PodInfo.
 func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 	// Always use the actual pod name - this is critical
@@ -2411,45 +2447,9 @@ func buildPodInfoFromObject(pod *corev1.Pod) (*PodInfo, *podCheckInfo) {
 
 	workloadName := podName // Default to pod name
 	workloadType := ""
-
-	// Extract workload name from owner references
 	for _, owner := range pod.OwnerReferences {
-		if owner.Kind == "ReplicaSet" {
-			// ReplicaSet name format: workloadname-randomstring
-			parts := strings.Split(owner.Name, "-")
-			if len(parts) > 1 {
-				workloadName = strings.Join(parts[:len(parts)-1], "-")
-			} else {
-				workloadName = owner.Name
-			}
-			workloadType = "deployment"
-			break // Found workload, stop looking
-		} else if owner.Kind == "StatefulSet" {
-			// StatefulSet pod name format: workloadname-ordinal
-			parts := strings.Split(podName, "-")
-			if len(parts) > 1 {
-				// Remove the ordinal (last part)
-				workloadName = strings.Join(parts[:len(parts)-1], "-")
-			}
-			workloadType = "statefulset"
-			break // Found workload, stop looking
-		} else if owner.Kind == "DaemonSet" {
-			workloadName = owner.Name
-			workloadType = "daemonset"
-			break // Found workload, stop looking
-		} else if owner.Kind == "Job" {
-			workloadName = cronJobRun.ReplaceAllString(owner.Name, "")
-			workloadType = "job"
-			break
-		} else if owner.Controller != nil && *owner.Controller && owner.Kind != "Node" {
-			// An operator runs the pods itself, as for a database cluster: its
-			// resource is the workload. The Node owns its static pods.
-			// One that makes a resource for each pod, such as for the runners of
-			// a CI, gives it the name of the pod: what they share is the rest.
-			workloadName = owner.Name
-			if owner.Name == podName {
-				workloadName = WithoutPodSuffix(podName)
-			}
+		if knownOwner(owner.Kind) || owner.Controller != nil && *owner.Controller && owner.Kind != "Node" {
+			workloadName, workloadType = WorkloadOf(podName, owner.Kind, owner.Name)
 			break
 		}
 	}

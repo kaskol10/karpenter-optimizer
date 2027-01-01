@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -59,8 +60,10 @@ type LoadBalancer struct {
 	// 443: a gateway could answer those for several apps.
 	Web bool `json:"-"`
 	// Address is the same for the Ingresses that share one.
-	Address  string   `json:"-"`
-	services []string // that it sends to
+	Address string `json:"-"`
+	// CreatedAt is when its Service or Ingress was made.
+	CreatedAt time.Time `json:"-"`
+	services  []string  // that it sends to
 }
 
 // LoadBalancerList is the load balancers, and what could not be read.
@@ -189,7 +192,7 @@ func serviceBalancer(s *corev1.Service) (LoadBalancer, bool) {
 		return LoadBalancer{}, false
 	}
 	at := s.Status.LoadBalancer.Ingress[0]
-	b := LoadBalancer{Namespace: s.Namespace, Name: s.Name, SharedBy: 1, Address: at.Hostname + at.IP, services: []string{s.Name}, Internal: internalService(s), Web: webPorts(s)}
+	b := LoadBalancer{Namespace: s.Namespace, Name: s.Name, SharedBy: 1, Address: at.Hostname + at.IP, CreatedAt: s.CreationTimestamp.Time, services: []string{s.Name}, Internal: internalService(s), Web: webPorts(s)}
 	switch {
 	case networkHost.MatchString(at.Hostname):
 		b.Type = BalancerNetwork
@@ -231,7 +234,7 @@ func internalService(s *corev1.Service) bool {
 func ingressBalancer(i *networkingv1.Ingress) (LoadBalancer, bool) {
 	for _, at := range i.Status.LoadBalancer.Ingress {
 		if otherHost.MatchString(at.Hostname) {
-			return LoadBalancer{Namespace: i.Namespace, Name: i.Name, Type: BalancerApplication, Address: at.Hostname, services: ingressServices(i), Internal: strings.HasPrefix(at.Hostname, internalPrefix), Web: true}, true
+			return LoadBalancer{Namespace: i.Namespace, Name: i.Name, Type: BalancerApplication, Address: at.Hostname, CreatedAt: i.CreationTimestamp.Time, services: ingressServices(i), Internal: strings.HasPrefix(at.Hostname, internalPrefix), Web: true}, true
 		}
 	}
 	return LoadBalancer{}, false

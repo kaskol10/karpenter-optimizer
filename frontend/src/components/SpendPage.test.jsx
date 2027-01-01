@@ -39,6 +39,16 @@ describe('SpendPage', () => {
     expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01under 1%');
   });
 
+  test('days before the install are marked as worked out', async () => {
+    const days = [{ day: '2026-01-05', hours: 24, cost: 10, filled: true }, { day: '2026-01-06', hours: 24, cost: 14, filled: true }, { day: '2026-01-07', hours: 12, cost: 7 }];
+    axios.get.mockResolvedValue({ data: { ...data, days, recordedHours: 50 } });
+    render(<SpendPage />);
+    expect(await screen.findByRole('button', { name: 'Mon, Jan 5: $10.00, worked out from Prometheus' })).toBeEnabled();
+    expect(screen.getByText(/^Jan 5 to Jan 6: before this was installed/)).toHaveTextContent('at the prices of the day it was installed');
+    expect(screen.getByText(/Only 50 of these 60 hours have a cost/)).toBeInTheDocument();
+    expect(screen.getByText(/Outlined: worked out from Prometheus/)).toBeInTheDocument();
+  });
+
   test('free room can be shared, so that namespaces add up to the cluster', async () => {
     axios.get.mockResolvedValue({ data });
     render(<SpendPage />);

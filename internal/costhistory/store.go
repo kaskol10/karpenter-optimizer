@@ -50,6 +50,9 @@ const (
 	// a Room without a name too. DaemonSets have no Held. Older days have none.
 	Room = "room"
 	Held = "held"
+	// Filled says that the day was worked out later, from what Prometheus kept
+	// and today's prices, and not recorded: Units are its hours.
+	Filled = "filled"
 )
 
 // Row is a cost of one day. Cost is money, Units is pods, nodes or volumes
@@ -67,6 +70,9 @@ type Row struct {
 type Store interface {
 	// Add adds rows to what their days already have. at is until when they count.
 	Add(at time.Time, rows []Row) error
+	// Fill adds the rows of a day that has none yet, all or nothing, and says
+	// whether it did. Last stays as it is.
+	Fill(day string, rows []Row) (bool, error)
 	// Last is the newest at of Add; zero when there is none.
 	Last() (time.Time, error)
 	// First is the oldest day with a row; empty when there is none.
@@ -108,6 +114,22 @@ func (m *MemStore) Add(at time.Time, rows []Row) error {
 	}
 	m.purge()
 	return nil
+}
+
+// Fill implements Store.
+func (m *MemStore) Fill(day string, rows []Row) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.rows {
+		if k.day == day {
+			return false, nil
+		}
+	}
+	for _, r := range rows {
+		m.rows[rowKey{day, r.Kind, r.Namespace, r.Name}] = r
+	}
+	m.purge()
+	return true, nil
 }
 
 // purge drops the days that the retention does not keep.

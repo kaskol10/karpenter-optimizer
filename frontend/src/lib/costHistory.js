@@ -77,6 +77,12 @@ const partly = (d) => d.hours < 23;
 // recordedText says which of the compared days were not recorded whole: their
 // rate stands for the hours that are missing.
 export function recordedText(h) {
+  const filled = (h.before?.filled || 0) + (h.after?.filled || 0);
+  const before = filled > 0 ? `${filled === 1 ? 'One of these days was' : `${filled} of these days were`} before this was installed, and worked out from Prometheus.` : '';
+  return [partText(h), before].filter(Boolean).join(' ');
+}
+
+function partText(h) {
   const days = h.days.filter((d) => partly(d) && periodOf(h, d.day));
   if (days.length === 0) return '';
   if (days.length === 1) return `${shortDay(days[0].day)} was recorded for ${Math.round(days[0].hours)} of its 24 hours.`;
