@@ -39,11 +39,14 @@ type SpentDay struct {
 
 // SpentRow is a workload, free room or unused volumes, and what it cost.
 type SpentRow struct {
-	Kind      string  `json:"kind"` // workload, free, volumes, balancers, internet, unsplit
-	Namespace string  `json:"namespace,omitempty"`
-	Name      string  `json:"name,omitempty"`
-	Cost      float64 `json:"cost"`
-	// Units is the average number of pods, nodes or volumes in the recorded hours.
+	Kind      string `json:"kind"` // workload, free, volumes, balancers, internet, unsplit
+	Namespace string `json:"namespace,omitempty"`
+	// Name of free room is its NodePool, or "group/" and the node group of the
+	// provider; empty when the day did not say it.
+	Name string  `json:"name,omitempty"`
+	Cost float64 `json:"cost"`
+	// Units is the average number of pods, nodes or volumes in the recorded hours;
+	// 0 for the free room of one of several node groups, which is not recorded.
 	Units float64 `json:"units"`
 	// VolumesCost is the part of Cost, of a workload, for the volumes it mounts.
 	VolumesCost float64 `json:"volumesCost,omitempty"`
@@ -279,7 +282,8 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 }
 
 func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
-	return s.costHistory.Rows(p.from.Format(costhistory.DayLayout), p.to.Format(costhistory.DayLayout))
+	rows, err := s.costHistory.Rows(p.from.Format(costhistory.DayLayout), p.to.Format(costhistory.DayLayout))
+	return splitFree(rows), err
 }
 
 // getCostSpent godoc
@@ -384,21 +388,23 @@ func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row,
 		if !isCost(r) || !f.has(r) {
 			continue
 		}
-		units, mounted, room := 0.0, "", ""
+		units, mounted, room := "0.00", "", ""
 		if part := shared[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}]; part > 0 && r.Kind == costhistory.Workload {
 			room = number(part, 6)
 		}
 		if _, known := volumes[costhistory.Row{Day: r.Day}]; known && r.Kind == costhistory.Workload {
 			mounted = number(volumes[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}], 6)
 		}
-		if h := hours[r.Day]; h > 0 {
-			units = r.Units / h
+		if h := hours[r.Day]; isGroupRoom(r.Kind, r.Name) && r.Units == 0 {
+			units = "" // not recorded
+		} else if h > 0 {
+			units = number(r.Units/h, 2)
 		}
 		source := "recorded"
 		if filled[r.Day] {
 			source = "prometheus"
 		}
-		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1), mounted, room, source})
+		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, units, number(math.Min(hours[r.Day], 24), 1), mounted, room, source})
 	}
 	out.Flush()
 	return out.Error()
@@ -408,7 +414,7 @@ func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row,
 func spentName(r SpentRow) string {
 	switch r.Kind {
 	case costhistory.Free:
-		return "free room on nodes of " + orText(r.Name, "no NodePool")
+		return "free room on nodes of " + poolName(r.Name, "no NodePool")
 	case costhistory.Volumes:
 		return r.Namespace + ": volumes no pod uses"
 	case costhistory.Balancers:

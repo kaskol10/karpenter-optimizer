@@ -462,7 +462,7 @@ func movedCost(moves []CostMove) float64 {
 func moveName(m CostMove) string {
 	switch m.Kind {
 	case costhistory.Free:
-		return "free room, " + orText(m.Name, "nodes without a NodePool")
+		return "free room, " + poolName(m.Name, "nodes without a NodePool")
 	case costhistory.Volumes:
 		return "volumes no pod uses, " + orText(m.Namespace, "no namespace")
 	case costhistory.Balancers:

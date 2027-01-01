@@ -82,3 +82,7 @@ test('prices that changed', async () => {
   expect(priceLine(down, money, money)).toBe('Spot small: $0.10 to $0.05 an hour on average (-50%), -$36.50 a month');
   expect(priceLine({ ...up, what: 'balancer', type: 'network' }, money, money)).toContain('Load balancer network: ');
 });
+
+test('free room names the node group', () => {
+  expect(moveName({ kind: 'free', name: 'group/gpu' })).toBe('Free room, node group gpu');
+});

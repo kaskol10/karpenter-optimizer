@@ -15,9 +15,74 @@ const daemonSet = "daemonset"
 // node group of the provider: "general", "group/general" or "".
 func poolKey(nodePool, nodeGroup string) string {
 	if nodePool == "" && nodeGroup != "" {
-		return "group/" + nodeGroup
+		return groupPrefix + nodeGroup
 	}
 	return nodePool
+}
+
+const groupPrefix = "group/"
+
+// poolName is a poolKey for people, and none for nodes without a pool.
+func poolName(key, none string) string {
+	if group, ok := strings.CutPrefix(key, groupPrefix); ok {
+		return "node group " + group
+	}
+	return orText(key, none)
+}
+
+// isGroupRoom is the free room of nodes without a NodePool.
+func isGroupRoom(kind, name string) bool {
+	return kind == costhistory.Free && (name == "" || strings.HasPrefix(name, groupPrefix))
+}
+
+// splitFree tells the free room of the node groups apart, which the history has
+// in one row for all nodes without a NodePool. What a day does not say the
+// group of stays in that row. How many nodes each group had is not recorded, so
+// Units is 0 unless there is only one.
+func splitFree(rows []costhistory.Row) []costhistory.Row {
+	groups := map[string][]costhistory.Row{} // by day
+	for _, r := range rows {
+		if r.Kind == costhistory.Room && strings.HasPrefix(r.Name, groupPrefix) {
+			groups[r.Day] = append(groups[r.Day], r)
+		}
+	}
+	if len(groups) == 0 {
+		return rows
+	}
+	out := make([]costhistory.Row, 0, len(rows))
+	for _, r := range rows {
+		if r.Kind != costhistory.Free || r.Name != "" || r.Cost <= 0 || len(groups[r.Day]) == 0 {
+			out = append(out, r)
+			continue
+		}
+		sum := 0.0
+		for _, g := range groups[r.Day] {
+			sum += g.Units
+		}
+		scale := 1.0 // never more than the row it comes from
+		if sum > r.Cost {
+			scale = r.Cost / sum
+		}
+		rest := r.Cost - sum*scale
+		if rest < r.Cost/1e6 {
+			rest = 0
+		}
+		for _, g := range groups[r.Day] {
+			if g.Units <= 0 {
+				continue
+			}
+			part := costhistory.Row{Day: r.Day, Kind: costhistory.Free, Name: g.Name, Cost: g.Units * scale}
+			if len(groups[r.Day]) == 1 && rest == 0 {
+				part.Units = r.Units
+			}
+			out = append(out, part)
+		}
+		if rest > 0 {
+			r.Cost, r.Units = rest, 0
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // poolRows is the free room of each pool and what each workload held there, so
