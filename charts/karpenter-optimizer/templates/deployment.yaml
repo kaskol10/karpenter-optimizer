@@ -131,13 +131,17 @@ spec:
             - name: OLLAMA_MODEL
               value: {{ .Values.config.ollama.model | quote }}
             {{- end }}
+            {{- with .Values.config.aws.region }}
             - name: AWS_REGION
-              value: {{ .Values.config.aws.region | quote }}
-            {{- if eq (dig "pricing" "provider" "aws" .Values.config) "scaleway" }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with dig "pricing" "provider" "" .Values.config }}
             - name: PRICING_PROVIDER
-              value: scaleway
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with dig "pricing" "scalewayZone" "" .Values.config }}
             - name: SCALEWAY_ZONE
-              value: {{ .Values.config.pricing.scalewayZone | quote }}
+              value: {{ . | quote }}
             {{- end }}
             {{- if .Values.database.existingSecret }}
             # All histories are kept in this Postgres.

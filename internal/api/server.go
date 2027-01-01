@@ -235,6 +235,12 @@ func NewServer(cfg *config.Config) *Server {
 		}
 	}
 
+	cfg.SettlePrices(nodePlaces(k8sClient))
+	prices := priceList(cfg)
+	log.Printf("Prices: %s %s, from %s", prices.Provider, prices.Location, prices.From)
+	if cfg.PricesWarning != "" {
+		log.Printf("Warning: %s", cfg.PricesWarning)
+	}
 	rec := recommender.NewRecommender(cfg)
 	spotMarketURL := cfg.SpotMarketURL
 	if cfg.OnScaleway() {
@@ -763,9 +769,9 @@ func (s *Server) healthCheck(c *gin.Context) {
 // @Success      200  {object}  map[string]interface{}  "Configuration"
 // @Router       /config [get]
 func (s *Server) getConfig(c *gin.Context) {
-	awsPricing, provider, location := "enabled", "aws", s.config.AWSRegion
+	awsPricing := "enabled"
 	if s.config.OnScaleway() {
-		awsPricing, provider, location = "disabled", "scaleway", s.config.ScalewayZone
+		awsPricing = "disabled"
 	}
 	config := gin.H{
 		"kubernetes": gin.H{
@@ -793,11 +799,7 @@ func (s *Server) getConfig(c *gin.Context) {
 			"port": s.config.APIPort,
 		},
 		// Whose price list the costs come from.
-		"pricing": gin.H{
-			"provider": provider,
-			"location": location, // AWS region or Scaleway zone
-			"currency": recommender.Currency(s.config),
-		},
+		"pricing": priceList(s.config),
 		"aws": gin.H{
 			"pricingApi": awsPricing,
 			"region":     s.config.AWSRegion,

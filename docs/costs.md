@@ -8,7 +8,7 @@ It runs as one Deployment, with a small Postgres for the history. There is no Da
 
 1. **A database**, so that a restart does not lose the days: `database.enabled=true` with the CloudNativePG operator, or `database.existingSecret` for one of yours.
 2. **Prometheus**: `usage.prometheusUrl`. Without it there are costs, but no traffic, and what is really used only as far as metrics-server knows it. See [which metrics](#metrics).
-3. **The price list**: AWS is the default and needs `config.aws.region`. For Scaleway, set `config.pricing.provider=scaleway` and `config.pricing.scalewayZone`. Other clouds have no price list yet.
+3. **The price list**: that of AWS or Scaleway, and the region or zone, are read from where most nodes run. To use others, set `config.pricing.provider`, `config.aws.region` or `config.pricing.scalewayZone`. Other clouds have no price list yet. **Show Settings → Node prices** says which one is in use.
 4. **Spot prices**, if you use Spot: set `spotMarket.url`. Without it a Spot node is counted at 40% of its on-demand price, which can be far off, and the Costs page says so.
 
 ```yaml
@@ -17,9 +17,6 @@ database:
   enabled: true
 usage:
   prometheusUrl: http://prometheus-operated.monitoring:9090
-config:
-  aws:
-    region: eu-west-1
 costHistory:
   retention: 400d      # as in Prometheus: by time,
   retentionSize: 1GB   # by size, or whichever is first

@@ -45,8 +45,7 @@ helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer \
 helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer \
   --namespace karpenter-optimizer \
   --create-namespace \
-  --set serviceAccount.annotations."eks\.amazonaws\.com/role-arn"=arn:aws:iam::ACCOUNT_ID:role/karpenter-optimizer-role \
-  --set config.aws.region=us-east-1
+  --set serviceAccount.annotations."eks\.amazonaws\.com/role-arn"=arn:aws:iam::ACCOUNT_ID:role/karpenter-optimizer-role
 ```
 
 See [IRSA Setup Guide](../../docs/irsa-setup.md) for detailed instructions.
@@ -194,9 +193,9 @@ The following table lists the configurable parameters and their default values:
 | `config.ollama.enabled` | Enable Ollama integration (legacy) | `false` |
 | `config.ollama.url` | Ollama URL (legacy) | `""` |
 | `config.ollama.model` | Ollama model (legacy) | `granite4:latest` |
-| `config.aws.region` | AWS region | `us-east-1` |
-| `config.pricing.provider` | Whose list prices nodes are costed with: `aws` or `scaleway` (EUR, no key needed) | `aws` |
-| `config.pricing.scalewayZone` | Zone of the nodes, with `scaleway` | `fr-par-1` |
+| `config.aws.region` | AWS region to read prices of. Empty = the one most nodes run in | `""` |
+| `config.pricing.provider` | Whose list prices nodes are costed with: `aws` or `scaleway` (EUR, no key needed). Empty = of the cloud most nodes run in | `""` |
+| `config.pricing.scalewayZone` | Scaleway zone to read prices of. Empty = the one most nodes run in | `""` |
 | `alerts.enabled` | Enable the alerting engine (evaluates conditions each sampler tick; channels via `alerts.urls` or the `/api/v1/alerts/config` API) | `false` |
 | `alerts.urls` | Comma-separated channels, each `type=url` (type one of `ntfy`/`discord`/`slack`/`webhook`; a bare URL is a webhook). URLs are secrets — keep out of values for prod | `""` |
 | `alerts.stateFile` | Where the alert state machine persists (survives restart) | `/tmp/alerts/alerts.json` |
