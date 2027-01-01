@@ -30,32 +30,23 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Extracted version: $VERSION"
 
-      - name: Generate changelog
-        id: changelog
-        continue-on-error: true
-        uses: metcalfc/changelog-generator@v4.4.0
-        with:
-          myToken: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Read CHANGELOG.md as fallback
-        id: changelog-fallback
-        if: steps.changelog.outcome == 'failure' || steps.changelog.outputs.changelog == ''
+      # What is in the section of this version before its "### Added" and the
+      # like: the whole list is too long for a release page.
+      - name: Read the notes of this version in CHANGELOG.md
+        id: notes
         run: |
           VERSION=${{ steps.version.outputs.version }}
-          if [ -f CHANGELOG.md ]; then
-            # Extract changelog for this version from CHANGELOG.md
-            # Look for the version section and extract until next version or end
-            awk -v version="$VERSION" '
-              /^## \[' version '\]/ { found=1; next }
-              found && /^## \[/ { exit }
-              found { print }
-            ' CHANGELOG.md > /tmp/changelog.txt || echo "Initial release" > /tmp/changelog.txt
-            echo "changelog<<EOF" >> $GITHUB_OUTPUT
-            cat /tmp/changelog.txt >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-          else
-            echo "changelog=Initial release" >> $GITHUB_OUTPUT
-          fi
+          awk -v version="$VERSION" '
+            index($0, "## [" version "]") == 1 { found=1; next }
+            found && (/^## \[/ || /^### (Added|Changed|Deprecated|Removed|Fixed|Security)/) { exit }
+            found { print }
+          ' CHANGELOG.md > /tmp/notes.md
+          {
+            echo "notes<<END_OF_NOTES"
+            cat /tmp/notes.md
+            echo "All changes: [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/v$VERSION/CHANGELOG.md)"
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install swag CLI
         run: go install github.com/swaggo/swag/cmd/swag@latest
@@ -92,7 +83,7 @@ jobs:
           name: Release ${{ steps.version.outputs.version }}
           body: |
             ## Changes in this Release
-            ${{ steps.changelog.outputs.changelog || steps.changelog-fallback.outputs.changelog || 'See CHANGELOG.md for details' }}
+            ${{ steps.notes.outputs.notes }}
             
             ## Docker Images
             - `ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}`
