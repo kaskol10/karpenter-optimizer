@@ -347,6 +347,22 @@ func TestPrometheusVolumeDays(t *testing.T) {
 	}
 }
 
+func TestPrometheusRetentions(t *testing.T) {
+	t.Parallel()
+	value := map[string]string{promKeepsTimeQuery: "1209600", promKeepsBytesQuery: "1073741824", promOldestQuery: "86400"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"namespace":"monitoring","pod":"prometheus-0"},"value":[0,%q]},{"metric":{},"value":[0,"1"]}]}}`, value[r.URL.Query().Get("query")])
+	}))
+	got, err := NewPrometheus(srv.URL).Retentions(context.Background())
+	if err != nil || len(got) != 1 || got["monitoring/prometheus-0"] != (Retention{Days: 14, GiB: 1, Has: 1}) {
+		t.Errorf("Retentions() = %+v, %v", got, err)
+	}
+	srv.Close()
+	if _, err := NewPrometheus(srv.URL).Retentions(context.Background()); err == nil {
+		t.Error("no error without Prometheus")
+	}
+}
+
 func TestPrometheusVolumes(t *testing.T) {
 	t.Parallel()
 	sample := func(claim, value string) string {

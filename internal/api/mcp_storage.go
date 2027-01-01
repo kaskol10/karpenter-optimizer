@@ -167,6 +167,9 @@ func volumeText(v StorageVolume, currency string) string {
 		if v.FullInDays != nil {
 			text += fmt.Sprintf(", full in about %s", count(*v.FullInDays, "day"))
 		}
+		if v.LevelsAtGiB > 0 {
+			text += fmt.Sprintf(" until about %.0f GiB (estimated), when Prometheus has all that it keeps", v.LevelsAtGiB)
+		}
 		parts = append(parts, text)
 	}
 	if v.FitsGiB > 0 {
