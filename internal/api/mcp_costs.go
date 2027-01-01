@@ -411,7 +411,11 @@ func changeText(b *strings.Builder, h *CostHistory, money func(float64) string) 
 			fmt.Fprintf(b, " %s recorded since %s and left out of it.", map[string]string{costhistory.Balancers: "Load balancers are", costhistory.Internet: "Internet traffic is"}[kind], from)
 		}
 	}
-	b.WriteString(" What moved it most:\n")
+	if text := priceText(h, money); text != "" {
+		b.WriteString(" " + text + "What moved it most:\n")
+	} else {
+		b.WriteString(" What moved it most:\n")
+	}
 	for i, m := range h.Moves {
 		if i == 5 {
 			break

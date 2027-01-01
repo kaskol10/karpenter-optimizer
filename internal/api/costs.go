@@ -189,6 +189,7 @@ type CostReport struct {
 	// LoadBalancersPerMonth is their price per hour; traffic is not in it.
 	LoadBalancersPerMonth float64            `json:"loadBalancersPerMonth"`
 	LoadBalancers         []LoadBalancerCost `json:"loadBalancers,omitempty"`
+	prices                []unitPrice        // of nodes and load balancers, for the history
 	balancersUnknown      bool               // some could not be read or have no price
 	Nodes                 int                `json:"nodes"`
 	UnpricedNodes         int                `json:"unpricedNodes"`
@@ -462,6 +463,9 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 		}
 		if estimatedPrice(n.CostSource) {
 			r.EstimatedPriceNodes++
+		}
+		if priced(n) {
+			r.addPrice(n.PricedAs, n.InstanceType, *n.CostPerHour, 1)
 		}
 		month := *n.CostPerHour * hoursPerMonth
 		r.NodesPerMonth += month

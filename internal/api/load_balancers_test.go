@@ -19,14 +19,18 @@ import (
 	"github.com/karpenter-optimizer/internal/kubernetes"
 )
 
-func balancedCosts() *CostReport {
-	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 5, 50, nil))}, nil)
-	addLoadBalancers(r, []kubernetes.LoadBalancer{
+func balancedLoadBalancers() []kubernetes.LoadBalancer {
+	return []kubernetes.LoadBalancer{
 		{Namespace: "gateway", Name: "public", Type: "network", SharedBy: 1},
 		{Namespace: "shop", Name: "web", Type: "application", SharedBy: 2},
 		{Namespace: "search", Name: "api", Type: "application", SharedBy: 2},
 		{Namespace: "gateway", Name: "other", SharedBy: 1},
-	}, map[string]float64{"network": 0.1, "application": 0.2})
+	}
+}
+
+func balancedCosts() *CostReport {
+	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 5, 50, nil))}, nil)
+	addLoadBalancers(r, balancedLoadBalancers(), map[string]float64{"network": 0.1, "application": 0.2})
 	return r
 }
 

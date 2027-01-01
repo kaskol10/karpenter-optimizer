@@ -47,6 +47,13 @@ describe('CostChanges', () => {
     expect(screen.getByText(/a restart loses it/)).toBeInTheDocument();
   });
 
+  test('says what is only another price', async () => {
+    axios.get.mockResolvedValue({ data: { ...history, prices: [{ what: 'on-demand', type: 'big', before: 0.5, after: 1.25, units: 1, change: 547.5 }] } });
+    render(<CostChanges onOpenNamespace={() => {}} />);
+    expect(await screen.findByText('Because prices changed, not the cluster: +$547.50 a month')).toBeInTheDocument();
+    expect(screen.getByText('big: $0.5000 to $1.25 an hour on average (+150%), +$547.50 a month')).toBeInTheDocument();
+  });
+
   test('nothing moved, or not read', async () => {
     axios.get.mockResolvedValueOnce({ data: { ...history, moves: [], otherChange: 0, after: { ...history.after, costPerMonth: 1000 } } });
     const { unmount } = render(<CostChanges onOpenNamespace={() => {}} />);

@@ -98,3 +98,17 @@ export function leftOutText(h, now = new Date()) {
   ].filter(Boolean);
   return `not compared: ${reasons.join('; ')}`;
 }
+
+const sign = (v, money) => `${v < 0 ? '-' : '+'}${money(Math.abs(v))}`;
+const PRICED = { balancer: 'Load balancer ', spot: 'Spot ' };
+
+// pricesNote says how much of the change is other prices, not the cluster.
+export function pricesNote(h, money) {
+  const prices = h.prices || [];
+  if (prices.length === 0) return '';
+  const sum = prices.reduce((total, p) => total + p.change, 0);
+  return `Because prices changed, not the cluster: ${sign(sum, money)} a month`;
+}
+
+// priceLine is one of those prices, as the average of the days compared.
+export const priceLine = (p, money, perHour) => `${PRICED[p.what] || ''}${p.type}: ${perHour(p.before)} to ${perHour(p.after)} an hour on average (${p.after > p.before ? '+' : '-'}${Math.round(Math.abs(p.after / p.before - 1) * 100)}%), ${sign(p.change, money)} a month`;

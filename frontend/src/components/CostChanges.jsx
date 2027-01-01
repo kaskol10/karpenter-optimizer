@@ -3,8 +3,8 @@ import axios from 'axios';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { API_URL } from '../lib/api';
-import { formatCurrency } from '../lib/currency';
-import { changeHeadline, comparedText, lateText, leftOutText, longDay, moveName, moveReason, periodOf, recordedText, shortDay } from '../lib/costHistory';
+import { currencySymbol, formatCurrency } from '../lib/currency';
+import { changeHeadline, comparedText, lateText, leftOutText, longDay, moveName, moveReason, periodOf, priceLine, pricesNote, recordedText, shortDay } from '../lib/costHistory';
 import { usePolling } from '../hooks/usePolling';
 import { cn } from '../lib/utils';
 
@@ -79,6 +79,7 @@ export default function CostChanges({ onOpenNamespace }) {
 
   if (!history) return error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">The cost per day could not be read: {error}</p> : null;
   const money = (v) => formatCurrency(v, history.currency);
+  const perHour = (v) => `${currencySymbol(history.currency)}${v.toFixed(v < 1 ? 4 : 2)}`;
   const compared = Boolean(history.before && history.after);
   const leftOut = leftOutText(history);
   const max = Math.max(...history.moves.map((m) => Math.abs(m.change)), 0.01);
@@ -100,6 +101,14 @@ export default function CostChanges({ onOpenNamespace }) {
             <li className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-primary/40" aria-hidden="true" />{history.before.days > 1 ? 'days before' : 'day before'}, {money(history.before.costPerMonth)} a month</li>
             {leftOut && <li className="flex items-center gap-1.5"><span className="h-3 w-3 shrink-0 rounded-sm bg-muted-foreground/25" aria-hidden="true" />{leftOut}</li>}
           </ul>
+        )}
+        {pricesNote(history, money) && (
+          <div className="rounded-md border p-3 text-sm">
+            <p className="font-medium">{pricesNote(history, money)}</p>
+            <ul className="mt-1 text-muted-foreground" aria-label="Prices that changed">
+              {history.prices.map((p) => <li key={`${p.what}/${p.type}`} className="break-words">{priceLine(p, money, perHour)}</li>)}
+            </ul>
+          </div>
         )}
         {compared && history.moves.length === 0 && <p className="text-sm text-muted-foreground">Nothing moved by {money(1)} a month or more.</p>}
         {history.moves.length > 0 && (

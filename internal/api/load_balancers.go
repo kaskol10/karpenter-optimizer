@@ -54,6 +54,7 @@ func addLoadBalancers(r *CostReport, list []kubernetes.LoadBalancer, prices map[
 		if price := prices[b.Type]; price > 0 && b.Type != "" && b.SharedBy > 0 {
 			cost := price * hoursPerMonth / float64(b.SharedBy)
 			c.CostPerMonth = &cost
+			r.addPrice(priceBalancer, b.Type, price, 1/float64(b.SharedBy))
 			ns := r.namespace(b.Namespace)
 			ns.LoadBalancers++
 			ns.LoadBalancersPerMonth += cost
