@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ageText, costOf, fullness, matchingPods, monthly, nodeMoney, podAmounts, podCost, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from './nodes';
+import { ageText, costOf, fullness, matchingPods, monthly, nodeMoney, podAmounts, podCost, podsByRequest, poolsOf, roomText, rooms, shortName, verdict, whereText } from './nodes';
 
 const NOW = new Date('2030-01-10T12:00:00Z').getTime();
 const pod = (name, cpu, memory, usage, extra = {}) => ({ namespace: 'shop', name, workloadType: 'deployment', requests: { cpuCores: cpu, memoryGiB: memory }, usage, ...extra });
@@ -61,9 +61,21 @@ describe('nodes', () => {
     expect(monthly(nodes[3])).toBeNull();
   });
 
+  test('finds pods with the regular expressions of the other pages, and says where they run', () => {
+    const money = (v) => `$${v.toFixed(2)}`;
+    const pods = [pod('web-1', 1, 1, undefined, { workloadName: 'web', costPerMonth: 10 }), pod('db-1', 1, 1, undefined, { workloadName: 'db', costPerMonth: 5 })];
+    const nodes = [node('a', { pods }), node('b', { pods: pods.slice(0, 1) }), node('c', { pods: [] })];
+    const names = (text) => matchingPods(nodes[0], text).map((p) => p.name);
+    expect(['^shop/', '^web$', '^shop/db$', 'web|db', '^api'].map(names)).toEqual([['web-1', 'db-1'], ['web-1'], ['db-1'], ['web-1', 'db-1'], []]);
+    expect(whereText(nodes, '^web$', money)).toBe('2 pods match and run on 2 of 3 nodes, where they hold $20.00 a month.');
+    expect(whereText(nodes, '^db$', money)).toBe('1 pod matches and runs on 1 of 3 nodes, where it holds $5.00 a month.');
+    expect(whereText([node('a')], 'web', money)).toBe('1 pod matches and runs on 1 of 1 node.'); // it has no price
+    expect([whereText(nodes, 'zzz', money), whereText(nodes, ' ', money)]).toEqual(['', '']);
+  });
+
   test('pods and names', () => {
     expect(podsByRequest(node('a')).map((p) => p.name)).toEqual(['db-1', 'web-1']);
-    expect(matchingPods(node('a'), 'WEB')).toEqual(['shop/web-1']);
+    expect(matchingPods(node('a'), 'WEB')).toEqual([node('a').pods[0]]);
     expect(matchingPods(node('a'), ' ')).toEqual([]);
     expect(shortName('ip-10-0-0-1.example.internal')).toBe('ip-10-0-0-1');
     expect(['2030-01-10T11:50:00Z', '2030-01-10T02:00:00Z', '2030-01-01T12:00:00Z', ''].map((t) => ageText(t, NOW))).toEqual(['up 10 min', 'up 10 h', 'up 9 days', '']);

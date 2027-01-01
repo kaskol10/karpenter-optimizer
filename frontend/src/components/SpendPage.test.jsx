@@ -78,6 +78,7 @@ describe('SpendPage', () => {
     expect(onOpenPath).toHaveBeenCalledWith('/cluster/workloads?find=%5Eweb%7Cworker%24');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Namespace' }), 'shop');
     expect(await screen.findByText('All of shop now:')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'The nodes they run on' })).toHaveAttribute('href', '/cluster/nodes?find=%5Eshop%2F');
     expect(screen.getByRole('link', { name: 'Their volumes' })).toHaveAttribute('href', '/cluster/storage?find=%5Eshop%2F');
   });
 

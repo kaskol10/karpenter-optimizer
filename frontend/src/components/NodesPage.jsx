@@ -10,8 +10,9 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { perMonth, whatIfOptions } from '../lib/capacityWhatIf';
 import { formatCurrency } from '../lib/currency';
-import { SORTS, ageText, costOf, matchingPods, monthly, podAmounts, podCost, podsByRequest, poolsOf, roomText, rooms, shortName, verdict } from '../lib/nodes';
+import { SORTS, ageText, costOf, matchingPods, monthly, podAmounts, podCost, podsByRequest, podsCost, poolsOf, roomText, rooms, shortName, verdict, whereText } from '../lib/nodes';
 import { WHY_NOTE, spareNodes, whyNodes } from '../lib/nodeWhy';
+import { FIND_HINT } from '../lib/find';
 import { refreshEvery } from '../lib/loading';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
@@ -50,15 +51,16 @@ function Legend() {
   );
 }
 
-function Pods({ node, id, money }) {
+function Pods({ node, id, money, found }) {
   const [all, setAll] = useState(false);
-  const pods = podsByRequest(node);
+  const sorted = podsByRequest(node);
+  const pods = [...sorted.filter((p) => found.includes(p)), ...sorted.filter((p) => !found.includes(p))];
   return (
     <div id={id} className="col-span-2 rounded-md bg-muted/50 p-3 lg:col-span-5">
       <ul className="grid gap-x-8 gap-y-1.5 text-xs lg:grid-cols-2" aria-label={`Pods on ${shortName(node.name)}`}>
         {(all ? pods : pods.slice(0, LIST)).map((p) => (
           <li key={`${p.namespace}/${p.name}`} className="flex flex-wrap items-baseline justify-between gap-x-3 sm:flex-nowrap">
-            <span className="min-w-0 break-all">{p.namespace}/{p.name}</span>
+            <span className={cn('min-w-0 break-all', found.includes(p) && 'font-semibold')}>{p.namespace}/{p.name}</span>
             <span className="ml-auto shrink-0 text-right tabular-nums text-muted-foreground">
               {podAmounts(p)}
               {podCost(p, money) && <span className="ml-2 font-medium text-foreground sm:ml-0 sm:block">{podCost(p, money)}<span className="sr-only sm:not-sr-only"> a month</span></span>}
@@ -77,6 +79,7 @@ function NodeRow({ node, why, money, text, link }) {
   const cost = monthly(node);
   const spare = verdict(node);
   const found = matchingPods(node, text);
+  const held = podsCost(found);
   const id = `pods-${node.name}`;
   const price = (
     <>
@@ -99,7 +102,7 @@ function NodeRow({ node, why, money, text, link }) {
             </div>
           )}
           {why && <p className="mt-0.5 break-words text-xs">{why}</p>}
-          {found.length > 0 && <p className="mt-0.5 break-all text-xs text-muted-foreground">Runs {found[0]}{found.length > 1 && ` and ${found.length - 1} more`}</p>}
+          {found.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">Runs <span className="break-all">{found[0].namespace}/{found[0].name}</span>{found.length > 1 && ` and ${found.length - 1} more`}{held !== null && `, for ${money(held)} a month`}</p>}
         </div>
         <p className="shrink-0 text-right tabular-nums lg:hidden">{price}</p>
       </div>
@@ -109,7 +112,7 @@ function NodeRow({ node, why, money, text, link }) {
         {plural(node.podCount, 'pod')}<ChevronDown className={cn('h-3.5 w-3.5', open && 'rotate-180')} aria-hidden="true" />
       </button>
       <p className="hidden text-right tabular-nums lg:block">{price}</p>
-      {open && <Pods node={node} id={id} money={money} />}
+      {open && <Pods node={node} id={id} money={money} found={found} />}
     </li>
   );
 }
@@ -216,6 +219,7 @@ export default function NodesPage({ onOpenPath }) {
   const spare = nodes.filter((n) => verdict(n));
   const fits = nodes.filter((n) => !verdict(n) && spareNodes(costs).includes(n.name));
   const shown = groups.reduce((sum, g) => sum + g.nodes.length, 0);
+  const where = whereText(nodes, text, money);
   const link = (path, label) => (
     <a href={path} className="text-primary hover:underline" onClick={(e) => { if (onOpenPath && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenPath(path); } }}>{label}</a>
   );
@@ -235,10 +239,11 @@ export default function NodesPage({ onOpenPath }) {
           <Legend />
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <SimpleSelect value={sort} onValueChange={setSort} options={SORTS} ariaLabel="Order" className="h-9 w-[180px]" />
-            <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a node or a pod"
-              placeholder="Node, type, zone or pod" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
+            <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a node, workload or pod" title={FIND_HINT}
+              placeholder="Node, type, zone, workload or pod" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
             {shown < nodes.length && <p className="text-sm text-muted-foreground">{shown} of {plural(nodes.length, 'node')}</p>}
           </div>
+          {where && <p className="text-sm">{where}</p>}
         </CardHeader>
       </Card>
       {groups.length === 0 && <p className="text-sm text-muted-foreground">No node matches.</p>}

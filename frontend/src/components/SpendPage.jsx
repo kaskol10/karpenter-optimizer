@@ -79,6 +79,7 @@ function Onward({ namespace, find, onOpenPath }) {
       <span className="text-muted-foreground">{namespace ? `${find ? 'All of ' : ''}${namespace} now:` : 'These now:'}</span>
       <PathLink path={`/cluster/workloads?${query}`} onOpenPath={onOpenPath}>What they really use</PathLink>
       <PathLink path={`/optimize/requests?${query}`} onOpenPath={onOpenPath}>What they could request</PathLink>
+      <PathLink path={`/cluster/nodes?${query}`} onOpenPath={onOpenPath}>The nodes they run on</PathLink>
       <PathLink path={`/cluster/storage?${query}`} onOpenPath={onOpenPath}>Their volumes</PathLink>
     </p>
   );

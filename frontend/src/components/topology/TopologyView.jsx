@@ -5,6 +5,7 @@ import { SkeletonRows } from '../ui/skeleton';
 import { EmptyState } from '../ui/empty-state';
 import { RefreshCw, Loader2, Network, History } from 'lucide-react';
 import { useUrlParam } from '../../hooks/useUrlParam';
+import { finder } from '../../lib/find';
 import { useCopyPodName } from './CopyablePodName';
 import { ClusterMap } from './ClusterMap';
 import { FitCheck } from './FitCheck';
@@ -179,14 +180,14 @@ export default function TopologyView({
     return Array.from(s).sort();
   }, [nodes]);
 
+  const findsNode = useMemo(() => finder(nodeNameFilter), [nodeNameFilter]);
   const matchesNodeFilters = useCallback(
     (node) => {
       if (nodePoolFilter && poolLabel(node) !== nodePoolFilter) return false;
       if (zoneFilter && node.zone !== zoneFilter) return false;
-      if (nodeNameFilter && !node.name.toLowerCase().includes(nodeNameFilter.toLowerCase())) return false;
-      return true;
+      return findsNode(node.name);
     },
-    [nodePoolFilter, zoneFilter, nodeNameFilter],
+    [nodePoolFilter, zoneFilter, findsNode],
   );
   const filteredNodes = useMemo(() => nodes.filter(matchesNodeFilters), [nodes, matchesNodeFilters]);
   // Compare mode: removed nodes come back as ghosts on the Cluster map, under
@@ -235,15 +236,9 @@ export default function TopologyView({
   if (level === 'gpu') breadcrumb.push({ label: shortLabelFor(zoomLoc.card) });
   const selectNode = (name) => zoomTo({ zoom: 'node', at: name });
 
-  const podNsMatch = (pod) => {
-    if (!podNsFilter) return true;
-    return pod.namespace.toLowerCase().includes(podNsFilter.toLowerCase());
-  };
-  const podNameMatch = (pod) => {
-    if (!podNameFilter) return true;
-    return pod.name.toLowerCase().includes(podNameFilter.toLowerCase());
-  };
-  const podMatches = (pod) => podNsMatch(pod) && podNameMatch(pod);
+  const findsNamespace = finder(podNsFilter);
+  const findsPod = finder(podNameFilter);
+  const podMatches = (pod) => findsNamespace(pod.namespace) && findsPod(pod.name, pod.workloadName);
   const visiblePods = (node) =>
     (node.pods || []).filter(
       (p) => podMatches(p) && !(hideDaemonSets && isDaemonSetPod(p)),
