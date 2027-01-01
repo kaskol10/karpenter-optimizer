@@ -182,7 +182,6 @@ helm install karpenter-optimizer karpenter-optimizer/karpenter-optimizer \
   --namespace karpenter-optimizer \
   --create-namespace \
   --set database.enabled=true \
-  --set config.aws.region=eu-west-1 \
   --set usage.prometheusUrl=http://prometheus-operated.monitoring:9090
 ```
 
@@ -256,7 +255,7 @@ The API will be available at `http://localhost:8080` and the frontend at `http:/
 - `FOOTPRINT_ESTIMATE_GRID_URL`: Energy-Charts API with the electricity generated per source (default: `https://api.energy-charts.info`). Only a country code and dates are sent
 - `SERVING_HISTORY_DSN`: Postgres DSN for durable serving-history samples (optional). Empty = in-memory only (trend windows capped at `HISTORY_WINDOW_HOURS`). When set, the Serving tab's trend selector gains a **7d** option and history survives restarts. Reuses the gateway's `GATEWAY_HISTORY_DB_*` parts when no explicit DSN is set, so both histories can share one CNPG instance
 - `SERVING_HISTORY_RETENTION_HOURS`: how long to keep durable serving samples (default: 168 = 7 days)
-- `PRICING_PROVIDER`: whose list prices nodes are costed with, `aws` (default) or `scaleway`. For Scaleway Kapsule, set `SCALEWAY_ZONE` to the zone of the nodes (default `fr-par-1`; fr-par-3 costs more than the others). The public catalogue at `api.scaleway.com` is read every 4 hours; no key is needed and nothing about the cluster is sent. Costs are in EUR and `SPOT_MARKET_URL` is ignored. Only costs are covered: instance type recommendations are for EC2. Chart values `config.pricing.*`
+- `PRICING_PROVIDER`: whose list prices nodes are costed with, `aws` or `scaleway`. When it is not set, it is the cloud that most nodes run in, read once at the start; with `AWS_REGION` and `SCALEWAY_ZONE` it is the same. Costs and the log say so when what you set is not where the nodes run. If the nodes do not say, it is AWS in `eu-west-1`. Scaleway: fr-par-3 costs more than the other zones of Paris. The public catalogue at `api.scaleway.com` is read every 4 hours; no key is needed and nothing about the cluster is sent. Costs are in EUR and `SPOT_MARKET_URL` is ignored. Only costs are covered: instance type recommendations are for EC2. Chart values `config.pricing.*`
 - `PLACEMENT_HISTORY_HOURS`: how much placement history the Topology time travel keeps (default 24, max 72, `0` turns the sampler off). In memory, and also in Postgres when a database is configured, so it survives restarts
 - `PLACEMENT_HISTORY_DSN`: Postgres for the placement history. Optional: without it the serving-history DSN is used, then the gateway's (the chart's `database.enabled: true` covers all three)
 - `PLACEMENT_HISTORY_INTERVAL_SECS`: how often placement is sampled (default 120, minimum 30). Each sample lists every node and pod once, like opening the Topology tab

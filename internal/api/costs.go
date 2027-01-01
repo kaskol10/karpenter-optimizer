@@ -354,6 +354,9 @@ func (s *Server) costReport(ctx context.Context) (*CostReport, error) {
 	attachTopologyUsage(nodes, snap)
 
 	r := buildCosts(nodes, storage)
+	if s.config.PricesWarning != "" {
+		r.Notes = append([]string{s.config.PricesWarning}, r.Notes...)
+	}
 	addLoadBalancers(r, balancers, balancerPrices)
 	r.Notes = append(r.Notes, balancerNotes...)
 	r.balancersUnknown = r.balancersUnknown || len(balancerNotes) > 0

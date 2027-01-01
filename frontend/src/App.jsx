@@ -15,6 +15,7 @@ import { SkeletonRows } from './components/ui/skeleton';
 import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
 import { StatusStrip } from './components/StatusStrip';
 import AlertsSettings from './components/AlertsSettings';
+import { PriceListSettings } from './components/PriceListSettings';
 import { SourcesSettings } from './components/SourcesSettings';
 import { GoneNodes } from './components/GoneNodes';
 import { cn } from './lib/utils';
@@ -467,17 +468,7 @@ function App() {
                         <CardTitle className="text-lg">Node prices</CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <Alert className="mb-2">
-                          <AlertTitle>Enabled</AlertTitle>
-                        </Alert>
-                        <p className="text-xs text-muted-foreground">
-                          {config.pricing?.provider === 'scaleway'
-                            ? 'List prices from Scaleway’s public catalogue.'
-                            : 'Instance pricing is fetched dynamically from AWS Pricing API for accurate cost calculations.'}
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-2">
-                          {config.pricing?.provider === 'scaleway' ? 'Zone' : 'Region'}: {config.pricing?.location || config.aws?.region || 'Not configured'} · Currency: {config.pricing?.currency || config.aws?.currency || 'USD'}
-                        </p>
+                        <PriceListSettings pricing={config.pricing} />
                       </CardContent>
                     </Card>
 

@@ -87,12 +87,17 @@ type Config struct {
 	// Legacy Ollama configuration (for backward compatibility)
 	OllamaURL   string
 	OllamaModel string
-	// PricingProvider is whose price list node costs come from: "aws"
-	// (default) or "scaleway". ScalewayZone is the zone to read prices of.
+	// PricingProvider is whose price list node costs come from: "aws" or
+	// "scaleway". ScalewayZone and AWSRegion are where to read prices of. What
+	// is not set is empty until SettlePrices reads it from the nodes.
 	PricingProvider string
 	ScalewayZone    string
+	// PricesFrom says where that came from, and PricesWarning that it does not
+	// match where the nodes run. Set by SettlePrices.
+	PricesFrom    string
+	PricesWarning string
 	// AWS Configuration for Pricing API
-	AWSRegion          string // AWS region (defaults to eu-west-1)
+	AWSRegion          string // AWS region, see PricingProvider
 	AWSAccessKeyID     string // AWS access key ID (optional, can use IAM role)
 	AWSSecretAccessKey string // AWS secret access key (optional, can use IAM role)
 	AWSSessionToken    string // AWS session token (for temporary credentials)
@@ -200,9 +205,9 @@ func Load() *Config {
 		LiteLLMConfigMapKey:       getEnv("LITELLM_CONFIGMAP_KEY", "config.yaml"),
 		OllamaURL:                 ollamaURL, // Keep for backward compatibility
 		OllamaModel:               ollamaModel,
-		PricingProvider:           strings.ToLower(strings.TrimSpace(getEnv("PRICING_PROVIDER", "aws"))),
-		ScalewayZone:              getEnv("SCALEWAY_ZONE", "fr-par-1"),
-		AWSRegion:                 getEnv("AWS_REGION", "eu-west-1"),
+		PricingProvider:           strings.ToLower(strings.TrimSpace(getEnv("PRICING_PROVIDER", ""))),
+		ScalewayZone:              strings.TrimSpace(getEnv("SCALEWAY_ZONE", "")),
+		AWSRegion:                 strings.TrimSpace(getEnv("AWS_REGION", "")),
 		AWSAccessKeyID:            getEnv("AWS_ACCESS_KEY_ID", ""),
 		AWSSecretAccessKey:        getEnv("AWS_SECRET_ACCESS_KEY", ""),
 		AWSSessionToken:           getEnv("AWS_SESSION_TOKEN", ""),
