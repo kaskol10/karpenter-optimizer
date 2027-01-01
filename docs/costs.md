@@ -93,7 +93,7 @@ What pods send is measured, but the metrics do not say where it went. So traffic
 | `kube_node_info`, `kube_node_labels`, `kube_node_status_allocatable`, `kube_pod_info`, `kube_pod_status_phase`, `kube_pod_container_resource_requests` | kube-state-metrics | the days before the install |
 | `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED` | DCGM exporter | how much GPUs work |
 
-The first three rows are there with the usual kube-prometheus-stack. To see if the traffic of a gateway is there, look for its metric in Prometheus: a gateway that nobody scrapes looks the same as one without traffic.
+The first three rows are there with the usual kube-prometheus-stack. **Show Settings → Where the numbers come from** says which of them your Prometheus has and what to do about the others, and so does `GET /api/v1/sources`. A gateway that nobody scrapes looks the same as one without traffic.
 
 ## What is not in it
 
