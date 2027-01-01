@@ -5,7 +5,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { groupByReason, holdLines, totals } from '../lib/nodeHolds';
+import { groupByReason, holdLines, makerNotes, totals } from '../lib/nodeHolds';
 import { shortName } from '../lib/nodes';
 import { usePolling } from '../hooks/usePolling';
 
@@ -45,6 +45,7 @@ function Reason({ reason, money, onOpenPath }) {
         <p className="shrink-0 text-sm tabular-nums">{plural(reason.nodes.length, 'node')}{reason.cost > 0 && `, ${money(reason.cost)}`}</p>
       </div>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{reason.text}</p>
+      {reason.id === 'budget' && makerNotes(reason.nodes).map((n) => <p key={n} className="mt-2 max-w-3xl text-sm">{n}</p>)}
       <ul className="mt-2 divide-y" aria-label={reason.title}>
         {nodes.map((n) => <HeldNode key={n.name} node={n} money={money} onOpenPath={onOpenPath} />)}
       </ul>

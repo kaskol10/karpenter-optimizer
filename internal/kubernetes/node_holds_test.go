@@ -62,11 +62,14 @@ func TestNodeHolds(t *testing.T) {
 			Status:     policyv1.PodDisruptionBudgetStatus{ExpectedPods: covers, DisruptionsAllowed: allowed},
 		}
 	}
+	db := pdb("db", 1, 0)
+	yes := true
+	db.OwnerReferences = []metav1.OwnerReference{{APIVersion: "postgresql.cnpg.io/v1", Kind: "Cluster", Name: "orders", Controller: &yes}}
 	budget := func(name string) string {
 		return "Pdb prevents pod evictions (PodDisruptionBudget=[shop/" + name + "])"
 	}
 	c := NewClientWithClientset(fake.NewClientset(
-		pdb("db", 1, 0), pdb("web", 3, 1),
+		db, pdb("web", 3, 1),
 		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("db"), 20*time.Minute),
 		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("db"), 5*time.Minute),
 		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("web"), 5*time.Minute),  // allows one now
@@ -87,6 +90,9 @@ func TestNodeHolds(t *testing.T) {
 	h := got["n1"][0]
 	if h.Object != "shop/db" || h.Covers == nil || *h.Covers != 1 || h.LastSeen != now.Add(-5*time.Minute).UTC().Format(time.RFC3339) {
 		t.Errorf("n1 = %+v", h)
+	}
+	if h.Maker == nil || h.Maker.Name != "orders" || !h.Maker.CloudNativePG() || budgetMaker(pdb("web", 3, 1)).CloudNativePG() {
+		t.Errorf("made by %+v", h.Maker)
 	}
 	if got["n2"][0].Kind != HoldFits {
 		t.Errorf("n2 = %+v", got["n2"][0])

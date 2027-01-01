@@ -14,6 +14,9 @@ metadata:
     {{- include "karpenter-optimizer.labels" . | nindent 4 }}
 spec:
   instances: 1
+  {{- if not .Values.database.cluster.enablePDB }}
+  enablePDB: false
+  {{- end }}
   imageName: {{ .Values.database.cluster.postgresImage.repository }}:{{ .Values.database.cluster.postgresImage.tag }}
   storage:
     size: {{ .Values.database.cluster.storage.size }}

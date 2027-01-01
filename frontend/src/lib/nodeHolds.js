@@ -53,6 +53,25 @@ export function holdLines(holds) {
 // holdText names what holds a node: the budget or pod, else what Karpenter
 // wrote when the group's title does not say it already.
 export function holdText(hold) {
-  if (hold.object) return hold.covers == null ? hold.object : `${hold.object} (for ${hold.covers} ${hold.covers === 1 ? 'pod' : 'pods'})`;
+  if (hold.object) {
+    const covers = hold.covers == null ? '' : ` (for ${hold.covers} ${hold.covers === 1 ? 'pod' : 'pods'})`;
+    return `${hold.object}${covers}${hold.maker && !hold.object.endsWith(`/${hold.maker.name}-primary`) ? `, made by ${hold.maker.kind} ${hold.maker.name}` : ''}`;
+  }
   return ['blocked', 'other', 'budget', 'policy'].includes(hold.kind) ? hold.message : '';
+}
+
+const isCloudNativePG = (m) => m?.group === 'postgresql.cnpg.io' && m.kind === 'Cluster';
+
+// makerNotes says where to change budgets that an operator makes: it puts them
+// back when somebody changes the budget itself.
+export function makerNotes(nodes) {
+  const made = new Map();
+  nodes.forEach((n) => n.holds.forEach((h) => { if (h.kind === 'budget' && h.maker) made.set(h.object, h.maker); }));
+  const makers = [...made.values()];
+  const databases = makers.filter(isCloudNativePG).length;
+  const are = (n) => (n === 1 ? '1 of the budgets is' : `${n} of the budgets are`);
+  return [
+    databases > 0 && `${are(databases)} made by CloudNativePG, which puts a budget back when you change it. For a database that may stop while its pod moves to another node, such as one for tests, set spec.enablePDB: false in its Cluster. A replica does not help: the primary keeps a budget of its own.`,
+    makers.length > databases && `${are(makers.length - databases)} made by another operator: change it in the object named next to it.`,
+  ].filter(Boolean);
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -36,9 +37,35 @@ type NodeHold struct {
 	Object string `json:"object,omitempty"`
 	// Covers is how many pods the budget is for. A budget for one pod that
 	// must stay up can never allow an eviction.
-	Covers   *int   `json:"covers,omitempty"`
-	Message  string `json:"message"` // as Karpenter wrote it, except for HoldRestless
-	LastSeen string `json:"lastSeen"`
+	Covers *int `json:"covers,omitempty"`
+	// Maker is the object whose operator makes the budget, and puts it back
+	// when somebody changes it. nil when there is none.
+	Maker    *BudgetMaker `json:"maker,omitempty"`
+	Message  string       `json:"message"` // as Karpenter wrote it, except for HoldRestless
+	LastSeen string       `json:"lastSeen"`
+}
+
+// BudgetMaker is an object in the namespace of its budget, such as the Cluster
+// of CloudNativePG.
+type BudgetMaker struct {
+	Group string `json:"group"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+}
+
+// CloudNativePG says that it is the Cluster of that operator. Its primary always
+// has a budget that allows no eviction, also when it has replicas.
+func (m *BudgetMaker) CloudNativePG() bool {
+	return m != nil && m.Group == "postgresql.cnpg.io" && m.Kind == "Cluster"
+}
+
+func budgetMaker(p *policyv1.PodDisruptionBudget) *BudgetMaker {
+	o := metav1.GetControllerOf(p)
+	if o == nil {
+		return nil
+	}
+	group, _, _ := strings.Cut(o.APIVersion, "/")
+	return &BudgetMaker{Group: group, Kind: o.Kind, Name: o.Name}
 }
 
 var (
@@ -94,12 +121,16 @@ func (c *Client) NodeHolds(ctx context.Context) (map[string][]NodeHold, error) {
 	if err != nil {
 		return nil, err
 	}
-	type budget struct{ covers, allowed int }
+	type budget struct {
+		covers, allowed int
+		maker           *BudgetMaker
+	}
 	budgets := map[string]budget{}
 	pdbs, budgetErr := c.clientset.PolicyV1().PodDisruptionBudgets("").List(ctx, metav1.ListOptions{})
 	if budgetErr == nil {
-		for _, p := range pdbs.Items {
-			budgets[p.Namespace+"/"+p.Name] = budget{int(p.Status.ExpectedPods), int(p.Status.DisruptionsAllowed)}
+		for i := range pdbs.Items {
+			p := &pdbs.Items[i]
+			budgets[p.Namespace+"/"+p.Name] = budget{int(p.Status.ExpectedPods), int(p.Status.DisruptionsAllowed), budgetMaker(p)}
 		}
 	}
 
@@ -125,7 +156,7 @@ func (c *Client) NodeHolds(ctx context.Context) (map[string][]NodeHold, error) {
 				if !exists || b.allowed > 0 {
 					continue // it was in the way, and no longer is
 				}
-				h.Covers = &b.covers
+				h.Covers, h.Maker = &b.covers, b.maker
 			}
 			k := key{e.InvolvedObject.Name, kind, object}
 			if at, ok := seen[k]; ok && !last.After(at) {

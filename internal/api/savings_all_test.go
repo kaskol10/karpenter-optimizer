@@ -102,6 +102,11 @@ func TestSpareSaving(t *testing.T) {
 	if want := "Let the disruption budget of shop/cache, shop/db allow a pod to go, with one more replica if there is only one. Take karpenter.sh/do-not-disrupt off the pods that can move, or wait for them to end. Turn on consolidation in NodePool web. Karpenter then removes the nodes."; got[0].How != want {
 		t.Errorf("how = %q", got[0].How)
 	}
+	makers := []HeldNode{{Name: "db-1", Holds: []kubernetes.NodeHold{
+		{Kind: kubernetes.HoldBudget, Object: "shop/orders-primary", Maker: &kubernetes.BudgetMaker{Group: "postgresql.cnpg.io", Kind: "Cluster", Name: "orders"}},
+		{Kind: kubernetes.HoldBudget, Object: "shop/cache", Maker: &kubernetes.BudgetMaker{Group: "example.com", Kind: "Cache", Name: "sessions"}},
+	}}}
+	wantAll(t, stepsToFree([]string{"db-1"}, makers), "set spec.enablePDB: false in the Cluster of CloudNativePG shop/orders:", "Change the disruption budget shop/cache in Cache sessions, whose operator")
 	if how := spareSaving(NodesToSpare{Nodes: 1, Names: []string{"web-2"}}, held, true).How; how != "Let its pods move: Karpenter then removes the node." {
 		t.Errorf("a node that nothing holds: %q", how)
 	}

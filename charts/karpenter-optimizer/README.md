@@ -212,6 +212,7 @@ The following table lists the configurable parameters and their default values:
 | `database.existingSecret` | Keep the histories in a Postgres that you have already: name of a Secret with its address (`postgres://user:password@host:5432/dbname`) | `""` |
 | `database.existingSecretKey` | Key of that Secret | `dsn` |
 | `database.cluster.name` | Name of the CNPG `Cluster`; its Service is `<name>-rw` and its Secret `<name>-app` | `karpenter-optimizer-history` |
+| `database.cluster.enablePDB` | Let the operator make a disruption budget for the database. It has one pod, so that keeps Karpenter from moving its node. Operators before 1.23 need `true` | `false` |
 | `database.cluster.postgresImage.repository` | Postgres image | `ghcr.io/cloudnative-pg/postgresql` |
 | `database.cluster.postgresImage.tag` | Postgres image tag | `16.4` |
 | `database.cluster.database` | Database name | `karpenter_optimizer` |
