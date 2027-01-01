@@ -194,7 +194,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	})
 	wg.Go(func() { in.pending, pendingErr = s.k8sClient.ListPendingPods(ctx) })
 	wg.Go(func() { in.restarts, in.notReady, restartsErr = s.k8sClient.ListRestarts(ctx) })
-	wg.Go(func() { in.disruptions, disruptionsErr = s.k8sClient.GetNodeDisruptions(ctx, 24) })
+	wg.Go(func() { in.disruptions, disruptionsErr = s.k8sClient.GetNodeDisruptions(ctx) })
 	wg.Go(func() { in.storage, storageErr = s.storageReport(ctx) })
 	wg.Go(func() { in.serving, servingErr = s.servingHealth(ctx) })
 	wg.Go(func() { in.gateway, gatewayErr = s.gatewayHealth(ctx) })

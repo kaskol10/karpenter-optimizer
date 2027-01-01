@@ -679,7 +679,7 @@ func (s *Server) fetchDisruptionsForTick(ctx context.Context) []kubernetes.NodeD
 	if s.k8sClient == nil {
 		return nil
 	}
-	disruptions, err := s.k8sClient.GetNodeDisruptions(ctx, 24)
+	disruptions, err := s.k8sClient.GetNodeDisruptions(ctx)
 	if err != nil {
 		debugLog(s.config.Debug, "alerts: failed to list disruptions: %v\n", err)
 		return nil
@@ -1461,13 +1461,11 @@ func (s *Server) getNodePool(c *gin.Context) {
 
 // GetNodeDisruptions godoc
 // @Summary      Get node disruptions
-// @Description  Get information about node disruptions and blocked deletions
+// @Description  Nodes that are being removed now, and what blocks them. The ones that are gone are in /disruptions/recent.
 // @Tags         nodes
 // @Accept       json
 // @Produce      json
-// @Param        hours  query     int  false  "Hours to look back (default: 24, max: 168)" default(24)
 // @Success      200    {object}  map[string]interface{}  "Node disruptions"
-// @Failure      400    {object}  map[string]interface{}  "Bad request - invalid hours parameter"
 // @Failure      503    {object}  map[string]interface{}  "Kubernetes client not configured"
 // @Failure      500    {object}  map[string]interface{}  "Internal server error"
 // @Router       /disruptions [get]
@@ -1477,29 +1475,10 @@ func (s *Server) getNodeDisruptions(c *gin.Context) {
 		return
 	}
 
-	// Hours parameter is now only used for historical events (nodes already deleted)
-	// Current disruptions are based on live node state
-	sinceHours := 24
-	if hoursStr := c.Query("hours"); hoursStr != "" {
-		if hours, err := strconv.Atoi(hoursStr); err != nil {
-			c.JSON(400, gin.H{"error": "invalid hours parameter, must be a positive integer"})
-			return
-		} else {
-			if hours <= 0 {
-				sinceHours = 24
-			} else if hours > 168 {
-				// Cap at 168 hours (7 days) to prevent excessive queries
-				sinceHours = 168
-			} else {
-				sinceHours = hours
-			}
-		}
-	}
-
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
 
-	disruptions, err := s.k8sClient.GetNodeDisruptions(ctx, sinceHours)
+	disruptions, err := s.k8sClient.GetNodeDisruptions(ctx)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
@@ -1538,9 +1517,7 @@ func (s *Server) getNodeDisruptions(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"disruptions": disruptions,
 		"summary":     summary,
-		"sinceHours":  sinceHours, // Only used for historical deleted nodes
 		"count":       len(disruptions),
-		"note":        "Disruptions are based on current live node state, not historical events",
 	})
 }
 
@@ -1571,7 +1548,7 @@ func (s *Server) enrichDisruptionsWithCost(ctx context.Context, disruptions []ku
 
 // GetRecentNodeDeletions godoc
 // @Summary      Get recent node deletions
-// @Description  Get information about recently deleted nodes
+// @Description  Nodes that left, and why, from the events that Kubernetes still has: often those of the last hour only
 // @Tags         nodes
 // @Accept       json
 // @Produce      json

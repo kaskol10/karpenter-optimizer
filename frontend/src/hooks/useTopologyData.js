@@ -70,7 +70,7 @@ export function useTopologyData({ needServing = false, needDisruptions = false }
   useEffect(() => {
     if (!needDisruptions || disruptions) return;
     axios
-      .get(`${API_URL}/api/v1/disruptions`, { params: { hours: 24 } })
+      .get(`${API_URL}/api/v1/disruptions`)
       .then((res) => setDisruptions(res.data.disruptions || []))
       .catch(() => setDisruptions([]));
   }, [needDisruptions, disruptions]);

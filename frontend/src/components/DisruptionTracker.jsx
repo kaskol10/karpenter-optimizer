@@ -5,7 +5,6 @@ import { Button } from './ui/button';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Checkbox } from './ui/checkbox';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Switch } from './ui/switch';
 import { RefreshCw, AlertTriangle, AlertCircle, Loader2, Check, Package, Lightbulb, Clock } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -328,25 +327,16 @@ function formatCost(value, currency) {
   return currency(value);
 }
 
-const WINDOW_OPTIONS = [
-  { value: '1', label: 'Last 1h' },
-  { value: '6', label: 'Last 6h' },
-  { value: '24', label: 'Last 24h' },
-  { value: '168', label: 'Last 7d' },
-];
-
 function DisruptionTracker() {
   const currency = useCurrencyFormatter();
   const [disruptions, setDisruptions] = useState([]);
   const [summary, setSummary] = useState(null);
-  const [recentDeletions, setRecentDeletions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   // null = config not loaded yet (avoids a wrong empty-state flash)
   const [karpenterDetected, setKarpenterDetected] = useState(null);
   const [selectedTypes, setSelectedTypes] = useState(new Set());
   const [showOnlyBlocked, setShowOnlyBlocked] = useState(false);
-  const [windowHours, setWindowHours] = useState('24');
   const [autoRefresh, setAutoRefresh] = useState(true);
 
   // Read Karpenter availability from config to distinguish "no disruptions"
@@ -361,9 +351,7 @@ function DisruptionTracker() {
     setLoading(true);
     setError(null);
     try {
-      const response = await axios.get(`${API_URL}/api/v1/disruptions`, {
-        params: { hours: Number(windowHours) }
-      });
+      const response = await axios.get(`${API_URL}/api/v1/disruptions`);
       setDisruptions(response.data.disruptions || []);
       setSummary(response.data.summary || null);
     } catch (err) {
@@ -372,29 +360,15 @@ function DisruptionTracker() {
     } finally {
       setLoading(false);
     }
-  }, [windowHours]);
-
-  const fetchRecentDeletions = useCallback(async () => {
-    try {
-      const response = await axios.get(`${API_URL}/api/v1/disruptions/recent`, {
-        params: { hours: Number(windowHours) }
-      });
-      setRecentDeletions(response.data.deletions || []);
-    } catch (err) {
-      // Non-fatal: the recent list is a nicety, not the main view.
-      setRecentDeletions([]);
-    }
-  }, [windowHours]);
+  }, []);
 
   useEffect(() => {
     fetchDisruptions();
-    fetchRecentDeletions();
-  }, [fetchDisruptions, fetchRecentDeletions]);
+  }, [fetchDisruptions]);
 
   usePollingTick(
     () => {
       fetchDisruptions();
-      fetchRecentDeletions();
     },
     60000,
     autoRefresh,
@@ -479,16 +453,6 @@ function DisruptionTracker() {
             <CardDescription>Nodes being drained or removed now, and what blocks them</CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={windowHours} onValueChange={setWindowHours}>
-              <SelectTrigger className="w-[110px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {WINDOW_OPTIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <Button onClick={fetchDisruptions} disabled={loading} variant="outline" size="sm">
               <RefreshCw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} />
               Refresh
@@ -531,7 +495,7 @@ function DisruptionTracker() {
               karpenterDetected === null
                 ? 'Fetching disruption data.'
                 : karpenterDetected
-                  ? `No nodes are being drained or consolidated in the last ${windowHours}h.`
+                  ? 'No node is being drained or removed now.'
                   : 'This page follows Karpenter, which was not found in this cluster.'
             }
           />
@@ -662,41 +626,6 @@ function DisruptionTracker() {
               ))}
             </div>
 
-            {/* Recent deletions (nodes that were disrupted and already left) */}
-            {recentDeletions.length > 0 && (
-              <div className="space-y-2 pt-2 border-t">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                  Recently Terminated ({recentDeletions.length})
-                </h3>
-                <div className="rounded-md border divide-y">
-                  {recentDeletions.map((d) => {
-                    const color = getReasonColor(d.reason);
-                    return (
-                      <div key={d.nodeName} className="flex items-center gap-3 px-3 py-2">
-                        <Badge className={color.className}>
-                          {color.label}
-                        </Badge>
-                        <CopyableName
-                          value={d.nodeName}
-                          variant="outline"
-                          className="text-xs"
-                        />
-                        {d.nodePool && (
-                          <Badge variant="outline" className="text-xs">{d.nodePool}</Badge>
-                        )}
-                        {d.instanceType && (
-                          <Badge variant="secondary" className="font-mono text-xs">{d.instanceType}</Badge>
-                        )}
-                        <span className="ml-auto text-xs text-muted-foreground flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {formatTime(d.lastSeen)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </CardContent>

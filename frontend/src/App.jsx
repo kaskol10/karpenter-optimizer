@@ -16,6 +16,7 @@ import { CommandPalette, isPaletteShortcut } from './components/CommandPalette';
 import { StatusStrip } from './components/StatusStrip';
 import AlertsSettings from './components/AlertsSettings';
 import { SourcesSettings } from './components/SourcesSettings';
+import { GoneNodes } from './components/GoneNodes';
 import { cn } from './lib/utils';
 import { CurrencyContext } from './lib/currency';
 import { API_URL } from './lib/api';
@@ -235,7 +236,7 @@ function App() {
   // count badge (blocked + active). Non-fatal: a failed poll just leaves the
   // badge at 0.
   const fetchDisruptionCount = useCallback(() => {
-    axios.get(`${API_URL}/api/v1/disruptions`, { params: { hours: 24 } })
+    axios.get(`${API_URL}/api/v1/disruptions`)
       .then((res) => {
         const s = res.data.summary || {};
         setDisruptionCount((s.blockedCount || 0) + (s.activeCount || 0));
@@ -571,6 +572,7 @@ function App() {
             <div className="space-y-6">
               <NodeHolds onOpenPath={openPath} />
               <DisruptionTracker />
+              <GoneNodes />
             </div>
           )}
 
