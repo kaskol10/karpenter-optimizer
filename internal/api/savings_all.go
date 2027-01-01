@@ -142,7 +142,7 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	wg.Go(func() { in.attention = s.attentionReport(ctx) })
 	if s.hasKarpenter() {
 		// Only a remark on the savings: without it they are still right.
-		wg.Go(func() { in.held, _ = s.nodeHolds(ctx) })
+		wg.Go(func() { in.held, _, _ = s.nodeHolds(ctx) })
 	}
 	wg.Wait()
 

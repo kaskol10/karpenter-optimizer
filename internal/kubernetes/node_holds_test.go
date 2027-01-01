@@ -2,13 +2,16 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestParseHold(t *testing.T) {
@@ -68,27 +71,28 @@ func TestNodeHolds(t *testing.T) {
 	budget := func(name string) string {
 		return "Pdb prevents pod evictions (PodDisruptionBudget=[shop/" + name + "])"
 	}
-	c := NewClientWithClientset(fake.NewClientset(
-		db, pdb("web", 3, 1),
-		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("db"), 20*time.Minute),
-		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("db"), 5*time.Minute),
-		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("web"), 5*time.Minute),  // allows one now
-		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("gone"), 5*time.Minute), // was deleted
+	db.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": "db"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "db-1", Labels: map[string]string{"app": "db"}}, Spec: corev1.PodSpec{NodeName: "n1"}}
+	clientset := fake.NewClientset(
+		db, pod, pdb("web", 3, 1),
+		ev("Node", "n1", "karpenter", "DisruptionBlocked", budget("web"), 5*time.Minute),
+		ev("Node", "n6", "karpenter", "DisruptionBlocked", budget("db"), 5*time.Minute), // its pod is on n1 by now
 		ev("NodeClaim", "claim-1", "karpenter", "DisruptionBlocked", budget("db"), 5*time.Minute),
 		ev("Node", "n2", "karpenter", "Unconsolidatable", "Can't replace with a cheaper node", time.Minute),
 		ev("Node", "n3", "karpenter", "Unconsolidatable", "Can't replace with a cheaper node", 5*time.Hour),
 		ev("Node", "n4", "someone-else", "DisruptionBlocked", "Something", time.Minute),
 		ev("Node", "n5", "karpenter", "DisruptionBlocked", "Node is nominated for a pending pod", time.Minute),
-	))
-	got, err := c.NodeHolds(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	)
+	c := NewClientWithClientset(clientset)
+	got, complete, err := c.NodeHolds(context.Background())
+	if err != nil || !complete {
+		t.Fatal(complete, err)
 	}
 	if len(got) != 2 || len(got["n1"]) != 1 || len(got["n2"]) != 1 {
 		t.Fatalf("got %+v", got)
 	}
 	h := got["n1"][0]
-	if h.Object != "shop/db" || h.Covers == nil || *h.Covers != 1 || h.LastSeen != now.Add(-5*time.Minute).UTC().Format(time.RFC3339) {
+	if h.Object != "shop/db" || h.Covers == nil || *h.Covers != 1 {
 		t.Errorf("n1 = %+v", h)
 	}
 	if h.Maker == nil || h.Maker.Name != "orders" || !h.Maker.CloudNativePG() || budgetMaker(pdb("web", 3, 1)).CloudNativePG() {
@@ -96,5 +100,14 @@ func TestNodeHolds(t *testing.T) {
 	}
 	if got["n2"][0].Kind != HoldFits {
 		t.Errorf("n2 = %+v", got["n2"][0])
+	}
+
+	// Without the budgets, what the events name is all there is.
+	clientset.PrependReactor("list", "poddisruptionbudgets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("forbidden")
+	})
+	got, complete, err = c.NodeHolds(context.Background())
+	if err != nil || complete || len(got["n1"]) != 1 || got["n1"][0].Object != "shop/web" || len(got["n6"]) != 1 {
+		t.Errorf("without budgets: %+v, %v, %v", got, complete, err)
 	}
 }

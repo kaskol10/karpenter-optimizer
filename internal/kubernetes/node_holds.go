@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -29,7 +30,7 @@ const (
 // repeats a reason about every 15 minutes while it lasts.
 const holdMaxAge = 2 * time.Hour
 
-// NodeHold is one reason Karpenter gave for not removing or replacing a node.
+// NodeHold is one reason why Karpenter does not remove or replace a node.
 type NodeHold struct {
 	Kind string `json:"kind"`
 	// Object is the PodDisruptionBudget, pod or CronJob that holds the node
@@ -41,7 +42,7 @@ type NodeHold struct {
 	// Maker is the object whose operator makes the budget, and puts it back
 	// when somebody changes it. nil when there is none.
 	Maker    *BudgetMaker `json:"maker,omitempty"`
-	Message  string       `json:"message"` // as Karpenter wrote it, except for HoldRestless
+	Message  string       `json:"message"` // as Karpenter wrote it, when it is from an event
 	LastSeen string       `json:"lastSeen"`
 }
 
@@ -112,26 +113,34 @@ func parseHold(reason, message string) (kind string, objects []string) {
 	return HoldOther, none
 }
 
-// NodeHolds returns, per node, why Karpenter does not remove or replace it,
-// from the events it writes about the node. Kubernetes forgets events after
-// about an hour, and Karpenter names one budget at a time, so a node may be
-// held by more than what is listed.
-func (c *Client) NodeHolds(ctx context.Context) (map[string][]NodeHold, error) {
-	events, err := c.clientset.CoreV1().Events("").List(ctx, metav1.ListOptions{FieldSelector: "involvedObject.kind=Node"})
+// NodeHolds returns, per node, why Karpenter does not remove or replace it.
+// Budgets and pods that ask to stay are read from the cluster, all of them. The
+// other reasons are only in the events Karpenter writes about the node, which
+// Kubernetes forgets after about an hour. complete is false when the pods or
+// budgets could not be read: then those are from the events too, which name one
+// at a time.
+func (c *Client) NodeHolds(ctx context.Context) (holds map[string][]NodeHold, complete bool, err error) {
+	var (
+		wg                sync.WaitGroup
+		events            *corev1.EventList
+		pdbs              *policyv1.PodDisruptionBudgetList
+		pods              *corev1.PodList
+		budgetErr, podErr error
+	)
+	wg.Go(func() {
+		events, err = c.clientset.CoreV1().Events("").List(ctx, metav1.ListOptions{FieldSelector: "involvedObject.kind=Node"})
+	})
+	wg.Go(func() {
+		pdbs, budgetErr = c.clientset.PolicyV1().PodDisruptionBudgets("").List(ctx, metav1.ListOptions{})
+	})
+	wg.Go(func() { pods, podErr = c.clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{}) })
+	wg.Wait()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	type budget struct {
-		covers, allowed int
-		maker           *BudgetMaker
-	}
-	budgets := map[string]budget{}
-	pdbs, budgetErr := c.clientset.PolicyV1().PodDisruptionBudgets("").List(ctx, metav1.ListOptions{})
-	if budgetErr == nil {
-		for i := range pdbs.Items {
-			p := &pdbs.Items[i]
-			budgets[p.Namespace+"/"+p.Name] = budget{int(p.Status.ExpectedPods), int(p.Status.DisruptionsAllowed), budgetMaker(p)}
-		}
+	out := map[string][]NodeHold{}
+	if complete = budgetErr == nil && podErr == nil; complete {
+		out = podHolds(pods.Items, pdbs.Items, time.Now())
 	}
 
 	type key struct{ node, kind, object string }
@@ -146,18 +155,11 @@ func (c *Client) NodeHolds(ctx context.Context) (map[string][]NodeHold, error) {
 			continue
 		}
 		kind, objects := parseHold(e.Reason, e.Message)
-		if kind == "" {
+		if kind == "" || (complete && (kind == HoldBudget || kind == HoldAnnotation)) {
 			continue
 		}
 		for _, object := range objects {
 			h := NodeHold{Kind: kind, Object: object, Message: e.Message, LastSeen: last.UTC().Format(time.RFC3339)}
-			if kind == HoldBudget && object != "" && budgetErr == nil {
-				b, exists := budgets[object]
-				if !exists || b.allowed > 0 {
-					continue // it was in the way, and no longer is
-				}
-				h.Covers, h.Maker = &b.covers, b.maker
-			}
 			k := key{e.InvolvedObject.Name, kind, object}
 			if at, ok := seen[k]; ok && !last.After(at) {
 				continue
@@ -165,7 +167,6 @@ func (c *Client) NodeHolds(ctx context.Context) (map[string][]NodeHold, error) {
 			latest[k], seen[k] = h, last
 		}
 	}
-	out := map[string][]NodeHold{}
 	for k, h := range latest {
 		out[k.node] = append(out[k.node], h)
 	}
@@ -177,7 +178,7 @@ func (c *Client) NodeHolds(ctx context.Context) (map[string][]NodeHold, error) {
 			return holds[i].Object < holds[j].Object
 		})
 	}
-	return out, nil
+	return out, complete, nil
 }
 
 func isHoldEvent(e corev1.Event) bool {

@@ -420,13 +420,14 @@ Nodes that are gone, the latest first, and why: `reason` is Karpenter's word, su
 GET /api/v1/disruptions/holds
 ```
 
-Every Karpenter node with the reasons Karpenter gave, in its events of the last two hours, for not removing or replacing it. `why` is the reason that weighs most: `budget`, `annotation`, `blocked`, `policy`, `spot-off`, `spot-choice`, `other` or `fits`, and missing when Karpenter wrote nothing. Karpenter names one budget at a time, so there can be more than what is listed. `freePerMonth` is the part of the cost that no pod holds.
+Every Karpenter node with what keeps it: every disruption budget and `karpenter.sh/do-not-disrupt` pod that does so now, read from the cluster, and the other reasons Karpenter gave in its events of the last two hours. `why` is the reason that weighs most: `budget`, `annotation`, `blocked`, `policy`, `spot-off`, `spot-choice`, `other` or `fits`, and missing when nothing is known. `complete` is false when the budgets could not be read: then they are from the events too, which name one at a time, so there can be more. `freePerMonth` is the part of the cost that no pod holds.
 
 **Response**:
 ```json
 {
   "currency": "USD",
   "checkedAt": "2026-01-01T10:00:00Z",
+  "complete": true,
   "nodes": [
     {
       "name": "node-1",
@@ -439,7 +440,7 @@ Every Karpenter node with the reasons Karpenter gave, in its events of the last 
           "kind": "budget",
           "object": "shop/db",
           "covers": 1,
-          "message": "Pdb prevents pod evictions (PodDisruptionBudget=[shop/db])",
+          "message": "PodDisruptionBudget shop/db allows no eviction now",
           "lastSeen": "2026-01-01T09:55:00Z"
         }
       ],
