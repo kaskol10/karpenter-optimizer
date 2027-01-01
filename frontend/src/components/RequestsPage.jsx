@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { MetaLine } from './NodeBits';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { VIEWS, changed, cpuText, gauge, headline, limitNote, memoryText, requestsYaml, rowsOf, spareText, togetherOf, workloadKey } from '../lib/requests';
+import { VIEWS, billText, changed, cpuText, gauge, headline, limitNote, memoryText, requestsYaml, rowsOf, sidesText, spareText, togetherOf, workloadKey } from '../lib/requests';
 import { poolText } from '../lib/rightsize';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
@@ -170,8 +170,6 @@ export default function RequestsPage() {
 
   const money = (v) => formatCurrency(v, data.currency);
   const rows = togetherOf(rowsOf(data.workloads, view, text), view);
-  const cpu = Math.abs(data.cpuChange);
-  const memory = Math.abs(data.memoryChange);
 
   return (
     <div className="space-y-6">
@@ -179,8 +177,7 @@ export default function RequestsPage() {
         <CardHeader>
           <CardTitle>{headline(data, money)}</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Nodes fill up by what pods request, not by what they use. With every change below, pods would request {cpuText(cpu)} {data.cpuChange <= 0 ? 'less' : 'more'} CPU
-            and {memoryText(memory)} {data.memoryChange <= 0 ? 'less' : 'more'} memory.
+            Nodes fill up by what pods request, not by what they use. {sidesText(data)}
           </p>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -189,6 +186,7 @@ export default function RequestsPage() {
             Based on {data.days > 0 ? days(data.days) : 'less than a day'} of use{data.since ? `, since ${sinceText(data.since)}` : ''}. A peak that did not happen in that time is not seen: check what runs once a month or only on demand
             before you lower it{data.days < 7 && ', and wait if these were quiet days, such as a holiday'}.
           </p>
+          {billText(data) && <p className="font-medium">{billText(data)}</p>}
           {spareText(data) && <p className="font-medium">{spareText(data)}</p>}
           {data.pools?.map((p) => <p key={p.name} className="font-medium">With requests that fit, the nodes can be others. {poolText(p, money)}</p>)}
           {data.notes.map((n) => <p key={n} className="text-amber-800 dark:text-amber-300">{n}</p>)}

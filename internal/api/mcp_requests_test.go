@@ -39,6 +39,9 @@ func TestRightSizeText(t *testing.T) {
 		t.Errorf("names a container that is fine:\n%s", text)
 	}
 
+	r.Less, r.More = RequestSum{CPU: 1.52, Memory: 0.5}, RequestSum{CPU: 1, Memory: 1.25}
+	wantAll(t, rightSizeText(r, "", "", "$", noLink), "take 1.5 cores and 0.5 GiB from containers that request too much, and give 1.0 cores and 1.2 GiB to those that request too little")
+
 	r.Days, r.SpareAfter = 7, r.SpareNow
 	text = rightSizeText(r, "data", "", "$", noLink)
 	wantAll(t, text, "data/db", "no more nodes could go")

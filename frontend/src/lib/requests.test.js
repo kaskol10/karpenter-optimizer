@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, shortfall, spareText, limitNote } from './requests';
+import { cpuQuantity, cpuText, gauge, headline, memoryQuantity, memoryText, requestsYaml, rowsOf, sidesText, billText, shortfall, spareText, limitNote } from './requests';
 
 const fit = (request, used, suggested = request) => ({ request, used, suggested });
 const w = (name, cpu, memory, rest = {}) => ({ namespace: 'shop', type: 'deployment', name, pods: 1, lower: cpu.suggested < cpu.request, raise: memory.suggested > memory.request, containers: [{ name: 'app', cpu, memory }], ...rest });
@@ -50,6 +50,22 @@ describe('requests', () => {
     expect(spareText(data(1, 1))).toBe('');
     expect(headline(data(0, 0, []), money)).toBe('Requests fit what the workloads use');
   });
+});
+
+test('both sides of the change, and when it saves nothing', () => {
+  const none = { cpu: 0, memory: 0 };
+  expect(sidesText({ less: { cpu: 10.1, memory: 19 }, more: { cpu: 0.5, memory: 27 } })).toBe('With every change below, containers that request too much would give back 10.1 cores and 19 GiB, and those that request too little would take 500m of CPU and 27 GiB more.');
+  expect(sidesText({ less: { cpu: 2, memory: 0 }, more: none })).toBe('With every change below, pods would request 2 cores less.');
+  expect(sidesText({ less: none, more: { cpu: 0, memory: 2 } })).toBe('With every change below, pods would request 2 GiB more.');
+  expect(sidesText({ less: none, more: none })).toBe('');
+  const data = (now, after, rest) => ({ workloads: [web], nodes: 3, pools: [], spareNow: { nodes: now }, spareAfter: { nodes: after }, ...rest });
+  expect(billText(data(1, 1))).toMatch(/^That would not lower the bill now/);
+  expect(billText(data(0, 1))).toBe('');
+  expect(billText(data(1, 0))).toBe(''); // spareText says more
+  expect(billText(data(0, 0, { pools: [{}] }))).toBe('');
+  expect(billText(data(0, 0, { poolsPending: true }))).toBe('');
+  expect(billText(data(0, 0, { nodes: 0 }))).toBe(''); // not worked out
+  expect(billText(data(0, 0, { workloads: [] }))).toBe('');
 });
 
 test('a memory limit that was too low is said, and comes first', () => {

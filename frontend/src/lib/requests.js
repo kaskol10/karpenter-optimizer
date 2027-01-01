@@ -110,6 +110,26 @@ export function headline(data, money) {
   return data.workloads.length > 0 ? 'Some workloads use more than they request' : 'Requests fit what the workloads use';
 }
 
+const sum = (s) => [s.cpu >= 0.005 && `${cpuText(s.cpu)}${s.cpu < 1 ? ' of CPU' : ''}`, s.memory >= 1 / 1024 && memoryText(s.memory)].filter(Boolean).join(' and ');
+
+// sidesText says what all suggestions together take and give. The difference
+// alone hides that some need what others give back.
+export function sidesText({ less, more }) {
+  const down = less && sum(less);
+  const up = more && sum(more);
+  if (!down && !up) return '';
+  if (!up) return `With every change below, pods would request ${down} less.`;
+  if (!down) return `With every change below, pods would request ${up} more.`;
+  return `With every change below, containers that request too much would give back ${down}, and those that request too little would take ${up} more.`;
+}
+
+// billText says so when all of that saves nothing.
+export function billText(data) {
+  const lower = data.workloads.some((w) => w.lower);
+  if (!lower || !(data.nodes > 0) || data.poolsPending || data.pools?.length > 0 || data.spareAfter.nodes !== data.spareNow.nodes) return '';
+  return 'That would not lower the bill now: no node could go because of it. It makes room where there is too little, so that fewer pods are slowed down or evicted when a node is full.';
+}
+
 // spareText warns when nodes look spare only because requests are too low.
 export function spareText(data) {
   const now = data.spareNow.nodes;

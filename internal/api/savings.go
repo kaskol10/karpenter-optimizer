@@ -38,6 +38,7 @@ type savingsResult struct {
 	// not known. fitLater says that the days of use were still being read.
 	fitted   []recommender.NodePoolCapacityRecommendation
 	fitLater bool
+	fitSince string    // the first reading behind fitted
 	asOf     time.Time // zero: never sized
 	err      error     // why the last run failed
 }
@@ -152,6 +153,7 @@ func (s *Server) sizeNodePools(ctx context.Context) (savingsResult, error) {
 			log.Printf("warning: sizing NodePools with requests that fit: %v", err)
 		}
 		setAverages(res.fitted, averages)
+		res.fitSince = fits.Since
 	}
 	return res, nil
 }
