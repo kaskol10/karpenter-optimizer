@@ -39,9 +39,10 @@ data:
             proxy_connect_timeout {{ .Values.frontend.nginxConnectTimeout | default "60s" }};
             proxy_send_timeout {{ .Values.frontend.nginxSendTimeout | default "60s" }};
             proxy_read_timeout {{ .Values.frontend.nginxReadTimeout | default "120s" }};
-            # Error handling
-            proxy_intercept_errors on;
-            error_page 502 503 504 /50x.html;
+            # The page below is for when the backend does not answer. What it does
+            # answer goes through, errors too: they say why, and what to do.
+            proxy_intercept_errors off;
+            error_page 502 504 /50x.html;
         }
 
         # MCP server: the backend answers 404 unless it is turned on.
