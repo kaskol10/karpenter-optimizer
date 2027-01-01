@@ -117,6 +117,7 @@ type attentionInput struct {
 	gpuHours    []usage.GPUHour                 // of the last days
 	gpuPerHour  float64                         // what a GPU costs, 0 while not known
 	priceRises  []priceRise
+	costRises   *costRises
 }
 
 type attentionCache struct {
@@ -210,12 +211,16 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	wg.Wait()
 	in.gpuHours, in.gpuPerHour, _, _ = s.gpuHistory.get(in.now)
 	in.priceRises = s.readPriceRises(in.now, in.price)
+	in.costRises = s.readCostRises(in.now)
 
 	check("Nodes", nodesErr)
 	check("Pods waiting to start", pendingErr)
 	check("Restarts", restartsErr)
 	check("Node disruptions", disruptionsErr)
 	check("Volumes", storageErr)
+	if in.costRises != nil {
+		check("Cost against the week before", nil)
+	}
 	if servingErr != nil || len(in.serving) > 0 {
 		check("Model servers", servingErr)
 	}
@@ -307,6 +312,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, nearlyEmptyItems(in)...)
 	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
+	items = append(items, costRiseItems(in)...)
 	items = append(items, priceRiseItems(in)...)
 
 	rank := map[string]int{severityCritical: 0, severityWarning: 1, severitySaving: 2, severityInfo: 3}
