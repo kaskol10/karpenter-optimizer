@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log"
 	"maps"
 	"math"
@@ -112,6 +113,12 @@ type GroupToSpare struct {
 	Names        []string `json:"names"`
 }
 
+// RequestSum is cores and GiB, never negative.
+type RequestSum struct {
+	CPU    float64 `json:"cpu"`
+	Memory float64 `json:"memory"`
+}
+
 // RequestReport compares what the workloads request with what they use.
 type RequestReport struct {
 	Workloads []WorkloadFit `json:"workloads"`
@@ -120,6 +127,10 @@ type RequestReport struct {
 	// The sum of the changes, up and down.
 	CPUChange    float64 `json:"cpuChange"`
 	MemoryChange float64 `json:"memoryChange"`
+	// Less and More are its two sides: what some containers would give back is
+	// taken again by those that request too little.
+	Less RequestSum `json:"less"`
+	More RequestSum `json:"more"`
 	// What could go from the NodePools and node groups with the requests of today, and
 	// with the suggested ones.
 	SpareNow   NodesToSpare `json:"spareNow"`
@@ -127,7 +138,9 @@ type RequestReport struct {
 	// Pools is the NodePools that other nodes could hold for less once the
 	// requests fit, the largest saving first.
 	Pools []FittedPool `json:"pools"`
-	Nodes int          `json:"nodes"` // the nodes that were looked at
+	// PoolsPending is true while that is not worked out: no pools says nothing then.
+	PoolsPending bool `json:"poolsPending,omitempty"`
+	Nodes        int  `json:"nodes"` // the nodes that were looked at
 	// NewNodes is the nodes left out because they started in the last day.
 	NewNodes int    `json:"newNodes,omitempty"`
 	Currency string `json:"currency"`
@@ -347,7 +360,14 @@ func (s *Server) requestReport(ctx context.Context) (*RequestReport, error) {
 	r.Pools = []FittedPool{}
 	if !r.Loading && r.Days > 0 {
 		sized, _ := s.savingsNow()
-		r.Pools = poolsThatFit(sized)
+		older := sized.fitted != nil && sized.fitSince != r.Since
+		if older && sized.err == nil {
+			s.startSavings(true) // more days were read since
+		}
+		r.PoolsPending = !errors.Is(sized.err, errNoKarpenter) && (older || sized.fitted == nil || sized.tooEarly())
+		if !older {
+			r.Pools = poolsThatFit(sized)
+		}
 	}
 	return r, nil
 }
@@ -462,8 +482,11 @@ func buildRequests(pods []kubernetes.PodContainers, nodes []TopologyNode, days [
 				if !ok {
 					continue
 				}
-				d[0] += f.CPU.Suggested - c.CPURequest
-				d[1] += f.Memory.Suggested - c.MemoryRequestGiB
+				cpu, memory := f.CPU.Suggested-c.CPURequest, f.Memory.Suggested-c.MemoryRequestGiB
+				d[0] += cpu
+				d[1] += memory
+				r.Less.CPU, r.More.CPU = r.Less.CPU+max(-cpu, 0), r.More.CPU+max(cpu, 0)
+				r.Less.Memory, r.More.Memory = r.Less.Memory+max(-memory, 0), r.More.Memory+max(memory, 0)
 			}
 			changes[p.Namespace+"/"+p.Pod] = d
 			fit.CPUChange += d[0]

@@ -69,6 +69,9 @@ func rightSizeText(r *RequestReport, namespace, workload, currency string, link 
 	sort.SliceStable(little, func(i, j int) bool { return missing(little[i]) > missing(little[j]) })
 	if namespace == "" && workload == "" {
 		fmt.Fprintf(&b, "Workloads: %d ask for more than they need, %d only for too little, %d for about what they need, and %d have no whole day of use yet.\n", len(much), len(little), r.Fitting, r.TooNew)
+		if r.Less != (RequestSum{}) || r.More != (RequestSum{}) {
+			fmt.Fprintf(&b, "All the suggestions together take %.1f cores and %.1f GiB from containers that request too much, and give %.1f cores and %.1f GiB to those that request too little.\n", r.Less.CPU, r.Less.Memory, r.More.CPU, r.More.Memory)
+		}
 	} else if len(much)+len(little) == 0 {
 		fmt.Fprintf(&b, "Nothing to change was found for %s. What is there asks for about what it needs, is too new to tell or only runs as jobs, or the name is wrong.\n", joinFilled([]string{namespace, workload}, "/"))
 		if len(elsewhere) > 0 {

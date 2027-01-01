@@ -3,6 +3,8 @@
 // gives back, at the price of its node, and what the bill drops, which only
 // happens when a node can go.
 
+import { cpuText, memoryText } from './requests';
+
 const key = (w) => `${w.namespace}/${w.name}`;
 
 // readFits is what the pages need of /requests; null until every day was read
@@ -16,6 +18,7 @@ export function readFits(data) {
     rooms,
     room: [...rooms.values()].reduce((a, b) => a + b, 0),
     days: data.days,
+    takes: data.more, // by those that request too little
     looked: data.nodes > 0, // there are nodes of a NodePool or node group
     nodes: Math.max(nodes, 0),
     pools: data.pools || [],
@@ -45,6 +48,7 @@ export function poolText(p, money) {
 // rightsizeText says what the bill would do, and what the room is worth.
 export function rightsizeText(fits, money) {
   const room = `Workloads would give back room worth ${money(fits.room)} a month`;
+  const takes = fits.takes?.memory >= 1 || fits.takes?.cpu >= 1 ? ` Others request too little and would take ${cpuText(fits.takes.cpu)}${fits.takes.cpu < 1 ? ' of CPU' : ''} and ${memoryText(fits.takes.memory)} more.` : '';
   if (fits.nodes > 0) {
     return {
       title: `Right-sized, ${fits.nodes === 1 ? '1 node' : `${fits.nodes} nodes`} could go${fits.saved > 0 ? `: about ${money(fits.saved)} less a month` : ''}`,
@@ -61,7 +65,7 @@ export function rightsizeText(fits, money) {
   return {
     title: `Right-sized, workloads would give back room worth about ${money(fits.room)} a month`,
     detail: fits.looked
-      ? 'No node could go with that alone, so the bill would stay the same: it is room for other pods.'
+      ? `No node could go with that alone, so the bill would stay the same: it is room for other pods.${takes}`
       : 'The bill only drops when a node goes. Which ones could is worked out by NodePool or node group, and no node here is in one.',
   };
 }

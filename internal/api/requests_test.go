@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/karpenter-optimizer/internal/kubernetes"
+	"github.com/karpenter-optimizer/internal/recommender"
 	"github.com/karpenter-optimizer/internal/usage"
 )
 
@@ -105,6 +106,9 @@ func TestBuildRequests(t *testing.T) {
 		t.Errorf("web = %+v", web)
 	}
 	// Two pods give back 0.76 of 10 cores and 1.5 of 100 GiB each, of a $100 node.
+	if !near(r.More.CPU-r.Less.CPU, r.CPUChange) || !near(r.More.Memory-r.Less.Memory, r.MemoryChange) || r.Less.Memory < 3 || r.More.Memory <= 0 {
+		t.Errorf("less %+v, more %+v, change %v and %v", r.Less, r.More, r.CPUChange, r.MemoryChange)
+	}
 	if !near(web.CPUChange, -1.52) || !near(web.MemoryChange, -3) || !near(web.RoomPerMonth, 2*(0.076+0.015)/2*100) {
 		t.Errorf("web changes = %+v", web)
 	}
@@ -408,4 +412,40 @@ func TestBuildRequestsPeakOfTheWeekBefore(t *testing.T) {
 	if r.Days != usageDays || len(r.Workloads) != 1 || r.Workloads[0].Containers[0].Memory.Suggested != 6 {
 		t.Errorf("report = %+v, want 6 GiB from the 5 GiB of nine days ago", r)
 	}
+}
+
+// Nodes sized from fewer days than the report has are not shown, and sized again.
+func TestRequestReportSizesAgain(t *testing.T) {
+	s := mcpTestServer(t)
+	s.karpenterDetected = true
+	s.k8sClient = kubernetes.NewClientWithClientset(fake.NewClientset())
+	day := &usage.ContainerDay{Coverage: 1, Containers: map[string]usage.PodUsage{"shop/web-1/app": {CPUCores: 1}}}
+	days := map[string]*usage.ContainerDay{}
+	for ago := range 9 {
+		days[dateBefore(time.Now(), ago)] = day
+	}
+	s.usageHistory = &usageHistory{reader: fakeDays{days: days}}
+	if _, err := readAll(t, s.usageHistory, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	full, err := s.fitReport(context.Background())
+	if err != nil || full.Since == "" {
+		t.Fatalf("%+v, %v", full, err)
+	}
+	pool := recommender.NodePoolCapacityRecommendation{NodePoolName: "a", CurrentNodes: 6, CurrentCost: 1, HasRecommendation: true,
+		RecommendedNodes: 3, RecommendedInstanceTypes: []string{"m6g.xlarge"}, RecommendedCost: 0.5}
+	sized := func(since string) savingsResult {
+		return savingsResult{fitted: []recommender.NodePoolCapacityRecommendation{pool}, fitSince: since, asOf: time.Now()}
+	}
+	s.savings.mu.Lock()
+	s.savings.size = func(context.Context) (savingsResult, error) { return sized(full.Since), nil }
+	s.savings.last = sized("2020-01-01T00:00:00Z")
+	s.savings.mu.Unlock()
+	if r, err := s.requestReport(context.Background()); err != nil || len(r.Pools) != 0 || !r.PoolsPending {
+		t.Errorf("from fewer days: pools %+v, pending %v, %v", r.Pools, r.PoolsPending, err)
+	}
+	eventually(t, "a sizing from all days", func() bool {
+		r, err := s.requestReport(context.Background())
+		return err == nil && len(r.Pools) == 1 && !r.PoolsPending
+	})
 }

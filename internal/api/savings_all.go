@@ -185,7 +185,7 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	switch {
 	case requestErr != nil || s.usageHistory == nil:
 		missing = append(missing, "requests that fit")
-	case in.requests.Loading:
+	case in.requests.Loading || in.requests.PoolsPending:
 		pending = append(pending, "requests that fit")
 	}
 
