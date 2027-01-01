@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Everything that holds a node, not one thing at a time**: Disruptions and Savings named the disruption budgets that Karpenter had written about in the last two hours, and it stops at the first one it finds. So a node seemed free once the named budget was changed, and then the next one showed up. All of them are now read from the budgets and pods of the cluster, by the rules of Karpenter: budgets that allow no eviction now, pods with `karpenter.sh/do-not-disrupt`, and pods with more than one budget, which Kubernetes never evicts. `complete` of `GET /api/v1/disruptions/holds` says that the list is whole.
+
 ## [0.0.52] - 2027-01-01
 
 What a namespace, a workload or a regular expression cost over 7 or 30 days, with load balancers, volumes and internet traffic; where you can save; and what workloads really use. [docs/costs.md](https://github.com/kaskol10/karpenter-optimizer/blob/main/docs/costs.md) says how to set it up.

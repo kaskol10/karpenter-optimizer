@@ -13,7 +13,7 @@ import (
 
 const nodeHoldsTimeout = 30 * time.Second
 
-// HeldNode is a Karpenter node with what Karpenter says keeps it as it is.
+// HeldNode is a Karpenter node with what keeps it as it is.
 type HeldNode struct {
 	Name         string `json:"name"`
 	NodePool     string `json:"nodePool"`
@@ -30,9 +30,11 @@ type HeldNode struct {
 
 // NodeHoldsReport is GET /disruptions/holds.
 type NodeHoldsReport struct {
-	Nodes     []HeldNode `json:"nodes"`
-	Currency  string     `json:"currency"`
-	CheckedAt string     `json:"checkedAt"`
+	Nodes []HeldNode `json:"nodes"`
+	// Complete says that every budget and pod that holds a node is listed.
+	Complete  bool   `json:"complete"`
+	Currency  string `json:"currency"`
+	CheckedAt string `json:"checkedAt"`
 }
 
 // holdWeight puts first what stops Karpenter from touching the node at all.
@@ -43,7 +45,7 @@ var holdWeight = map[string]int{
 
 // getNodeHolds godoc
 // @Summary      What keeps Karpenter from removing or replacing nodes
-// @Description  Every Karpenter node with the reasons Karpenter gave in its events of the last hour or so (disruption budgets, do-not-disrupt pods, Spot consolidation off, nothing cheaper), or because pods start on it more often than consolidateAfter of its NodePool, its cost a month and the part of it that no pod requests.
+// @Description  Every Karpenter node with every disruption budget and do-not-disrupt pod that keeps it, the reasons Karpenter gave in its events of the last hour or so (Spot consolidation off, nothing cheaper), or because pods start on it more often than consolidateAfter of its NodePool, its cost a month and the part of it that no pod requests.
 // @Tags         nodes
 // @Produce      json
 // @Success      200  {object}  NodeHoldsReport
@@ -57,33 +59,33 @@ func (s *Server) getNodeHolds(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), nodeHoldsTimeout)
 	defer cancel()
-	nodes, err := s.nodeHolds(ctx)
+	nodes, complete, err := s.nodeHolds(ctx)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(200, NodeHoldsReport{Nodes: nodes, Currency: recommender.Currency(s.config), CheckedAt: time.Now().UTC().Format(time.RFC3339)})
+	c.JSON(200, NodeHoldsReport{Nodes: nodes, Complete: complete, Currency: recommender.Currency(s.config), CheckedAt: time.Now().UTC().Format(time.RFC3339)})
 }
 
-func (s *Server) nodeHolds(ctx context.Context) ([]HeldNode, error) {
-	holds, err := s.k8sClient.NodeHolds(ctx)
+func (s *Server) nodeHolds(ctx context.Context) (nodes []HeldNode, complete bool, err error) {
+	holds, complete, err := s.k8sClient.NodeHolds(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	nodes, err := s.buildTopologyNodes(ctx, costsMaxPods)
+	all, err := s.buildTopologyNodes(ctx, costsMaxPods)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if price := s.instancePricer(ctx); price != nil {
-		attachTopologyCost(nodes, price)
+		attachTopologyCost(all, price)
 	}
 	// What pods really use counts too when it is more than they request, as on
 	// the Costs page.
 	usageCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
-	attachTopologyUsage(nodes, s.usage.Get(usageCtx))
-	s.addRestless(ctx, nodes, holds)
-	return heldNodes(nodes, holds), nil
+	attachTopologyUsage(all, s.usage.Get(usageCtx))
+	s.addRestless(ctx, all, holds)
+	return heldNodes(all, holds), complete, nil
 }
 
 // addRestless adds the nodes that never go long enough without a new pod for

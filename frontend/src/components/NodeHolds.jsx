@@ -86,7 +86,7 @@ export default function NodeHolds({ onOpenPath }) {
             They cost {money(t.stuckCost)} of {money(t.cost)} a month{t.stuckFree > 0 && `, and ${money(t.stuckFree)} of that is free room`}. Karpenter cannot save there until what holds them is gone.
           </p>
         )}
-        <p className="text-sm text-muted-foreground">From what Karpenter wrote in the last two hours. It names one thing at a time, so there can be more. Costs are at today’s prices.</p>
+        <p className="text-sm text-muted-foreground">{data.complete ? 'Every budget and pod that holds a node now is listed: all of them have to change before Karpenter can move it. The other reasons are what Karpenter wrote in the last two hours.' : 'From what Karpenter wrote in the last two hours. It names one thing at a time, so there can be more.'} Costs are at today’s prices.</p>
       </CardHeader>
       <CardContent className="space-y-6">
         {groupByReason(data.nodes).map((r) => <Reason key={r.id} reason={r} money={money} onOpenPath={onOpenPath} />)}
