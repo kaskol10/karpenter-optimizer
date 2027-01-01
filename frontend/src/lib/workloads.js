@@ -1,3 +1,5 @@
+import { findsWorkload, finder } from './find';
+
 // Helpers for the Workloads page: every workload of GET /costs, with what it
 // requests, really uses and costs.
 
@@ -58,10 +60,10 @@ export function idleText(workloads, money) {
 }
 
 export function rowsOf(workloads, { type = 'all', text = '', sort = 'cost', show = 'all' } = {}) {
-  const t = text.trim().toLowerCase();
+  const found = finder(text);
   const { by } = SORTS.find((s) => s.value === sort) || SORTS[0];
   return workloads
-    .filter((w) => (show === 'all' || (show === 'quiet' ? w.quiet : isIdle(w))) && (type === 'all' || typeId(w.type) === type) && (!t || key(w).toLowerCase().includes(t)))
+    .filter((w) => (show === 'all' || (show === 'quiet' ? w.quiet : isIdle(w))) && (type === 'all' || typeId(w.type) === type) && findsWorkload(found, w))
     .sort((a, b) => by(b) - by(a) || key(a).localeCompare(key(b)));
 }
 

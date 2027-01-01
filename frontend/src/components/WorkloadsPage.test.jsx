@@ -162,6 +162,10 @@ describe('WorkloadsPage', () => {
     expect(items()[0]).toHaveTextContent('$12.00 to free');
     expect(items()[2]).not.toHaveTextContent('to free');
     expect(screen.getByRole('combobox', { name: 'Order' })).toHaveTextContent('Most to free');
+    await userEvent.type(screen.getByRole('searchbox'), '^web$');
+    expect(screen.getByText(/these would give back room worth about \$3.00 a month/)).toBeInTheDocument();
+    expect(screen.queryByText(/1 node could go/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'What each one could request' })).toHaveAttribute('href', '/optimize/requests?find=%5Eweb%24');
   });
 
   test('says when nothing runs, and when it fails', async () => {

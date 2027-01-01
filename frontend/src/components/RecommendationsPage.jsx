@@ -13,6 +13,7 @@ import { useCurrencyFormatter } from '../lib/currency';
 import { lineDiff } from '../lib/lineDiff';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
+import { PathLink } from './PathLink';
 
 const HOURS_PER_MONTH = 730;
 const AGAIN = 30000;
@@ -160,15 +161,6 @@ function RecommendationCard({ rec, explanation, focused }) {
 // failure is what the backend said. A proxy in between can put a page of its
 // own there, which gives no reason: then the status has to do.
 const failure = (err) => (err.response?.data?.error ? err.response.data : { error: err.message });
-
-function PathLink({ path, onOpenPath, children }) {
-  const open = (e) => {
-    if (!onOpenPath || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault();
-    onOpenPath(path);
-  };
-  return <a href={path} onClick={open} className="text-primary hover:underline">{children}</a>;
-}
 
 function PoolLink({ pool, onOpenPath }) {
   return <PathLink path={`/cluster/topology?pool=${encodeURIComponent(pool)}`} onOpenPath={onOpenPath}>See what runs there</PathLink>;

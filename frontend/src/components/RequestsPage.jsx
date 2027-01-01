@@ -12,6 +12,7 @@ import { poolText } from '../lib/rightsize';
 import { usePolling } from '../hooks/usePolling';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
+import { FIND_HINT } from '../lib/find';
 
 const LIST = 15;
 
@@ -219,7 +220,7 @@ export default function RequestsPage() {
                 </button>
               ))}
             </div>
-            <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace"
+            <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find a workload or namespace" title={FIND_HINT}
               placeholder="Workload or namespace" className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs" />
           </div>
           <p className="pt-2 text-sm text-muted-foreground">

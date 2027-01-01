@@ -39,6 +39,20 @@ describe('SpendPage', () => {
     expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01under 1%');
   });
 
+  test('from a cost to why, with the same workloads', async () => {
+    axios.get.mockResolvedValue({ data });
+    const onOpenPath = vi.fn();
+    render(<SpendPage onOpenPath={onOpenPath} />);
+    await screen.findByText('$21.00 from Jan 5 to Jan 7');
+    expect(screen.queryByRole('link', { name: 'What they really use' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox'), '^web|worker$');
+    await userEvent.click(await screen.findByRole('link', { name: 'What they really use' }));
+    expect(onOpenPath).toHaveBeenCalledWith('/cluster/workloads?find=%5Eweb%7Cworker%24');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Namespace' }), 'shop');
+    expect(await screen.findByText('All of shop now:')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Their volumes' })).toHaveAttribute('href', '/cluster/storage?find=%5Eshop%2F');
+  });
+
   test('days before the install are marked as worked out', async () => {
     const days = [{ day: '2026-01-05', hours: 24, cost: 10, filled: true }, { day: '2026-01-06', hours: 24, cost: 14, filled: true }, { day: '2026-01-07', hours: 12, cost: 7 }];
     axios.get.mockResolvedValue({ data: { ...data, days, recordedHours: 50 } });
