@@ -38,6 +38,12 @@ const (
 	// has the money. A day that has it has a row without a name too, also when
 	// nothing mounts a volume. Older days have none.
 	Storage = "storage"
+	// Price and Priced give the price of an hour of a node type or load balancer
+	// type: Units are the money and the hours of all of them. Namespace is the
+	// capacity type of a node, or balancer. The money is in the rows above
+	// already, so Cost is 0. Older days have none.
+	Price  = "price"
+	Priced = "priced"
 )
 
 // Row is a cost of one day. Cost is money, Units is pods, nodes or volumes

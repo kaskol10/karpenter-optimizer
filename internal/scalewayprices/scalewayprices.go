@@ -27,8 +27,9 @@ const (
 	// Currency of every price in the catalogue; others are skipped.
 	Currency = "EUR"
 
-	// maxAge is how long a list is used before it is read again.
-	maxAge = 24 * time.Hour
+	// maxAge is how long a list is used before it is read again. A new price
+	// starts at midnight, and what ran since is counted at the old one.
+	maxAge = 4 * time.Hour
 	// retryAfter is the wait after a failed read.
 	retryAfter = 5 * time.Minute
 	// loadTimeout covers all pages (about 11).

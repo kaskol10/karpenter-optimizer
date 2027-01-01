@@ -70,3 +70,15 @@ test('a load balancer that moved', () => {
   expect(moveReason(m)).toBe('new');
   expect(moveReason({ ...m, before: 9, change: 9, unitsBefore: 1 })).toBe('the price changed');
 });
+
+test('prices that changed', async () => {
+  const { priceLine, pricesNote } = await import('./costHistory');
+  const money = (v) => `$${v.toFixed(2)}`;
+  const up = { what: 'on-demand', type: 'big', before: 1, after: 1.25, units: 2, change: 365 };
+  const down = { what: 'spot', type: 'small', before: 0.1, after: 0.05, units: 1, change: -36.5 };
+  expect(pricesNote({}, money)).toBe('');
+  expect(pricesNote({ prices: [up, down] }, money)).toBe('Because prices changed, not the cluster: +$328.50 a month');
+  expect(priceLine(up, money, money)).toBe('big: $1.00 to $1.25 an hour on average (+25%), +$365.00 a month');
+  expect(priceLine(down, money, money)).toBe('Spot small: $0.10 to $0.05 an hour on average (-50%), -$36.50 a month');
+  expect(priceLine({ ...up, what: 'balancer', type: 'network' }, money, money)).toContain('Load balancer network: ');
+});

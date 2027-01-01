@@ -120,7 +120,7 @@ func (f spentFilter) has(r costhistory.Row) bool {
 }
 
 func isCost(r costhistory.Row) bool {
-	return r.Kind != sharedRoom && r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage
+	return r.Kind != sharedRoom && r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage && r.Kind != costhistory.Price && r.Kind != costhistory.Priced
 }
 
 // sharedRoom is a row of shareFree, never of the history: Units is how much of

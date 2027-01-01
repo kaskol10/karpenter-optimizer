@@ -62,7 +62,7 @@ export function CostSummary({ onOpenPath }) {
           {real && <p className="text-sm text-muted-foreground">{ranNote(data, money)}</p>}
           <p className="text-sm text-muted-foreground">
             {!real && share != null && `Of every ${symbol}100, ${symbol}${share} pays for what is really used. `}
-            Estimated from today&apos;s prices.
+            Estimated from {real ? 'the prices of those days' : 'today\'s prices'}.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">

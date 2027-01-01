@@ -99,6 +99,9 @@ type CostHistory struct {
 	Moves  []CostMove  `json:"moves"`
 	// OtherChange is the sum of the changes not in Moves.
 	OtherChange float64 `json:"otherChange"`
+	// Prices is the prices that are not those of the days before: the part of the
+	// change that is not the cluster's doing. It is in Moves already.
+	Prices []PriceChange `json:"prices,omitempty"`
 	// LeftOut is the kinds that the first days have none of, and the day each is
 	// recorded from: they are in none of the amounts here.
 	LeftOut map[string]string `json:"leftOut,omitempty"`
@@ -265,6 +268,7 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 	}
 	add(costhistory.Free, "", "", other.CostPerMonth, float64(other.Nodes))
 	add(costhistory.Unsplit, "", "", r.UnsplitPerMonth, 0)
+	rows = append(rows, priceRows(r, day, hours)...)
 	if g := r.GPU; g != nil && g.GPUs > 0 && g.CostPerMonth > 0 {
 		rows = append(rows,
 			costhistory.Row{Day: day, Kind: costhistory.GPU, Name: costhistory.GPUMoney, Units: g.CostPerMonth / hoursPerMonth * hours},
@@ -496,6 +500,14 @@ func buildCostHistory(rows []costhistory.Row, now time.Time) *CostHistory {
 	before, movesBefore := costPeriod(rows, hours, beforeDays)
 	after, movesAfter := costPeriod(rows, hours, afterDays)
 	h.Before, h.After = before, after
+	sampled := 0.0
+	for _, d := range afterDays {
+		sampled += hours[d]
+	}
+	h.Prices = priceChanges(rows, beforeDays, afterDays, sampled)
+	if h.LeftOut[costhistory.Balancers] != "" {
+		h.Prices = slices.DeleteFunc(h.Prices, func(p PriceChange) bool { return p.What == priceBalancer })
+	}
 
 	all := map[moveKey]*CostMove{}
 	at := func(k moveKey) *CostMove {
