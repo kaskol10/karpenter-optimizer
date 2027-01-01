@@ -35,6 +35,9 @@ func TestTrafficHistory(t *testing.T) {
 	if _, loading, err := h.get(time.Now()); loading || err == nil {
 		t.Errorf("after a failure: loading %v, %v", loading, err)
 	}
+	if wait := time.Until(h.next); wait > firstRetry {
+		t.Errorf("without a reading it is asked again in %s", wait)
+	}
 	f.pods, f.err = map[string][]float64{"shop/web-1": {1}}, nil
 	h.read()
 	f.err = errors.New("no answer")
@@ -52,8 +55,16 @@ func TestQuietPending(t *testing.T) {
 		t.Errorf("while reading: pending %q, costs kept: %v", r.Pending, s.costs.last != nil)
 	}
 	s = &Server{config: cfg, usage: s.usage, k8sClient: s.k8sClient, traffic: &trafficHistory{err: errors.New("no answer"), next: time.Now().Add(time.Hour)}}
-	if r := s.allSavings(context.Background()); !slices.Contains(r.Missing, quietPart) || s.costs.last == nil {
+	if r := s.allSavings(context.Background()); !slices.Contains(r.Missing, quietPart+" ("+askedAgain+")") || s.costs.last == nil {
 		t.Errorf("after a failure: missing %q, costs kept: %v", r.Missing, s.costs.last != nil)
+	}
+}
+
+// A Prometheus without the metric is another reason.
+func TestQuietWithoutMetrics(t *testing.T) {
+	s := &Server{config: &config.Config{}, usage: usage.NewCollector(time.Minute), k8sClient: kubernetes.NewClientWithClientset(fake.NewClientset()), traffic: &trafficHistory{pods: map[string][]float64{}, next: time.Now().Add(time.Hour)}}
+	if r := s.allSavings(context.Background()); !slices.Contains(r.Missing, quietPart+" (Prometheus has no network traffic of pods)") {
+		t.Errorf("missing %q", r.Missing)
 	}
 }
 

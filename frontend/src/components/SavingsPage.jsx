@@ -51,7 +51,7 @@ export default function SavingsPage({ onOpenPath }) {
       setError(err.response?.data?.error || err.message);
     }
   }, []);
-  usePolling(load, data?.pending.length > 0 ? 15000 : 5 * 60000);
+  usePolling(load, data?.pending.length > 0 ? 15000 : data?.missing.length > 0 ? 60000 : 5 * 60000);
 
   if (!data) {
     return error

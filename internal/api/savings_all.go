@@ -20,6 +20,7 @@ const (
 	allSavingsTTL     = time.Minute
 	allSavingsTimeout = 90 * time.Second
 	minSaving         = 1.0 // a month; less is noise
+	largePart         = "volumes far larger than their data"
 
 	// onlyRunsOn and onlyRunOn mark the evidence that says what ties a workload to a node.
 	onlyRunsOn = " only runs on nodes with "
@@ -116,12 +117,14 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	pending, missing := []string{}, []string{}
 	var costErr, requestErr error
 	// Asked before the costs, which hold it: what is read meanwhile is not in them.
-	traffic, trafficLoading, _ := s.traffic.get(time.Now())
+	traffic, trafficLoading, trafficErr := s.traffic.get(time.Now())
 	switch {
 	case trafficLoading:
 		pending = append(pending, quietPart)
+	case len(traffic) == 0 && trafficErr != nil:
+		missing = append(missing, quietPart+" ("+askedAgain+")")
 	case len(traffic) == 0:
-		missing = append(missing, quietPart)
+		missing = append(missing, quietPart+" (Prometheus has no network traffic of pods)")
 	}
 	in.servers = s.modelServers(ctx)
 	if len(in.servers) > 0 { // else Prometheus is not asked
@@ -172,6 +175,9 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 		missing = append(missing, "costs and volumes")
 	} else if in.costs.PricesLoading {
 		pending = append(pending, "volume prices")
+	}
+	if in.storage != nil && in.storage.GrowthUnknown {
+		missing = append(missing, largePart+" ("+askedAgain+")")
 	}
 	if in.costs != nil && in.costs.balancersUnknown {
 		missing = append(missing, "some load balancers")

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 	"sync"
 	"time"
@@ -20,6 +21,10 @@ const (
 	quietCores = 0.02
 	quietDays  = 3 // whole days needed to say it
 	quietPart  = "workloads without traffic"
+
+	// askedAgain is why something is missing just after a start, when everything
+	// is asked at once and a small Prometheus cannot keep up.
+	askedAgain = "Prometheus did not answer, and is asked again in a minute"
 )
 
 // QuietTime says that the pods of a workload hardly got any traffic.
@@ -67,7 +72,11 @@ func (h *trafficHistory) read() {
 	defer h.mu.Unlock()
 	h.running, h.err, h.next = false, err, time.Now().Add(trafficTTL)
 	if err != nil {
+		log.Printf("savings: the traffic of pods could not be read: %v", err)
 		h.next = time.Now().Add(trafficRetry) // the days read before still hold
+		if h.pods == nil {
+			h.next = time.Now().Add(firstRetry)
+		}
 		return
 	}
 	h.pods = pods
