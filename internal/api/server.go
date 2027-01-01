@@ -163,6 +163,7 @@ type Server struct {
 	// costHistory keeps the cost per day; costHistoryDurable is false when a
 	// restart loses it.
 	costHistory        costhistory.Store
+	costRises          costRiseCache
 	costHistoryDurable bool
 	costRetention      costhistory.Retention
 

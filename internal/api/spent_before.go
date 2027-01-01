@@ -132,6 +132,16 @@ func (s *CostSpent) compare(rows, oldRows []costhistory.Row, f spentFilter, now 
 	s.Before = b
 }
 
+// leftOut names the kinds that are not compared.
+func (b *SpentBefore) leftOut() string {
+	names := map[string]string{costhistory.Balancers: "load balancers", costhistory.Internet: "internet traffic"}
+	var left []string
+	for _, kind := range b.LeftOut {
+		left = append(left, names[kind])
+	}
+	return strings.Join(left, " and ")
+}
+
 // beforeText is beforeNote in the frontend's lib/spend.js.
 func (s *CostSpent) beforeText(money func(float64) string) string {
 	b := s.Before
@@ -155,12 +165,7 @@ func (s *CostSpent) beforeText(money func(float64) string) string {
 		fmt.Fprintf(&t, "That is %s (%.0f%%) less than %s, for the same number of hours.", money(-diff), -diff/b.Cost*100, when)
 	}
 	if len(b.LeftOut) > 0 {
-		names := map[string]string{costhistory.Balancers: "load balancers", costhistory.Internet: "internet traffic"}
-		var left []string
-		for _, kind := range b.LeftOut {
-			left = append(left, names[kind])
-		}
-		fmt.Fprintf(&t, " Compared without %s, not recorded then.", strings.Join(left, " and "))
+		fmt.Fprintf(&t, " Compared without %s, not recorded then.", b.leftOut())
 	}
 	if b.Filled {
 		t.WriteString(" Some or all of that was worked out from Prometheus.")
