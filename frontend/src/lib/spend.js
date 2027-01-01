@@ -68,6 +68,14 @@ export function volumesNote(data) {
   return data.volumesFrom > first.day ? `Before ${range({ from: data.volumesFrom, to: data.volumesFrom })}, volumes in use are counted with the nodes.` : '';
 }
 
+// sharedNote says how the free room was shared.
+export function sharedNote(data) {
+  if (!data.poolsFrom) return 'Free room is shared over the whole cluster, day by day: which NodePool each workload was on is not recorded.';
+  const first = data.days.find((d) => d.hours > 0);
+  const before = first && data.poolsFrom > first.day ? ` Before ${range({ from: data.poolsFrom, to: data.poolsFrom })}, all of it is shared over the whole cluster.` : '';
+  return `Free room is shared inside each NodePool or node group, day by day. DaemonSets take no part of it. A pool with nothing else is shared over the whole cluster.${before}`;
+}
+
 // byNamespace adds the rows up by namespace; what has none keeps its own name.
 export function byNamespace(rows) {
   const groups = new Map();

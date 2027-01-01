@@ -44,6 +44,12 @@ const (
 	// already, so Cost is 0. Older days have none.
 	Price  = "price"
 	Priced = "priced"
+	// Room is the free room of a NodePool or node group, and Held what a workload
+	// held there: Units are the money. The name of Held is "workload/pool". The
+	// money is in Free and Workload already, so Cost is 0. A day that has them has
+	// a Room without a name too. DaemonSets have no Held. Older days have none.
+	Room = "room"
+	Held = "held"
 )
 
 // Row is a cost of one day. Cost is money, Units is pods, nodes or volumes

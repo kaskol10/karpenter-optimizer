@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
 import SpendPage from './SpendPage';
+import { sharedNote } from '../lib/spend';
 
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
 
@@ -47,6 +48,9 @@ describe('SpendPage', () => {
     await userEvent.click(box);
     expect(await screen.findByText(/shared over the whole cluster/)).toBeInTheDocument();
     expect(axios.get.mock.calls.at(-1)[1].params).toEqual({ days: '7', share: 'free' });
+    const inside = 'Free room is shared inside each NodePool or node group, day by day. DaemonSets take no part of it. A pool with nothing else is shared over the whole cluster.';
+    expect(sharedNote({ ...data, poolsFrom: data.days.find((d) => d.hours > 0).day })).toBe(inside);
+    expect(sharedNote({ days: [{ day: '2026-01-05', hours: 24 }], poolsFrom: '2026-01-06' })).toMatch(/Before Jan 6, all of it is shared over the whole cluster\.$/);
     expect(window.location.search).toBe('?share=free');
     expect(items()).toEqual(['shop1 workloadnodes $10.00, volumes $3.00, free room $8.00$21.00100%']);
   });

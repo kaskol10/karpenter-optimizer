@@ -70,6 +70,10 @@ type CostSpent struct {
 	// VolumesFrom is the first day that tells the volumes of workloads from their
 	// nodes, empty when none does. Before it VolumesCost is not known.
 	VolumesFrom string `json:"volumesFrom,omitempty"`
+	// PoolsFrom is the first day that says on which NodePool or node group each
+	// workload was, empty when none does. Free room is shared inside them from
+	// then on, and over the whole cluster before.
+	PoolsFrom string `json:"poolsFrom,omitempty"`
 	// LateFrom is the first day with a cost of load balancers (balancers) or
 	// internet traffic (internet) in the cluster, when other costs are there
 	// before it: those days have none, because it was not recorded or not there.
@@ -120,53 +124,11 @@ func (f spentFilter) has(r costhistory.Row) bool {
 }
 
 func isCost(r costhistory.Row) bool {
-	return r.Kind != sharedRoom && r.Kind != costhistory.Hours && r.Kind != costhistory.GPU && r.Kind != costhistory.Storage && r.Kind != costhistory.Price && r.Kind != costhistory.Priced
-}
-
-// sharedRoom is a row of shareFree, never of the history: Units is how much of
-// the free room is in the cost of a workload that day.
-const sharedRoom = "shared"
-
-// shareFree puts the free room of each day into the costs of the workloads of
-// that day, in proportion to what each held on nodes, so that namespaces add up
-// to what the cluster cost. The history does not say which NodePool a workload
-// was on, so it is shared over the whole cluster. A day without workloads keeps
-// its free room apart.
-func shareFree(rows []costhistory.Row) []costhistory.Row {
-	free, held, volumes := map[string]float64{}, map[string]float64{}, map[costhistory.Row]float64{}
-	key := func(r costhistory.Row) costhistory.Row {
-		return costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}
+	switch r.Kind {
+	case sharedRoom, costhistory.Hours, costhistory.GPU, costhistory.Storage, costhistory.Price, costhistory.Priced, costhistory.Room, costhistory.Held:
+		return false
 	}
-	for _, r := range rows {
-		if r.Kind == costhistory.Storage {
-			volumes[key(r)] += r.Units
-		}
-	}
-	onNodes := func(r costhistory.Row) float64 { return max(r.Cost-volumes[key(r)], 0) }
-	for _, r := range rows {
-		switch r.Kind {
-		case costhistory.Free:
-			free[r.Day] += r.Cost
-		case costhistory.Workload:
-			held[r.Day] += onNodes(r)
-		}
-	}
-	out := make([]costhistory.Row, 0, len(rows))
-	for _, r := range rows {
-		if held[r.Day] > 0 {
-			switch r.Kind {
-			case costhistory.Free:
-				continue
-			case costhistory.Workload:
-				if part := free[r.Day] * onNodes(r) / held[r.Day]; part > 0 {
-					r.Cost += part
-					out = append(out, costhistory.Row{Day: r.Day, Kind: sharedRoom, Namespace: r.Namespace, Name: r.Name, Units: part})
-				}
-			}
-		}
-		out = append(out, r)
-	}
-	return out
+	return true
 }
 
 // spentPeriod is the UTC days asked for, both included.
@@ -246,6 +208,9 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 				s.VolumesFrom = r.Day
 			}
 		}
+		if r.Kind == costhistory.Room && (s.PoolsFrom == "" || r.Day < s.PoolsFrom) {
+			s.PoolsFrom = r.Day
+		}
 		if r.Kind == sharedRoom {
 			shared[moveKey{costhistory.Workload, r.Namespace, r.Name}] += r.Units
 		}
@@ -317,7 +282,7 @@ func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 // @Param        day        query     string  false  "One day instead of the last days, such as 2026-01-31"
 // @Param        namespace  query     string  false  "Only this namespace"
 // @Param        find       query     string  false  "Regular expression (RE2) for the name of the workload, or namespace/name; upper and lower case alike"
-// @Param        share      query     string  false  "free puts the free room on nodes into the costs of the workloads, in proportion to what each held on nodes that day"
+// @Param        share      query     string  false  "free puts the free room on nodes into the costs of the workloads, in proportion to what each held that day on the same NodePool or node group"
 // @Param        format     query     string  false  "csv for a file"
 // @Success      200  {object}  CostSpent
 // @Failure      400  {object}  map[string]interface{}  "the period or the regular expression is not valid"
@@ -488,11 +453,26 @@ func partsText(s *CostSpent, money func(float64) string) string {
 	return text + "\n"
 }
 
+// sharedText says how the free room was shared.
+func (s *CostSpent) sharedText() string {
+	const inside = "shared inside each NodePool or node group by what each workload held there. DaemonSets take no part of it, and the room of a pool with nothing else is shared over the whole cluster."
+	switch {
+	case s.PoolsFrom == "":
+		return "shared over the whole cluster by what each workload held on nodes."
+	case s.late(s.PoolsFrom):
+		return inside + " Before " + s.PoolsFrom + " all of it is, because the pools were not recorded."
+	}
+	return inside
+}
+
 // volumesLate is when some of the recorded days do not tell volumes from nodes.
-func (s *CostSpent) volumesLate() bool {
+func (s *CostSpent) volumesLate() bool { return s.late(s.VolumesFrom) }
+
+// late is when a recorded day is before from, or from is empty.
+func (s *CostSpent) late(from string) bool {
 	for _, d := range s.Days {
 		if d.Hours > 0 {
-			return s.VolumesFrom == "" || d.Day < s.VolumesFrom
+			return from == "" || d.Day < from
 		}
 	}
 	return false
@@ -528,7 +508,7 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	}
 	b.WriteString(partsText(s, money))
 	if s.FreeShared {
-		b.WriteString("The free room on nodes is in the amounts below, shared over the whole cluster by what each workload held on nodes.\n")
+		b.WriteString("The free room on nodes is in the amounts below, " + s.sharedText() + "\n")
 	}
 	byNamespace := map[string]float64{}
 	var order []string
