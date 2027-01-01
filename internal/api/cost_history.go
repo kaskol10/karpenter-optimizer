@@ -269,6 +269,7 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 	add(costhistory.Free, "", "", other.CostPerMonth, float64(other.Nodes))
 	add(costhistory.Unsplit, "", "", r.UnsplitPerMonth, 0)
 	rows = append(rows, priceRows(r, day, hours)...)
+	rows = append(rows, poolRows(r, day, hours)...)
 	if g := r.GPU; g != nil && g.GPUs > 0 && g.CostPerMonth > 0 {
 		rows = append(rows,
 			costhistory.Row{Day: day, Kind: costhistory.GPU, Name: costhistory.GPUMoney, Units: g.CostPerMonth / hoursPerMonth * hours},

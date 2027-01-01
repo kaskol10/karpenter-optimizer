@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, byNamespace, byWorkload, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, spendParts, unitsText, volumesNote } from '../lib/spend';
+import { PERIODS, byNamespace, byWorkload, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, volumesNote } from '../lib/spend';
 import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -196,7 +196,7 @@ export default function SpendPage() {
           {parts.length > 1 && (
             <div className="mb-2 mt-3 space-y-2">
               <Bill list={parts} total={data.cost} money={money} label="What the money went to" />
-              {data.freeShared && <p className="text-xs text-muted-foreground">Free room is shared over the whole cluster, day by day: which NodePool each workload was on is not recorded.</p>}
+              {data.freeShared && <p className="text-xs text-muted-foreground">{sharedNote(data)}</p>}
               {notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
             </div>
           )}

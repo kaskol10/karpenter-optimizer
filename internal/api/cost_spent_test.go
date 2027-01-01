@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -226,4 +227,47 @@ func TestShareFree(t *testing.T) {
 	if strings.Contains(b.String(), sharedRoom) {
 		t.Errorf("rows that are no cost: %s", b.String())
 	}
+}
+
+// Each pool is paid by what ran on it. An idle one with only a DaemonSet is
+// shared over the cluster, and so is a day that does not say the pools.
+func TestShareFreeByPool(t *testing.T) {
+	agent := costPod("system", "agent", 0.1, 1, nil)
+	agent.WorkloadType = daemonSet
+	batch, groups := costNode("batch", 730, costPod("shop", "report", 1, 10, nil), agent), costNode("", 730, costPod("shop", "web", 2, 20, nil))
+	groups.NodeGroup = "old/one"
+	idle := costNode("idle", 730, agent)
+	r := buildCosts([]TopologyNode{costNode("general", 730, costPod("shop", "web", 7.5, 75, nil)), batch, groups, idle}, nil)
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	rows := costRows(r, now, time.Hour)
+	old := slices.DeleteFunc(costRows(r, now.AddDate(0, 0, -1), time.Hour), func(r costhistory.Row) bool {
+		return r.Kind == costhistory.Room || r.Kind == costhistory.Held
+	})
+	get := func(rows []costhistory.Row) (*CostSpent, map[string]float64) {
+		s := buildSpent(shareFree(rows), spentFilter{}, now, lastDays(now, 7))
+		s.FreeShared = true
+		free := map[string]float64{}
+		for _, r := range s.Rows {
+			free[r.Name] = r.FreeCost
+		}
+		if want := 4.0 * s.RecordedHours; !near(s.Cost, want) || free["idle"] != 0 {
+			t.Errorf("cost %v, want %v: %+v", s.Cost, want, s.Rows)
+		}
+		return s, free
+	}
+	held := 0.75 + 0.1 + 0.01 + 0.2 + 0.01
+	s, free := get(rows)
+	for name, want := range map[string]float64{"web": 0.25 + 0.8 + 0.99*0.95/held, "report": 0.89 + 0.99*0.1/held, "agent": 0.99 * 0.02 / held} {
+		if !near(free[name], want) {
+			t.Errorf("%s pays %v of free room, want %v", name, free[name], want)
+		}
+	}
+	if text := spentText(s, "", "$", ""); !strings.Contains(text, "shared inside each NodePool") || strings.Contains(text, "Before 2030") {
+		t.Error(text)
+	}
+	if _, free = get(old); !near(free["web"], (4-held)*0.95/held) {
+		t.Errorf("web before the pools were recorded: %v", free)
+	}
+	s, _ = get(append(old, rows...))
+	wantAll(t, spentText(s, "", "$", ""), "Before 2030-01-07 all of it is")
 }

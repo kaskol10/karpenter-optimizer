@@ -116,6 +116,8 @@ type WorkloadCost struct {
 	// Keeps is the nodes that could go without this workload, on top of those
 	// that could go already (CostReport.Spare). nil when there are none, or it was not looked at.
 	Keeps *NodesToSpare `json:"keeps,omitempty"`
+	// heldIn is NodesPerMonth by poolKey, for the history.
+	heldIn map[string]float64
 }
 
 // NamespaceCost adds up the workloads of a namespace and its volumes that no
@@ -506,6 +508,10 @@ func buildCosts(nodes []TopologyNode, storage *StorageReport) *CostReport {
 			}
 			w.add(cost)
 			w.NodesPerMonth += cost.CostPerMonth
+			if w.heldIn == nil {
+				w.heldIn = map[string]float64{}
+			}
+			w.heldIn[poolKey(n.NodePool, n.NodeGroup)] += cost.CostPerMonth
 			if n.GPUCapacity > 0 {
 				w.GPUNodesPerMonth += cost.CostPerMonth
 			}
