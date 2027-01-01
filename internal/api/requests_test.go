@@ -273,11 +273,12 @@ func (f *fakeDayStore) Close() {}
 func readAll(t *testing.T, h *usageHistory, now time.Time) ([]*usage.ContainerDay, error) {
 	t.Helper()
 	for i := 0; i < 200; i++ {
-		days, _, err := h.get(now)
+		_, _, _ = h.get(now)
 		h.mu.Lock()
 		done := !h.running
 		h.mu.Unlock()
-		if done {
+		if done { // what get said may be from before the read that it started
+			days, _, err := h.get(now)
 			return days, err
 		}
 		time.Sleep(5 * time.Millisecond)

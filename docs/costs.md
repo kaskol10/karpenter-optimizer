@@ -53,6 +53,7 @@ Without them the days can only be filled as long as every node of that day is st
 | A namespace, over 7, 30 or 90 days, a month or a day | **Cluster → Spend** |
 | If that is more than in the 7 or 30 days before, or the month before, and because of what | the same page, once both periods were recorded |
 | Workloads by a regular expression, such as `^web\|worker$` or `shop/.*` | the search box on Spend. It looks at the name of the workload and at `namespace/name`, upper and lower case alike |
+| How much of what they held was really used in those days | the same page: a share for each, and the order "Most not used" |
 | Why: what they really use, what they could request, their volumes | the links on Spend once it is narrowed down. Workloads, Requests and Storage take the same regular expressions |
 | What a team cost in all, its part of the free room included | "Share the free room on nodes" on Spend |
 | A spreadsheet, with a line per day and workload | the CSV button on Spend |
@@ -72,6 +73,8 @@ Pods count under their workload: for the pod `web-7d9c5-x2x4z`, look for `web`. 
 | Volumes | Size × price of the type | The workloads that mount them, or the namespace when no pod does |
 | Load balancers | Price of an hour, without traffic | The Service or Ingress that asked for it. Ingresses that share an ALB pay the same part each |
 | Internet traffic | GB that a route answered × price of a GB | The HTTPRoute or Ingress. Only for the gateways below |
+
+**Really used**, on Spend, is the part of that cost that did something: CPU and memory used against what the pod holds, GPUs for the time they worked, and volumes as far as they are full. The use is measured, its price is estimated. Free room is not in it, as no workload holds it, and neither is what has no reading. Days before the install have the CPU and memory of those days, the volumes as full as at the install, and no use of GPUs. When the use of more than a tenth of it is not known, the page says of which amount the share is. The day of an upgrade from a version without it is left out.
 
 Prices are public list prices, so no cloud key is needed for the amounts.
 

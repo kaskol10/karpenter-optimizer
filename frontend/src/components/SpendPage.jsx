@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, beforeNote, byNamespace, byWorkload, changeText, filledNote, goneText, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, volumesNote, withBefore } from '../lib/spend';
+import { PERIODS, beforeNote, byNamespace, bySort, byWorkload, changeText, filledNote, goneText, headline, highest, keptNote, lateNotes, monthsKept, notUsed, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, usedNote, usedShare, volumesNote, withBefore } from '../lib/spend';
 import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -93,6 +93,7 @@ export default function SpendPage({ onOpenPath }) {
   const [namespace, setNamespace] = useUrlParam('namespace');
   const [find, setFind] = useUrlParam('find');
   const [by, setBy] = useUrlParam('by', '', ['namespace', 'workload']);
+  const [sort, setSort] = useUrlParam('sort', '', ['idle']);
   const [sharing, setSharing] = useUrlParam('share', '', ['free']);
   const [data, setData] = useState(null);
   const [chart, setChart] = useState(null); // the days of the period, also while one of them is chosen
@@ -145,8 +146,11 @@ export default function SpendPage({ onOpenPath }) {
   const money = (v) => formatCurrency(v, data.currency);
   const narrowed = Boolean(namespace || wanted);
   const group = by || (narrowed ? 'workload' : 'namespace');
-  const { rows, gone } = withBefore(group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows), data, group === 'namespace');
+  const { rows: groups, gone } = withBefore(group === 'namespace' ? byNamespace(data.rows) : byWorkload(data.rows), data, group === 'namespace');
   const parts = spendParts(data.rows);
+  const used = usedNote(data, money);
+  const idle = sort === 'idle' && Boolean(used);
+  const rows = bySort(groups, idle ? 'idle' : '');
   const max = Math.max(...rows.map((r) => r.cost), 0.0001);
   const months = monthsKept(data, month);
   const notes = [volumesNote(data), ...lateNotes(data, parts)].filter(Boolean);
@@ -206,7 +210,10 @@ export default function SpendPage({ onOpenPath }) {
         <CardHeader className="pb-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-lg">What it went to</CardTitle>
-            <Choice label="Add up by" options={[{ id: 'namespace', label: 'Namespace' }, { id: 'workload', label: 'Workload' }]} value={group} onChange={setBy} />
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {used && <Choice label="Order" options={[{ id: '', label: 'Costs the most' }, { id: 'idle', label: 'Most not used' }]} value={idle ? 'idle' : ''} onChange={setSort} />}
+              <Choice label="Add up by" options={[{ id: 'namespace', label: 'Namespace' }, { id: 'workload', label: 'Workload' }]} value={group} onChange={setBy} />
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -215,6 +222,12 @@ export default function SpendPage({ onOpenPath }) {
               <Bill list={parts} total={data.cost} money={money} label="What the money went to" />
               {data.freeShared && <p className="text-xs text-muted-foreground">{sharedNote(data)}</p>}
               {notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
+            </div>
+          )}
+          {used && (
+            <div className="mb-2 mt-3">
+              <p className="text-sm">{used}</p>
+              <p className="text-xs text-muted-foreground">Used is measured: CPU and memory against what was requested, GPUs for the time they worked, volumes as far as they are full. Its price is estimated.</p>
             </div>
           )}
           {narrowed && rows.length > 0 && <Onward namespace={namespace} find={wanted} onOpenPath={onOpenPath} />}
@@ -229,9 +242,9 @@ export default function SpendPage({ onOpenPath }) {
                       : r.name}
                   </p>
                   <p className="break-words text-xs text-muted-foreground">
-                    {group === 'namespace'
-                      ? r.workloads > 0 && `${r.workloads} ${r.workloads === 1 ? 'workload' : 'workloads'}`
-                      : [r.namespace, unitsText(r)].filter(Boolean).join(', ')}
+                    {[...(group === 'namespace'
+                      ? [r.workloads > 0 && `${r.workloads} ${r.workloads === 1 ? 'workload' : 'workloads'}`]
+                      : [r.namespace, unitsText(r)]), usedShare(r, money), idle && `${money(notUsed(r))} not used`].filter(Boolean).join(', ')}
                   </p>
                   {partsText(r.parts, money) && <p className="break-words text-xs text-muted-foreground">{partsText(r.parts, money)}</p>}
                 </div>

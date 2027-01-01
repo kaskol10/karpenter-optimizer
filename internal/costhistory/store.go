@@ -50,6 +50,12 @@ const (
 	// a Room without a name too. DaemonSets have no Held. Older days have none.
 	Room = "room"
 	Held = "held"
+	// Used is the part of the cost of a workload that it really used, and
+	// Unmeasured the part that nothing says it of: Units are the money. It is in
+	// Workload already, so Cost is 0. A day that has them has a Used without a
+	// name too, with the hours they stand for. Older days have none.
+	Used       = "used"
+	Unmeasured = "unmeasured"
 	// Filled says that the day was worked out later, from what Prometheus kept
 	// and today's prices, and not recorded: Units are its hours.
 	Filled = "filled"
