@@ -365,7 +365,7 @@ func paceText(b *strings.Builder, r *CostReport, money func(float64) string) {
 	newNodes := r.NewNodesPerMonth
 	if p := r.GPUPace; p != nil {
 		newNodes -= p.NewPerMonth
-		total := money(r.CostPerMonth - p.NowPerMonth + p.CostPerMonth)
+		total := money(r.atPace())
 		if p.NowPerMonth == 0 {
 			fmt.Fprintf(b, "No GPU node runs now, so none is counted. At the hours they ran in the last %d days (measured) they cost %s a month, %s in all.\n", p.Days, money(p.CostPerMonth), total)
 		} else {

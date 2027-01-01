@@ -39,6 +39,13 @@ describe('SavingsPage', () => {
     expect(screen.getByText('10% of the cost')).toBeInTheDocument();
   });
 
+  test('a saving on GPUs is a share of the cost at the same hours', async () => {
+    axios.get.mockResolvedValue({ data: { ...data, paceCostPerMonth: 750, recorded: { from: '2030-01-01', to: '2030-01-03', days: 3, costPerMonth: 600 } } });
+    render(<SavingsPage />);
+    expect(await screen.findByText(/The cluster costs about \$750.00 a month with its GPU nodes at the hours they ran in the last 7 days\. What each one/)).toBeInTheDocument();
+    expect(screen.getByText('93% of the cost')).toBeInTheDocument();
+  });
+
   test('says what is still coming, what is missing, and when there is nothing', async () => {
     axios.get.mockResolvedValue({ data: { ...data, savings: [data.savings[1]], pending: ['cheaper nodes'], missing: ['requests that fit'] } });
     const { unmount } = render(<SavingsPage />);

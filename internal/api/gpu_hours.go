@@ -136,6 +136,15 @@ func gpuPace(hours []usage.GPUHour, perHour float64, gpu *GPUCost, now time.Time
 	return p
 }
 
+// atPace is a month of the cluster with its GPU nodes at the hours they ran in
+// the last days, at today's prices; 0 when that is not far from CostPerMonth.
+func (r *CostReport) atPace() float64 {
+	if r.GPUPace == nil {
+		return 0
+	}
+	return r.CostPerMonth - r.GPUPace.NowPerMonth + r.GPUPace.CostPerMonth
+}
+
 // getGPUHours godoc
 // @Summary      How much the GPUs worked, by hour
 // @Description  Each hour of the last 7 days in which there were GPU nodes: how many GPUs, and how much of the hour they were running anything (DCGM exporter, Prometheus). quiet is the stretches of the day in which no GPU worked on any day, with what they cost in a month (estimated).

@@ -182,6 +182,12 @@ func TestAllSavingsText(t *testing.T) {
 	wantAll(t, allSavingsText(&AllSavings{}, "$", noLink), "No saving found.")
 	r.CostPerMonth, r.Recorded = 200, &CostPeriod{From: "2030-01-01", To: "2030-01-01", Days: 1, CostPerMonth: 3000}
 	wantAll(t, allSavingsText(r, "$", noLink), "They are for the nodes of now, $200 a month. The cluster really ran at $3,000 a month over the 1 whole day recorded")
+	gpu := &CostReport{CostSplit: CostSplit{CostPerMonth: 1000}, GPUPace: &GPUPace{Days: 7, CostPerMonth: 450, NowPerMonth: 900}}
+	if gpu.atPace() != 550 || (&CostReport{}).atPace() != 0 {
+		t.Errorf("at the hours of the GPU nodes: %v", gpu.atPace())
+	}
+	r.PaceCostPerMonth = gpu.atPace()
+	wantAll(t, allSavingsText(r, "$", noLink), "in the last 7 days, the cluster costs $550 a month at today's prices. They are for the nodes of now")
 }
 
 func TestGetAllSavings(t *testing.T) {
