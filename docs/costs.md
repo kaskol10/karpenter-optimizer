@@ -54,7 +54,7 @@ Without them the days can only be filled as long as every node of that day is st
 | If that is more than in the 7 or 30 days before, or the month before, and because of what | the same page, once both periods were recorded |
 | Workloads by a regular expression, such as `^web\|worker$` or `shop/.*` | the search box on Spend. It looks at the name of the workload and at `namespace/name`, upper and lower case alike |
 | How much of what they held was really used in those days | the same page: a share for each, and the order "Most not used" |
-| Why: what they really use, what they could request, their volumes | the links on Spend once it is narrowed down. Workloads, Requests and Storage take the same regular expressions |
+| Why: what they really use, what they could request, the nodes they run on, their volumes | the links on Spend once it is narrowed down. Workloads, Requests, Nodes, Topology and Storage take the same regular expressions |
 | What a team cost in all, its part of the free room included | "Share the free room on nodes" on Spend |
 | A spreadsheet, with a line per day and workload | the CSV button on Spend |
 | The same from a script | `GET /api/v1/costs/spent?days=30&namespace=shop&find=worker&share=free&format=csv` |

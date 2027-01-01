@@ -3,6 +3,7 @@ import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { SimpleSelect } from '../ui/simple-select';
+import { FIND_HINT } from '../../lib/find';
 
 // TopologyFilters is the Filters card: metric and pod toggles (only on the
 // node level, where they do something), and the NodePool / zone / node / pod filters (all URL-backed in TopologyView).
@@ -83,30 +84,36 @@ export function TopologyFilters({
             />
           </div>
           <div>
-            <label className="text-xs text-muted-foreground">Node name contains</label>
+            <label className="text-xs text-muted-foreground">Node name</label>
             <Input
               className="mt-1"
               value={nodeNameFilter}
               onChange={(e) => setNodeNameFilter(e.target.value)}
-              placeholder="filter"
+              placeholder="part of a name"
+              aria-label="Node name"
+              title={FIND_HINT}
             />
           </div>
           <div>
-            <label className="text-xs text-muted-foreground">Pod namespace contains</label>
+            <label className="text-xs text-muted-foreground">Pod namespace</label>
             <Input
               className="mt-1"
               value={podNsFilter}
               onChange={(e) => setPodNsFilter(e.target.value)}
-              placeholder="e.g. prod"
+              placeholder="e.g. ^shop|^api$"
+              aria-label="Pod namespace"
+              title={FIND_HINT}
             />
           </div>
           <div>
-            <label className="text-xs text-muted-foreground">Pod name contains</label>
+            <label className="text-xs text-muted-foreground">Workload or pod</label>
             <Input
               className="mt-1"
               value={podNameFilter}
               onChange={(e) => setPodNameFilter(e.target.value)}
-              placeholder="filter"
+              placeholder="e.g. ^web|worker$"
+              aria-label="Workload or pod"
+              title={FIND_HINT}
             />
           </div>
         </div>

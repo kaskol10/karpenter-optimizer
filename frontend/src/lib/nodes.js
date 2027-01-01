@@ -1,5 +1,6 @@
 // Helpers for the Nodes page: the nodes of GET /topology, with what their pods
 // request and really use.
+import { finder } from './find';
 import { amount } from './workloads';
 
 const HOURS_PER_MONTH = 730;
@@ -63,17 +64,30 @@ export const SORTS = [
 
 const podKey = (p) => `${p.namespace}/${p.name}`;
 
-// matchingPods is the pods of a node whose name has the text.
+// matchingPods is the pods of a node that a search finds, by their name or that
+// of their workload, with the namespace or without.
 export function matchingPods(node, text) {
-  const t = text.trim().toLowerCase();
-  return t ? node.pods.filter((p) => podKey(p).toLowerCase().includes(t)).map(podKey) : [];
+  if (!text.trim()) return [];
+  const found = finder(text);
+  return node.pods.filter((p) => found(p.name, podKey(p), p.workloadName, p.workloadName && `${p.namespace}/${p.workloadName}`));
 }
 
 function matches(node, text) {
-  const t = text.trim().toLowerCase();
-  return !t
-    || [node.name, node.instanceType, node.nodePool, node.nodeGroup, node.zone, node.capacityType, node.architecture].some((v) => (v || '').toLowerCase().includes(t))
-    || matchingPods(node, t).length > 0;
+  return finder(text)(node.name, node.instanceType, node.nodePool, node.nodeGroup, node.zone, node.capacityType, node.architecture) || matchingPods(node, text).length > 0;
+}
+
+// podsCost is what pods hold of their nodes in a month; null when one has no price.
+export const podsCost = (pods) => (pods.length > 0 && pods.every((p) => p.costPerMonth != null) ? pods.reduce((sum, p) => sum + p.costPerMonth, 0) : null);
+
+// whereText says where the pods that a search finds run, and what they hold
+// there. '' when it finds none.
+export function whereText(nodes, text, money) {
+  const on = nodes.map((n) => matchingPods(n, text)).filter((pods) => pods.length > 0);
+  const pods = on.flat();
+  if (pods.length === 0) return '';
+  const cost = podsCost(pods);
+  const one = pods.length === 1;
+  return `${one ? '1 pod matches and runs' : `${pods.length} pods match and run`} on ${on.length} of ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}${cost === null ? '' : `, where ${one ? 'it holds' : 'they hold'} ${money(cost)} a month`}.`;
 }
 
 // poolLabel names the NodePool of a node or, without Karpenter, the provider's

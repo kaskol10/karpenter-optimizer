@@ -56,7 +56,8 @@ describe('NodesPage', () => {
     render(<NodesPage />);
     await userEvent.type(await screen.findByRole('searchbox'), 'web-b');
     expect(screen.getByText('1 of 4 nodes')).toBeInTheDocument();
-    expect(screen.getByText('Runs shop/web-b')).toBeInTheDocument();
+    expect(screen.getByText(/^1 pod matches and runs on 1 of 4 nodes/)).toBeInTheDocument();
+    expect(screen.getByText('shop/web-b').parentElement).toHaveTextContent(/^Runs shop\/web-b/);
     expect(screen.queryByText(/All on-demand/)).not.toBeInTheDocument(); // it is about the whole pool
     await userEvent.click(screen.getByRole('button', { name: '1 pod' }));
     expect(screen.getByRole('list', { name: 'Pods on b' })).toHaveTextContent('shop/web-b0.25 of 1 CPU, 1 of 2 GiB');
