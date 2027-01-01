@@ -235,7 +235,7 @@ func splitCostRows(r *CostReport, now time.Time, d time.Duration) []costhistory.
 func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 	day := now.UTC().Format(costhistory.DayLayout)
 	hours := d.Hours()
-	rows := []costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: hours}, {Day: day, Kind: costhistory.Storage}}
+	rows := []costhistory.Row{{Day: day, Kind: costhistory.Hours, Units: hours}, {Day: day, Kind: costhistory.Storage}, {Day: day, Kind: costhistory.Used, Units: hours}}
 	add := func(kind, namespace, name string, perMonth, units float64) {
 		if perMonth > 0 {
 			rows = append(rows, costhistory.Row{Day: day, Kind: kind, Namespace: namespace, Name: name, Cost: perMonth / hoursPerMonth * hours, Units: units * hours})
@@ -248,6 +248,7 @@ func costRows(r *CostReport, now time.Time, d time.Duration) []costhistory.Row {
 				rows = append(rows, costhistory.Row{Day: day, Kind: costhistory.Storage, Namespace: ns.Name, Name: w.Name, Units: w.StoragePerMonth / hoursPerMonth * hours})
 			}
 		}
+		rows = append(rows, usedRows(ns, day, hours)...)
 		add(costhistory.Volumes, ns.Name, "", ns.UnusedVolumesPerMonth, float64(ns.UnusedVolumes))
 	}
 	for _, b := range r.LoadBalancers {

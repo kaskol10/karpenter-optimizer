@@ -39,6 +39,34 @@ describe('SpendPage', () => {
     expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01under 1%');
   });
 
+  test('how much of what was held was really used, and who used the least', async () => {
+    const rows = [
+      { kind: 'workload', namespace: 'shop', name: 'web', cost: 10, units: 2, usedCost: 8, measuredCost: 10 },
+      { kind: 'workload', namespace: 'shop', name: 'cron', cost: 1, units: 1 },
+      { kind: 'workload', namespace: 'search', name: 'index', cost: 6, units: 1, usedCost: 0, measuredCost: 5 },
+      { kind: 'free', name: 'general', cost: 4, units: 1 },
+    ];
+    axios.get.mockResolvedValue({ data: { ...data, rows, usedFrom: '2026-01-07' } });
+    render(<SpendPage />);
+    expect(await screen.findByText('Workloads really used 53% of the $15.00 they held with a known use: $7.00 of it did nothing. Of the other $2.00 it is not known. That is of the days from Jan 7 on.')).toBeInTheDocument();
+    expect(items()[0]).toContain('shop2 workloads, 80% really used$11.00');
+    expect(items()[2]).toMatch(/^Free room, general\$4/);
+    await userEvent.click(screen.getByRole('button', { name: 'Most not used' }));
+    expect(items()).toHaveLength(2);
+    expect(items()[0]).toContain('search1 workload, 0% really used of the $5.00 with a known use, $5.00 not used');
+    await userEvent.click(screen.getByRole('button', { name: 'Workload' }));
+    expect(items().map((t) => t.slice(0, 3))).toEqual(['ind', 'web']);
+  });
+
+  test('without a recorded use nothing is said about it', async () => {
+    window.history.replaceState(null, '', '/cluster/spend?sort=idle');
+    axios.get.mockResolvedValue({ data });
+    render(<SpendPage />);
+    await screen.findByText('$21.00 from Jan 5 to Jan 7');
+    expect(screen.queryByText(/really used/)).not.toBeInTheDocument();
+    expect(items()).toHaveLength(3);
+  });
+
   test('from a cost to why, with the same workloads', async () => {
     axios.get.mockResolvedValue({ data });
     const onOpenPath = vi.fn();

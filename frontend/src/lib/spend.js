@@ -68,6 +68,40 @@ export function volumesNote(data) {
   return data.volumesFrom > first.day ? `Before ${range({ from: data.volumesFrom, to: data.volumesFrom })}, volumes in use are counted with the nodes.` : '';
 }
 
+// WELL_KNOWN is from which part of what was held a share of it speaks for all.
+// Under it the amount it is of is said too: the disk of a model on a GPU nobody
+// measures would speak for the GPU.
+const WELL_KNOWN = 0.9;
+const shareUsed = (r) => (r.usedCost > 0 ? share(r.usedCost, r.measuredCost) : '0%');
+
+// usedShare is how much of what it held was really used, when that is known.
+export function usedShare(r, money) {
+  if (!(r.measuredCost > 0)) return '';
+  return `${shareUsed(r)} really used${r.measuredCost < r.heldCost * WELL_KNOWN ? ` of the ${money(r.measuredCost)} with a known use` : ''}`;
+}
+
+// useOf is what a workload held, without shared free room, and how much of that
+// has a known use.
+const useOf = ({ kind, cost, freeCost = 0, usedCost = 0, measuredCost = 0 }) => (kind === 'workload' ? { heldCost: cost - freeCost, usedCost, measuredCost } : { heldCost: 0, usedCost: 0, measuredCost: 0 });
+const addUse = (a, b) => ({ heldCost: (a.heldCost || 0) + b.heldCost, usedCost: (a.usedCost || 0) + b.usedCost, measuredCost: (a.measuredCost || 0) + b.measuredCost });
+
+// notUsed is the money of what was held, and measured, and not used.
+export const notUsed = ({ usedCost = 0, measuredCost = 0 }) => Math.max(measuredCost - usedCost, 0);
+
+// usedNote says how much of what workloads held they really used; usedText in
+// internal/api/spent_used.go.
+export function usedNote(data, money) {
+  const all = data.rows.map(useOf).reduce(addUse, {});
+  if (!(all.measuredCost > 0)) return '';
+  const part = all.measuredCost < all.heldCost * WELL_KNOWN;
+  const first = data.days.find((d) => d.hours > 0);
+  const since = first && data.usedFrom > first.day ? ` That is of the days from ${range({ from: data.usedFrom, to: data.usedFrom })} on.` : '';
+  return `Workloads really used ${shareUsed(all)} of ${part ? `the ${money(all.measuredCost)} they held with a known use` : 'what they held'}: ${money(notUsed(all))} of it did nothing.${part ? ` Of the other ${money(all.heldCost - all.measuredCost)} it is not known.` : ''}${since}`;
+}
+
+// bySort orders the groups: by cost, as they come, or by what was not used.
+export const bySort = (rows, sort) => (sort === 'idle' ? rows.filter((r) => notUsed(r) > 0).sort((a, b) => notUsed(b) - notUsed(a)) : rows);
+
 // sharedNote says how the free room was shared.
 export function sharedNote(data) {
   if (!data.poolsFrom) return 'Free room is shared over the whole cluster, day by day: which NodePool each workload was on is not recorded.';
@@ -143,6 +177,7 @@ export function byNamespace(rows) {
     const g = groups.get(key);
     g.cost += r.cost;
     g.parts = addParts(g.parts, partsOf(r));
+    Object.assign(g, addUse(g, useOf(r)));
     if (r.before !== undefined) {
       g.now = (g.now || 0) + r.cost;
       g.before = (g.before || 0) + r.before;
@@ -153,7 +188,7 @@ export function byNamespace(rows) {
 }
 
 // byWorkload keeps the rows, with a name for each.
-export const byWorkload = (rows) => rows.map((r) => ({ ...r, now: r.before === undefined ? undefined : r.cost, key: `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: moveName(r), parts: partsOf(r) }));
+export const byWorkload = (rows) => rows.map((r) => ({ ...r, ...useOf(r), now: r.before === undefined ? undefined : r.cost, key: `${r.kind}/${r.namespace || ''}/${r.name || ''}`, name: moveName(r), parts: partsOf(r) }));
 
 export const share = (part, whole) => {
   const p = (part / whole) * 100;

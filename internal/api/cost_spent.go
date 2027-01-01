@@ -53,6 +53,11 @@ type SpentRow struct {
 	// FreeCost is the part of Cost, of a workload, that is its share of the free
 	// room on nodes. Only when that was asked for.
 	FreeCost float64 `json:"freeCost,omitempty"`
+	// UsedCost is what a workload really used of MeasuredCost: what it held, free
+	// room not included, on the days that say it (usedFrom) and where its use was
+	// measured. Both are 0 when that is not known.
+	UsedCost     float64 `json:"usedCost,omitempty"`
+	MeasuredCost float64 `json:"measuredCost,omitempty"`
 	// Before is what it cost in the period before, for as many hours; 0 when it
 	// was not there. nil when that is not compared.
 	Before *float64 `json:"before,omitempty"`
@@ -83,6 +88,9 @@ type CostSpent struct {
 	// workload was, empty when none does. Free room is shared inside them from
 	// then on, and over the whole cluster before.
 	PoolsFrom string `json:"poolsFrom,omitempty"`
+	// UsedFrom is the first day that says how much of what workloads held they
+	// really used, empty when none does.
+	UsedFrom string `json:"usedFrom,omitempty"`
 	// LateFrom is the first day with a cost of load balancers (balancers) or
 	// internet traffic (internet) in the cluster, when other costs are there
 	// before it: those days have none, because it was not recorded or not there.
@@ -136,7 +144,7 @@ func (f spentFilter) has(r costhistory.Row) bool {
 
 func isCost(r costhistory.Row) bool {
 	switch r.Kind {
-	case sharedRoom, costhistory.Hours, costhistory.GPU, costhistory.Storage, costhistory.Price, costhistory.Priced, costhistory.Room, costhistory.Held, costhistory.Filled:
+	case sharedRoom, costhistory.Hours, costhistory.GPU, costhistory.Storage, costhistory.Price, costhistory.Priced, costhistory.Room, costhistory.Held, costhistory.Used, costhistory.Unmeasured, costhistory.Filled:
 		return false
 	}
 	return true
@@ -202,6 +210,7 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 		at[s.Days[i].Day] = &s.Days[i]
 	}
 	by := map[moveKey]*SpentRow{}
+	use := useOf(rows)
 	volumes, shared := map[moveKey]float64{}, map[moveKey]float64{}
 	namespaces, late := map[string]bool{}, map[string]string{}
 	for _, r := range rows {
@@ -224,6 +233,9 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 		}
 		if r.Kind == costhistory.Room && (s.PoolsFrom == "" || r.Day < s.PoolsFrom) {
 			s.PoolsFrom = r.Day
+		}
+		if r.Kind == costhistory.Used && use.days[r.Day] && (s.UsedFrom == "" || r.Day < s.UsedFrom) {
+			s.UsedFrom = r.Day
 		}
 		if r.Kind == sharedRoom {
 			shared[moveKey{costhistory.Workload, r.Namespace, r.Name}] += r.Units
@@ -248,6 +260,10 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 			by[k] = &SpentRow{Kind: r.Kind, Namespace: r.Namespace, Name: r.Name}
 		}
 		by[k].Cost += r.Cost
+		if measured, used := use.of(r); measured > 0 {
+			by[k].MeasuredCost += measured
+			by[k].UsedCost += used
+		}
 		by[k].Units += r.Units
 	}
 	for _, d := range s.Days {
@@ -365,7 +381,8 @@ func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, p s
 // any way. recorded_hours is of the whole day. volumes_cost is the part of cost
 // for the volumes that a workload mounts, empty when that was not recorded, and
 // free_cost the part for free room, empty when that is not shared. source is
-// prometheus for a day that was worked out later.
+// prometheus for a day that was worked out later. used_cost is what a workload
+// really used of measured_cost, both empty when that is not known.
 func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row, f spentFilter, currency string) error {
 	filled := map[string]bool{}
 	hours, volumes, shared := map[string]float64{}, map[costhistory.Row]float64{}, map[costhistory.Row]float64{}
@@ -381,8 +398,9 @@ func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row,
 			shared[costhistory.Row{Day: r.Day, Namespace: r.Namespace, Name: r.Name}] += r.Units
 		}
 	}
+	use := useOf(rows)
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost", "free_cost", "source"})
+	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost", "free_cost", "source", "measured_cost", "used_cost"})
 	number := func(v float64, digits int) string { return strconv.FormatFloat(v, 'f', digits, 64) }
 	for _, r := range rows {
 		if !isCost(r) || !f.has(r) {
@@ -400,11 +418,15 @@ func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row,
 		} else if h > 0 {
 			units = number(r.Units/h, 2)
 		}
+		measured, used := "", ""
+		if m, u := use.of(r); m > 0 {
+			measured, used = number(m, 6), number(u, 6)
+		}
 		source := "recorded"
 		if filled[r.Day] {
 			source = "prometheus"
 		}
-		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, units, number(math.Min(hours[r.Day], 24), 1), mounted, room, source})
+		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, units, number(math.Min(hours[r.Day], 24), 1), mounted, room, source, measured, used})
 	}
 	out.Flush()
 	return out.Error()
@@ -557,7 +579,8 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	if s.FreeShared {
 		b.WriteString("The free room on nodes is in the amounts below, " + s.sharedText() + "\n")
 	}
-	byNamespace := map[string]float64{}
+	b.WriteString(s.usedText(money))
+	byNamespace, usedIn := map[string]float64{}, map[string]*spentKnown{}
 	var order []string
 	for _, r := range s.Rows {
 		if r.Namespace == "" {
@@ -565,8 +588,10 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 		}
 		if _, ok := byNamespace[r.Namespace]; !ok {
 			order = append(order, r.Namespace)
+			usedIn[r.Namespace] = &spentKnown{}
 		}
 		byNamespace[r.Namespace] += r.Cost
+		usedIn[r.Namespace].add(r)
 	}
 	if len(order) > 1 {
 		sort.SliceStable(order, func(i, j int) bool { return byNamespace[order[i]] > byNamespace[order[j]] })
@@ -576,7 +601,7 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 				fmt.Fprintf(&b, "...and %s more\n", count(len(order)-i, "namespace"))
 				break
 			}
-			fmt.Fprintf(&b, "- %s: %s\n", ns, money(byNamespace[ns]))
+			fmt.Fprintf(&b, "- %s: %s%s\n", ns, money(byNamespace[ns]), usedIn[ns].part(money))
 		}
 	}
 	if len(s.Rows) > 0 {
@@ -587,7 +612,9 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 			fmt.Fprintf(&b, "...and %d more\n", len(s.Rows)-i)
 			break
 		}
-		fmt.Fprintf(&b, "- %s: %s\n", spentName(r), money(r.Cost))
+		var known spentKnown
+		known.add(r)
+		fmt.Fprintf(&b, "- %s: %s%s\n", spentName(r), money(r.Cost), known.part(money))
 	}
 	fmt.Fprintf(&b, "Estimated from list and Spot prices at the hours each one was there. It is not the bill: discounts, traffic between zones, snapshots and the control plane are not in it. See it: %s\n", path)
 	return b.String()

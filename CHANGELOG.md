@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **How much of it was really used, over days and not only now**: Spend said what a namespace or a workload cost over 7 or 30 days, but not how much of that did something; Costs says it, but only for now. The cost history now keeps what each workload really used each day, and Spend shows it for the whole, and for each namespace and workload, also with a filter on, and can order them by the money that was not used. For a new installation the days that Prometheus still has are worked out too. `usedCost`, `measuredCost` and `usedFrom` of `GET /api/v1/costs/spent`, the last two columns of the CSV, and `explain_costs` over MCP. The history takes about 600 bytes per workload and day, where it took 400.
 - **Whose free room it was, without Karpenter too**: on nodes that no NodePool made, Costs and Spend had the free room of the last days in one box, "no NodePool", so it did not say if the money went to idle GPU nodes or to the small ones. It is now by node group of the provider (EKS, GKE, AKS, Scaleway), as the free room of now was already, also in the CSV and in `explain_costs` over MCP. The history has this since 0.0.52, and for the days worked out from Prometheus; what is older stays in one line.
 
 ### Fixed

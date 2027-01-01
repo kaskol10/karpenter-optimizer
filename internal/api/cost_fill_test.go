@@ -101,6 +101,14 @@ func TestFillCosts(t *testing.T) {
 		t.Errorf("units = %v", units)
 	}
 
+	// Only report has a reading: it used the quarter of memory it held, no CPU.
+	if use := sum["used/report"]; use != 0 {
+		t.Errorf("the use counts as a cost: %v", use)
+	}
+	if !near(units["used/report"], 24*(2.0/8)/2/2) || !near(units["unmeasured/web"], 15) || units["used/web"] != 0 {
+		t.Errorf("use = %v", units)
+	}
+
 	// The answers say it, and that they were not recorded.
 	period := lastDays(now, 4)
 	all, _ := s.spentRows(period)

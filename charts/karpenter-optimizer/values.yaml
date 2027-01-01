@@ -267,8 +267,8 @@ database:
 # How long the cost per day is kept, behind the Spend page and "What changed" on
 # the Costs page. As in Prometheus: by time, by size, or whichever is first. The
 # oldest days are deleted for good, never today. The size counts the rows and
-# their index, about 400 bytes per workload and day: 1000 workloads for a year are
-# about 150 MB. On disk Postgres can take two or three times that.
+# their index, about 600 bytes per workload and day: 1000 workloads for a year are
+# about 220 MB. On disk Postgres can take two or three times that.
 costHistory:
   # 4d, 2w, 1y
   retention: 400d
