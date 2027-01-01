@@ -48,6 +48,11 @@ type Saving struct {
 type AllSavings struct {
 	Savings      []Saving `json:"savings"`
 	CostPerMonth float64  `json:"costPerMonth"` // of the cluster; 0 when not known
+	// PaceCostPerMonth is the same with the GPU nodes at the hours they ran in
+	// the last 7 days, when that is far from it. The savings on GPUs are for those
+	// hours and at today's prices too, so they are a part of this amount; Recorded
+	// can be for fewer days and at older prices.
+	PaceCostPerMonth float64 `json:"paceCostPerMonth,omitempty"`
 	// Recorded is what the last whole days really cost, when that is something
 	// else than the cluster of now.
 	Recorded *CostPeriod `json:"recorded,omitempty"`
@@ -180,7 +185,7 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 
 	r := &AllSavings{Savings: listSavings(in), Currency: recommender.Currency(s.config), Pending: pending, Missing: missing, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	if in.costs != nil {
-		r.CostPerMonth = in.costs.CostPerMonth
+		r.CostPerMonth, r.PaceCostPerMonth = in.costs.CostPerMonth, in.costs.atPace()
 		if in.costs.ranOtherwise() {
 			p := *in.costs.Recorded
 			p.Holders = nil // /costs has them
@@ -620,8 +625,14 @@ func allSavingsText(r *AllSavings, symbol string, link func(string) string) stri
 	} else {
 		b.WriteString("Ways to pay less, the largest first. Estimated, and they overlap: do not add them up.\n")
 	}
+	if r.PaceCostPerMonth > 0 {
+		fmt.Fprintf(&b, "With the GPU nodes at the hours they ran in the last %d days, the cluster costs %s%s a month at today's prices. ", usage.GPUHourDays, symbol, whole(r.PaceCostPerMonth))
+	}
 	if p := r.Recorded; p != nil {
-		fmt.Fprintf(&b, "They are for the nodes of now, %s%s a month. The cluster really ran at %s%s a month over the %s recorded from %s to %s: nodes that are away now can have savings of their own.\n", symbol, whole(r.CostPerMonth), symbol, whole(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
+		fmt.Fprintf(&b, "They are for the nodes of now, %s%s a month. The cluster really ran at %s%s a month over the %s recorded from %s to %s: nodes that are away now can have savings of their own.", symbol, whole(r.CostPerMonth), symbol, whole(p.CostPerMonth), count(p.Days, "whole day"), p.From, p.To)
+	}
+	if r.PaceCostPerMonth > 0 || r.Recorded != nil {
+		b.WriteString("\n")
 	}
 	for i, x := range r.Savings {
 		upTo := ""
