@@ -7,7 +7,7 @@ import { SkeletonRows } from './ui/skeleton';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
 import { longDay, shortDay } from '../lib/costHistory';
-import { PERIODS, byNamespace, byWorkload, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, volumesNote } from '../lib/spend';
+import { PERIODS, byNamespace, byWorkload, filledNote, headline, highest, keptNote, lateNotes, monthsKept, partsText, periodsKept, recordedNote, share, shareNote, sharedNote, spendParts, unitsText, volumesNote } from '../lib/spend';
 import { Bill, FILL, grow } from './CostBill';
 import { useUrlParam } from '../hooks/useUrlParam';
 import { cn } from '../lib/utils';
@@ -46,12 +46,12 @@ function DayBars({ days, money, chosen, onChoose }) {
       <ul className="flex h-32 items-end gap-0.5" aria-label="Cost per day">
         {days.map((d) => {
           const missing = d.hours <= 0;
-          const label = `${longDay(d.day)}: ${missing ? 'not recorded' : `${money(d.cost)}${d.hours < 23 ? `, ${Math.round(d.hours)} hours recorded` : ''}`}`;
+          const label = `${longDay(d.day)}: ${missing ? 'not recorded' : `${money(d.cost)}${d.hours < 23 ? `, ${Math.round(d.hours)} hours recorded` : ''}${d.filled ? ', worked out from Prometheus' : ''}`}`;
           return (
             <li key={d.day} className="h-full min-w-0 flex-1">
               <button type="button" title={label} aria-label={label} aria-pressed={d.day === chosen} disabled={missing} onClick={() => onChoose(d.day === chosen ? '' : d.day)}
                 className={cn('flex h-full w-full items-end', !missing && 'hover:bg-muted', chosen && d.day !== chosen && 'opacity-40')}>
-                <span className={cn('w-full rounded-t-sm', missing ? 'border-b border-dashed border-muted-foreground/50' : d.hours < 23 ? 'bg-primary/50' : 'bg-primary')}
+                <span className={cn('w-full rounded-t-sm', missing ? 'border-b border-dashed border-muted-foreground/50' : d.filled ? 'border border-b-0 border-primary bg-primary/20' : d.hours < 23 ? 'bg-primary/50' : 'bg-primary')}
                   style={{ height: missing || !(top > 0) ? 1 : `${Math.max((d.cost / top) * 100, 1)}%` }} />
               </button>
             </li>
@@ -63,7 +63,7 @@ function DayBars({ days, money, chosen, onChoose }) {
         {days.length > 1 && <span>{shortDay(days[days.length - 1].day)}</span>}
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        {highest(days, money)} {days.some((d) => d.hours > 0 && d.hours < 23) && 'Lighter: recorded for part of the day.'} Select a day to see what it went to.
+        {highest(days, money)} {days.some((d) => d.filled) && 'Outlined: worked out from Prometheus, not recorded.'} {days.some((d) => !d.filled && d.hours > 0 && d.hours < 23) && 'Lighter: recorded for part of the day.'} Select a day to see what it went to.
       </p>
     </div>
   );
@@ -178,6 +178,7 @@ export default function SpendPage() {
             A regular expression for the name of the workload, or namespace/name. Pods count under their workload: to find the pod web-7d9c5-x2x4z, look for web.
           </p>
           {recordedNote(data) && <p className="text-sm text-amber-800 dark:text-amber-300">{recordedNote(data)}</p>}
+          {filledNote(data) && <p className="text-sm text-muted-foreground">{filledNote(data)}</p>}
           {(chart?.period === period || !day) && <DayBars days={chart?.period === period ? chart.days : data.days} money={money} chosen={day} onChoose={setDay} />}
           {day && <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setDay('')}>Show all the days</button>}
           {keptNote(data) && <p className="text-xs text-muted-foreground">{keptNote(data)}</p>}

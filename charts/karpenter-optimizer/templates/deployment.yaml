@@ -182,6 +182,8 @@ spec:
             - name: COST_HISTORY_RETENTION_SIZE
               value: {{ . | quote }}
             {{- end }}
+            - name: COST_HISTORY_FILL
+              value: {{ .Values.costHistory.fill | quote }}
             - name: PLACEMENT_HISTORY_HOURS
               value: {{ .Values.placementHistory.hours | quote }}
             - name: PLACEMENT_HISTORY_INTERVAL_SECS

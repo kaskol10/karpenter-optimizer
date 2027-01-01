@@ -154,7 +154,7 @@ func TestGetCostSpent(t *testing.T) {
 	}
 	w := get("?format=csv&namespace=shop")
 	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
-	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours,volumes_cost,free_cost" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0,0.750000,") || !strings.HasSuffix(lines[1], ",12.0,,") ||
+	if len(lines) != 4 || lines[0] != "day,kind,namespace,name,cost,currency,average_units,recorded_hours,volumes_cost,free_cost,source" || !strings.HasSuffix(lines[3], ",workload,shop,web,3.000000,USD,2.00,12.0,0.750000,,recorded") || !strings.HasSuffix(lines[1], ",12.0,,,recorded") ||
 		!strings.Contains(w.Header().Get("Content-Disposition"), "attachment; filename=costs-") {
 		t.Errorf("csv: %v\n%s", w.Header(), w.Body)
 	}
@@ -223,7 +223,7 @@ func TestShareFree(t *testing.T) {
 	if err := spentCSV(&b, shareFree(spentTestRows("2030-01-06")), f, "USD"); err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, b.String(), "volumes_cost,free_cost\n", "workload,shop,web,4.714286,USD,2.00,12.0,0.750000,1.714286\n")
+	wantAll(t, b.String(), "volumes_cost,free_cost,source\n", "workload,shop,web,4.714286,USD,2.00,12.0,0.750000,1.714286,recorded\n")
 	if strings.Contains(b.String(), sharedRoom) {
 		t.Errorf("rows that are no cost: %s", b.String())
 	}

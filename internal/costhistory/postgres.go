@@ -77,6 +77,33 @@ func (p *PostgresStore) Add(at time.Time, rows []Row) error {
 	return nil
 }
 
+// Fill implements Store. The lock is for two replicas that fill the same day.
+func (p *PostgresStore) Fill(day string, rows []Row) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('cost_daily'))`); err != nil {
+		return false, err
+	}
+	var there bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cost_daily WHERE day = $1)`, day).Scan(&there); err != nil || there {
+		return false, err
+	}
+	batch := &pgx.Batch{}
+	for _, r := range rows {
+		batch.Queue(`INSERT INTO cost_daily (day, kind, namespace, name, cost, units) VALUES ($1, $2, $3, $4, $5, $6)`,
+			day, r.Kind, r.Namespace, r.Name, r.Cost, r.Units)
+	}
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
 // purge drops the days that the retention does not keep. The day leads the
 // primary key; the size is the sum of Row.bytes.
 func (p *PostgresStore) purge(ctx context.Context) error {

@@ -1,5 +1,7 @@
 package kubernetes
 
+import "strconv"
+
 // nodeGroupLabels is where managed Kubernetes services write the group or pool
 // a node belongs to.
 var nodeGroupLabels = []string{
@@ -21,4 +23,27 @@ func nodeGroup(labels map[string]string) string {
 		}
 	}
 	return ""
+}
+
+const (
+	gpuCountLabel  = "nvidia.com/gpu.count"
+	gpuMemoryLabel = "nvidia.com/gpu.memory"
+)
+
+// NodeLabels is the labels that NodeFromLabels reads.
+var NodeLabels = append([]string{
+	"node.kubernetes.io/instance-type", "karpenter.sh/nodepool", "karpenter.sh/capacity-type", "eks.amazonaws.com/capacityType", gpuCountLabel, gpuMemoryLabel,
+}, nodeGroupLabels...)
+
+// NodeFromLabels is what the labels of a node say about it, for one that is not
+// there any more.
+func NodeFromLabels(name string, labels map[string]string) NodeInfo {
+	n := NodeInfo{
+		Name: name, NodePool: labels["karpenter.sh/nodepool"], NodeGroup: nodeGroup(labels),
+		InstanceType: labels["node.kubernetes.io/instance-type"], CapacityType: placementCapacityType(labels),
+	}
+	n.GPUCapacity, _ = strconv.ParseFloat(labels[gpuCountLabel], 64)
+	memory, _ := strconv.ParseFloat(labels[gpuMemoryLabel], 64)
+	n.GPUMemTotalMiB = memory * n.GPUCapacity
+	return n
 }

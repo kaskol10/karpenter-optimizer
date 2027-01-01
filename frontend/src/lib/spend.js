@@ -145,7 +145,16 @@ export function recordedNote(data) {
   if (data.recordedHours >= data.hours - 1) return '';
   const first = data.days.find((d) => d.hours > 0);
   const since = first && first.day !== data.from ? ` The first day with costs is ${range({ from: first.day, to: first.day })}.` : '';
-  return `Only ${Math.round(data.recordedHours)} of these ${Math.round(data.hours)} hours were recorded. Nothing is added for the others, so the real cost is higher.${since}`;
+  return `Only ${Math.round(data.recordedHours)} of these ${Math.round(data.hours)} hours ${data.days.some((d) => d.filled) ? 'have a cost' : 'were recorded'}. Nothing is added for the others, so the real cost is higher.${since}`;
+}
+
+// filledNote says which days were not recorded but worked out; filledText in
+// internal/api/cost_spent.go.
+export function filledNote(data) {
+  const filled = data.days.filter((d) => d.filled);
+  if (filled.length === 0) return '';
+  const which = range({ from: filled[0].day, to: filled[filled.length - 1].day });
+  return `${which}: before this was installed. Worked out from what Prometheus kept, at the prices of the day it was installed, with the volumes and load balancers that were still there and without internet traffic.`;
 }
 
 export const shareNote = (data, money) => (data.clusterCost > 0 && data.cost < data.clusterCost - 0.005 ? `${share(data.cost, data.clusterCost)} of the ${money(data.clusterCost)} of the whole cluster.` : '');

@@ -53,9 +53,12 @@ type CostDay struct {
 
 // CostPeriod is several days in a row.
 type CostPeriod struct {
-	From         string  `json:"from"`
-	To           string  `json:"to"`
-	Days         int     `json:"days"` // with samples
+	From string `json:"from"`
+	To   string `json:"to"`
+	Days int    `json:"days"` // with samples
+	// Filled is how many of Days were before this was installed, and worked out
+	// from what Prometheus kept.
+	Filled       int     `json:"filled,omitempty"`
 	CostPerMonth float64 `json:"costPerMonth"`
 	// Holders is who held it, the most expensive first. Only in recorded of
 	// /costs, when the cluster of now costs something else.
@@ -304,7 +307,7 @@ func (s *Server) recordedGPUPrice() float64 {
 
 // getCostHistory godoc
 // @Summary      Cost per day, and what changed
-// @Description  The estimated cost of each day, sampled every half hour, and the workloads, free room and unused volumes whose cost changed most between the last days (up to 7) and the ones before. History starts when this runs for the first time.
+// @Description  The estimated cost of each day, sampled every half hour, and the workloads, free room and unused volumes whose cost changed most between the last days (up to 7) and the ones before. A new history is filled with the days before it that Prometheus still has.
 // @Tags         cluster
 // @Produce      json
 // @Success      200  {object}  CostHistory
@@ -559,6 +562,9 @@ func costPeriod(rows []costhistory.Row, hours map[string]float64, days []string)
 	}
 	by := map[moveKey][2]float64{}
 	for _, r := range rows {
+		if in[r.Day] && r.Kind == costhistory.Filled {
+			p.Filled++
+		}
 		if !in[r.Day] || !isCost(r) {
 			continue
 		}

@@ -32,6 +32,9 @@ type SpentDay struct {
 	Day   string  `json:"day"`
 	Hours float64 `json:"hours"`
 	Cost  float64 `json:"cost"`
+	// Filled is true when it was worked out later from what Prometheus kept, at
+	// the prices of the day this was installed.
+	Filled bool `json:"filled,omitempty"`
 }
 
 // SpentRow is a workload, free room or unused volumes, and what it cost.
@@ -125,7 +128,7 @@ func (f spentFilter) has(r costhistory.Row) bool {
 
 func isCost(r costhistory.Row) bool {
 	switch r.Kind {
-	case sharedRoom, costhistory.Hours, costhistory.GPU, costhistory.Storage, costhistory.Price, costhistory.Priced, costhistory.Room, costhistory.Held:
+	case sharedRoom, costhistory.Hours, costhistory.GPU, costhistory.Storage, costhistory.Price, costhistory.Priced, costhistory.Room, costhistory.Held, costhistory.Filled:
 		return false
 	}
 	return true
@@ -202,6 +205,9 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 			day.Hours += r.Units
 			s.RecordedHours += r.Units
 		}
+		if r.Kind == costhistory.Filled {
+			day.Filled = true
+		}
 		if r.Kind == costhistory.Storage {
 			volumes[moveKey{costhistory.Workload, r.Namespace, r.Name}] += r.Units
 			if s.VolumesFrom == "" || r.Day < s.VolumesFrom {
@@ -273,7 +279,7 @@ func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 
 // getCostSpent godoc
 // @Summary      What some days cost, by namespace and workload
-// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. Pods count under their workload. With format=csv there is one line per day and workload.
+// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. A day with filled was before this was installed, and worked out from Prometheus. Pods count under their workload. With format=csv there is one line per day and workload.
 // @Tags         cluster
 // @Produce      json
 // @Produce      text/csv
@@ -348,11 +354,15 @@ func (s *Server) spent(rows []costhistory.Row, f spentFilter, now time.Time, p s
 // spentCSV writes a line per day and workload, so a spreadsheet can add them up
 // any way. recorded_hours is of the whole day. volumes_cost is the part of cost
 // for the volumes that a workload mounts, empty when that was not recorded, and
-// free_cost the part for free room, empty when that is not shared.
+// free_cost the part for free room, empty when that is not shared. source is
+// prometheus for a day that was worked out later.
 func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row, f spentFilter, currency string) error {
+	filled := map[string]bool{}
 	hours, volumes, shared := map[string]float64{}, map[costhistory.Row]float64{}, map[costhistory.Row]float64{}
 	for _, r := range rows {
 		switch r.Kind {
+		case costhistory.Filled:
+			filled[r.Day] = true
 		case costhistory.Hours:
 			hours[r.Day] += r.Units
 		case costhistory.Storage:
@@ -362,7 +372,7 @@ func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row,
 		}
 	}
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost", "free_cost"})
+	_ = out.Write([]string{"day", "kind", "namespace", "name", "cost", "currency", "average_units", "recorded_hours", "volumes_cost", "free_cost", "source"})
 	number := func(v float64, digits int) string { return strconv.FormatFloat(v, 'f', digits, 64) }
 	for _, r := range rows {
 		if !isCost(r) || !f.has(r) {
@@ -378,7 +388,11 @@ func spentCSV(w interface{ Write([]byte) (int, error) }, rows []costhistory.Row,
 		if h := hours[r.Day]; h > 0 {
 			units = r.Units / h
 		}
-		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1), mounted, room})
+		source := "recorded"
+		if filled[r.Day] {
+			source = "prometheus"
+		}
+		_ = out.Write([]string{r.Day, r.Kind, r.Namespace, r.Name, number(r.Cost, 6), currency, number(units, 2), number(math.Min(hours[r.Day], 24), 1), mounted, room, source})
 	}
 	out.Flush()
 	return out.Error()
@@ -465,6 +479,21 @@ func (s *CostSpent) sharedText() string {
 	return inside
 }
 
+// filledText says which days were not recorded but worked out; filledNote in the
+// frontend's lib/spend.js.
+func (s *CostSpent) filledText() string {
+	n, last := 0, ""
+	for _, d := range s.Days {
+		if d.Filled {
+			n, last = n+1, d.Day
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s, the last one %s, were before this was installed: worked out from what Prometheus kept, at the prices of the day it was installed, with the volumes and load balancers that were still there and without internet traffic.\n", count(n, "day"), last)
+}
+
 // volumesLate is when some of the recorded days do not tell volumes from nodes.
 func (s *CostSpent) volumesLate() bool { return s.late(s.VolumesFrom) }
 
@@ -483,7 +512,7 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	money := func(v float64) string { return moneyText(currency, v) }
 	var b strings.Builder
 	if s.RecordedHours <= 0 {
-		return fmt.Sprintf("Nothing was recorded from %s to %s: costs are recorded every half hour from when this first ran.\n", s.From, s.To)
+		return fmt.Sprintf("Nothing was recorded from %s to %s: costs are recorded every half hour from when this first ran, and days before that are only there when Prometheus had them.\n", s.From, s.To)
 	}
 	when, utc := fmt.Sprintf("From %s to %s", s.From, s.To), "UTC"
 	if s.From == s.To {
@@ -498,11 +527,16 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 	}
 	b.WriteString(". That is money for those days, not a rate per month.\n")
 	if s.RecordedHours < s.Hours-1 {
-		fmt.Fprintf(&b, "Only %.0f of the %.0f hours were recorded, and nothing is added for the others: the real cost is higher.\n", s.RecordedHours, s.Hours)
+		known := "were recorded"
+		if s.filledText() != "" {
+			known = "have a cost"
+		}
+		fmt.Fprintf(&b, "Only %.0f of the %.0f hours %s, and nothing is added for the others: the real cost is higher.\n", s.RecordedHours, s.Hours, known)
 		if s.RetentionDays > 0 && len(s.Days) > s.RetentionDays {
 			fmt.Fprintf(&b, "The history only keeps %s (COST_HISTORY_RETENTION).\n", count(s.RetentionDays, "day"))
 		}
 	}
+	b.WriteString(s.filledText())
 	if len(s.Rows) == 0 {
 		b.WriteString("Nothing with a cost matches in those days.\n")
 	}

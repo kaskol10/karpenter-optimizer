@@ -48,7 +48,9 @@ type Config struct {
 	// CostHistoryRetention (4d, 2w, 1y) and CostHistoryRetentionSize (500MB,
 	// 50GB) are how long it is kept, whichever is first. "" is 400 days and no
 	// limit of size.
-	CostHistoryRetention     string
+	CostHistoryRetention string
+	// CostHistoryFill fills the days before a new history from Prometheus.
+	CostHistoryFill          bool
 	CostHistoryRetentionSize string
 	// Scaleway Environmental Footprint API: a secret key with the
 	// EnvironmentalImpactReadOnly permission set, the organization it
@@ -178,6 +180,7 @@ func Load() *Config {
 		FootprintDSN:             resolveFootprintDSN(),
 		CostHistoryDSN:           resolveCostHistoryDSN(),
 		CostHistoryRetention:     os.Getenv("COST_HISTORY_RETENTION"),
+		CostHistoryFill:          os.Getenv("COST_HISTORY_FILL") != "false",
 		CostHistoryRetentionSize: os.Getenv("COST_HISTORY_RETENTION_SIZE"),
 		PrometheusURL:            getEnv("PROMETHEUS_URL", ""),
 		PrometheusTenant:         getEnv("PROMETHEUS_TENANT", ""),
