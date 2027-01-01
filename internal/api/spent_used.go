@@ -69,6 +69,26 @@ func (u spentUse) of(r costhistory.Row) (measured, used float64) {
 	return measured, min(u.used[k], measured)
 }
 
+// usedIn is how much of what each workload held on those days has a known use,
+// and that use, as rates per month over all of them.
+func usedIn(rows []costhistory.Row, hours map[string]float64, days []string) (measured, used map[moveKey]float64) {
+	measured, used = map[moveKey]float64{}, map[moveKey]float64{}
+	in, sampled := map[string]bool{}, 0.0
+	for _, d := range days {
+		in[d] = true
+		sampled += hours[d]
+	}
+	use := useOf(rows)
+	for _, r := range rows {
+		if m, u := use.of(r); m > 0 && in[r.Day] {
+			k := moveKey{r.Kind, r.Namespace, r.Name}
+			measured[k] += m / sampled * hoursPerMonth
+			used[k] += u / sampled * hoursPerMonth
+		}
+	}
+	return measured, used
+}
+
 // wellKnown is from which part of what was held a share of it speaks for all.
 // Under it the amount it is of is said too: the disk of a model on a GPU nobody
 // measures would speak for the GPU.

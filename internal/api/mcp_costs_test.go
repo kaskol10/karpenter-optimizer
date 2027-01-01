@@ -131,9 +131,10 @@ func TestCostsTextPace(t *testing.T) {
 	for i := range 10 {
 		r.Recorded.Holders = append(r.Recorded.Holders, CostHolder{Kind: "workload", Namespace: "ai", Name: fmt.Sprintf("model-%d", i), CostPerMonth: 40})
 	}
+	r.Recorded.Holders[0].UsedPerMonth, r.Recorded.Holders[0].MeasuredPerMonth = 10, 40
 	r.Recorded.Holders[1] = CostHolder{Kind: "free", CostPerMonth: 100}
 	text, _ = costsText(r, nil, "", "$", noLink)
-	wantAll(t, text, "at $400 a month in all", "- ai/model-0: $40 (10%)\n- free room, nodes without a NodePool: $100 (25%)", "- and 2 more\n", "Who holds it now, by namespace")
+	wantAll(t, text, "at $400 a month in all", "- ai/model-0: $40 (10%) (25% really used)\n- free room, nodes without a NodePool: $100 (25%)", "- and 2 more\n", "Who holds it now, by namespace")
 	r.Recorded.CostPerMonth, r.Recorded.Holders = 980, nil
 	text, _ = costsText(r, nil, "", "$", noLink)
 	if strings.Contains(text, "really ran") {

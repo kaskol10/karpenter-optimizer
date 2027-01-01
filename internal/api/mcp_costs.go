@@ -347,7 +347,8 @@ func heldText(b *strings.Builder, p *CostPeriod, money func(float64) string) {
 	}
 	fmt.Fprintf(b, "Who held it on the %s recorded from %s to %s, at %s a month in all, the hours each was not there counted as free:\n", count(p.Days, "whole day"), p.From, p.To, money(p.CostPerMonth))
 	for _, h := range p.Holders[:min(len(p.Holders), maxHeld)] {
-		fmt.Fprintf(b, "- %s: %s (%s)\n", moveName(CostMove{Kind: h.Kind, Namespace: h.Namespace, Name: h.Name}), money(h.CostPerMonth), sharePercent(h.CostPerMonth, p.CostPerMonth))
+		known := spentKnown{h.CostPerMonth, h.MeasuredPerMonth, h.UsedPerMonth}
+		fmt.Fprintf(b, "- %s: %s (%s)%s\n", moveName(CostMove{Kind: h.Kind, Namespace: h.Namespace, Name: h.Name}), money(h.CostPerMonth), sharePercent(h.CostPerMonth, p.CostPerMonth), known.part(money))
 	}
 	if n := len(p.Holders) - maxHeld; n > 0 {
 		fmt.Fprintf(b, "- and %d more\n", n)

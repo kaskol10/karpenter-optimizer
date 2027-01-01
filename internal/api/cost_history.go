@@ -77,6 +77,10 @@ type CostHolder struct {
 	// provider; empty when the days did not say it.
 	Name         string  `json:"name,omitempty"`
 	CostPerMonth float64 `json:"costPerMonth"`
+	// UsedPerMonth is what a workload really used of MeasuredPerMonth, the part of
+	// CostPerMonth with a known use. Both are 0 when that is not known.
+	UsedPerMonth     float64 `json:"usedPerMonth,omitempty"`
+	MeasuredPerMonth float64 `json:"measuredPerMonth,omitempty"`
 }
 
 // CostMove is a workload, free room or unused volumes whose cost changed.
@@ -383,9 +387,10 @@ func recordedPeriod(rows []costhistory.Row) *CostPeriod {
 	rows, left := lateRates(rows, hours, days)
 	p, by := costPeriod(rows, hours, days)
 	p.LeftOut = left
+	measured, used := usedIn(rows, hours, days)
 	for k, v := range by {
 		if v[0] >= 0.01 {
-			p.Holders = append(p.Holders, CostHolder{Kind: k.kind, Namespace: k.namespace, Name: k.name, CostPerMonth: v[0]})
+			p.Holders = append(p.Holders, CostHolder{Kind: k.kind, Namespace: k.namespace, Name: k.name, CostPerMonth: v[0], UsedPerMonth: used[k], MeasuredPerMonth: measured[k]})
 		}
 	}
 	sort.Slice(p.Holders, func(i, j int) bool {

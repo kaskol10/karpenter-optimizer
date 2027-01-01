@@ -48,6 +48,12 @@ func TestSpentUsed(t *testing.T) {
 			t.Errorf("a use that is not measured is in: %s", text)
 		}
 	}
+	// Half of the time nobody knows, which is not the same as not used.
+	for _, h := range recordedPeriod(rows).Holders {
+		if w := want[h.Name]; !near(h.MeasuredPerMonth, w[0]/48*hoursPerMonth) || !near(h.UsedPerMonth, w[1]/48*hoursPerMonth) {
+			t.Errorf("recorded %s = %+v, want %v a day", h.Name, h, w)
+		}
+	}
 	var csv strings.Builder
 	if err := spentCSV(&csv, rows, spentFilter{}, "USD"); err != nil {
 		t.Fatal(err)

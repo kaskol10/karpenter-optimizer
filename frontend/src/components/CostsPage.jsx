@@ -285,7 +285,7 @@ export default function CostsPage({ onOpenPath }) {
           </div>
           <p className="text-sm text-muted-foreground">
             {inPast
-              ? `What the cluster really ran at, ${money(data.recorded.costPerMonth)} a month: each box is as large as what it cost ${data.recorded.days === 1 ? 'that day' : 'those days'}, at the hours it was there. How much of it was used is on Spend.`
+              ? `What the cluster really ran at, ${money(data.recorded.costPerMonth)} a month: each box is as large as what it cost ${data.recorded.days === 1 ? 'that day' : 'those days'}, at the hours it was there${past.knowsUse ? ', and filled as far as that was really used. Striped is what has no known use.' : '. How much of it was used is not known.'}`
               : `Each box is as large as ${inCarbon ? 'its estimated footprint' : 'what it costs'}, and filled as far as that is really used.`}
             {!picked && data.freePerMonth > 0 && ' A dashed box is free room on nodes.'}{shown === 'cost' && balancers.length > 0 && ' Green is load balancers.'}{shown === 'cost' && (picked || data).internetPerMonth > 0 && ' Pink is internet traffic.'}{!picked && ' Select a namespace to see its workloads.'}
           </p>

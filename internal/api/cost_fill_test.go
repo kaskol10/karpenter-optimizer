@@ -187,3 +187,22 @@ func TestPastStorage(t *testing.T) {
 		t.Errorf("the day before they were made = %+v", got)
 	}
 }
+
+func TestPastNodesGPUs(t *testing.T) {
+	busy := 25.0
+	nodes, _ := pastNodes(&usage.PastDay{Hours: 24, Nodes: []usage.PastNode{
+		{Name: "gpu", Labels: map[string]string{"node.kubernetes.io/instance-type": "g5.xlarge"}, Share: 1, CPUCores: 4, MemoryGiB: 8, GPUs: 1, GPUBusy: &busy},
+		{Name: "blind", Labels: map[string]string{"node.kubernetes.io/instance-type": "g5.xlarge"}, Share: 1, CPUCores: 4, MemoryGiB: 8, GPUs: 1},
+	}, Pods: []usage.PastPod{
+		{Namespace: "ai", Name: "model-0", Node: "gpu", OwnerKind: "StatefulSet", OwnerName: "model", Share: 1, GPUs: 1},
+		{Namespace: "ai", Name: "other-0", Node: "blind", OwnerKind: "StatefulSet", OwnerName: "other", Share: 1, GPUs: 1},
+	}}, nil)
+	attachTopologyCost(nodes, dollar)
+	r := buildCosts(nodes, nil)
+	for _, w := range r.Namespaces[0].Workloads {
+		want := map[string][2]float64{"model": {hoursPerMonth / 4.0, 0}, "other": {0, hoursPerMonth}}[w.Name]
+		if !near(w.UsedPerMonth, want[0]) || !near(w.UnmeasuredPerMonth, want[1]) {
+			t.Errorf("%s used %v, not measured %v, want %v", w.Name, w.UsedPerMonth, w.UnmeasuredPerMonth, want)
+		}
+	}
+}

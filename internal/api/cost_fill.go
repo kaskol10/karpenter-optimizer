@@ -230,6 +230,9 @@ func pastNodes(past *usage.PastDay, live []TopologyNode) (nodes []TopologyNode, 
 		if n.GPUCapacity == 0 {
 			n.GPUCapacity = p.GPUs
 		}
+		if n.GPUCapacity > 0 {
+			n.GPUBusyPercent = p.GPUBusy
+		}
 		if n.InstanceType == "" {
 			unknown++
 		}

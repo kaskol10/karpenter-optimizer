@@ -21,6 +21,7 @@ func TestPrometheusPastDay(t *testing.T) {
 		"kube_pod_status_phase":    vector(`{"metric":{` + web + `},"value":[1,"30"]},{"metric":{"namespace":"shop","pod":"alone"},"value":[1,"6"]}`),
 		"container_resource_reque": vector(`{"metric":{` + web + `,"resource":"cpu"},"value":[1,"2"]},{"metric":{` + web + `,"resource":"nvidia_com_gpumem"},"value":[1,"1000"]}`),
 		"cpu_usage_seconds_total":  vector(`{"metric":{` + web + `},"value":[1,"0.5"]}`),
+		"DCGM_FI_DEV_GPU_UTIL":     vector(`{"metric":{"Hostname":"a"},"value":[1,"40"]},{"metric":{"Hostname":"gone"},"value":[1,"9"]}`),
 		"memory_working_set_bytes": vector(`{"metric":{` + web + `},"value":[1,"1073741824"]}`),
 	}
 	server := promServer(t, answers)
@@ -44,8 +45,8 @@ func TestPrometheusPastDay(t *testing.T) {
 		t.Fatalf("day = %+v", day)
 	}
 	for _, n := range day.Nodes {
-		if n.Name == "a" && (n.Share != 1 || n.Labels["karpenter.sh/nodepool"] != "general" || n.Labels["nvidia.com/gpu.count"] != "2" || n.CPUCores != 4 || n.MemoryGiB != 8 || n.GPUs != 2) ||
-			n.Name == "b" && (n.Share != 0.25 || len(n.Labels) != 0) {
+		if n.Name == "a" && (n.Share != 1 || n.Labels["karpenter.sh/nodepool"] != "general" || n.Labels["nvidia.com/gpu.count"] != "2" || n.CPUCores != 4 || n.MemoryGiB != 8 || n.GPUs != 2 || n.GPUBusy == nil || *n.GPUBusy != 40) ||
+			n.Name == "b" && (n.Share != 0.25 || len(n.Labels) != 0 || n.GPUBusy != nil) {
 			t.Errorf("node = %+v", n)
 		}
 	}
