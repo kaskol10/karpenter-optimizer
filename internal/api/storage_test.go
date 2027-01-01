@@ -142,6 +142,10 @@ func (f fakeVolumeReader) VolumeDays(context.Context) (map[string][]float64, err
 	return nil, f.err
 }
 
+func (f fakeVolumeReader) LastVolumes(context.Context, []string) (map[string]usage.VolumeUsage, error) {
+	return nil, f.err
+}
+
 func (f fakeVolumeReader) Retentions(context.Context) (map[string]usage.Retention, error) {
 	return nil, f.err
 }

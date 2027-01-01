@@ -6,9 +6,10 @@ import { finder } from './find';
 export const FULL = 85; // percent, the backend's volumeFullPct
 
 export const isUnused = (v) => v.state === 'unused' || v.state === 'released';
-export const isFull = (v) => (v.usedPercent ?? 0) >= FULL;
+// Nothing writes to what no pod uses, so it cannot run out of room.
+export const isFull = (v) => !isUnused(v) && (v.usedPercent ?? 0) >= FULL;
 // Mostly empty: a measured volume of some size with under a fifth in use.
-export const isRoomy = (v) => v.usedPercent != null && v.usedPercent < 20 && v.sizeGiB >= 5;
+export const isRoomy = (v) => !isUnused(v) && v.usedPercent != null && v.usedPercent < 20 && v.sizeGiB >= 5;
 
 // Larger than it needs to be, as the backend worked out (fitsGiB).
 export const isLarge = (v) => v.fitsGiB > 0;
@@ -88,7 +89,7 @@ export function stateText(v, now = Date.now()) {
     case 'in-use':
       return `Used by ${v.workloads.join(', ')}`;
     case 'unused':
-      return 'No pod uses it now';
+      return v.notMountedDays > 0 ? `No pod uses it now, and Prometheus saw none with it in the last ${v.notMountedDays} days` : 'No pod uses it now';
     case 'released': {
       const days = v.releasedAt ? daysSince(v.releasedAt, now) : null;
       return days > 0 ? `Its claim was deleted ${days} ${days === 1 ? 'day' : 'days'} ago, the disk was kept` : 'Its claim was deleted, the disk was kept';
@@ -98,6 +99,14 @@ export function stateText(v, now = Date.now()) {
     default:
       return 'Its disk is gone';
   }
+}
+
+// lastText says when a volume that no pod has mounted now was measured.
+export function lastText(v, now = Date.now()) {
+  if (!v.measuredAt) return null;
+  const hours = Math.round((now - new Date(v.measuredAt).getTime()) / 3600000);
+  const ago = hours < 1 ? 'less than an hour ago' : hours < 48 ? `${hours} ${hours === 1 ? 'hour' : 'hours'} ago` : `${Math.round(hours / 24)} days ago`;
+  return `How full it is was read ${ago}, when a pod last had it mounted`;
 }
 
 // growthText says how fast it fills on a normal day; nothing when it hardly does.

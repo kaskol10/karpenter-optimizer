@@ -385,3 +385,33 @@ func TestPrometheusVolumes(t *testing.T) {
 		t.Errorf("Volumes() = %+v", got)
 	}
 }
+
+func TestPrometheusLastVolumes(t *testing.T) {
+	t.Parallel()
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		asked = append(asked, r.Form.Get("query"))
+		if strings.Contains(r.Form.Get("query"), "capacity") {
+			_, _ = fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[
+				{"metric":{"namespace":"shop","persistentvolumeclaim":"db.0"},"value":[0,"4294967296"]},
+				{"metric":{"namespace":"shop","persistentvolumeclaim":"short"},"value":[0,"4294967296"]},
+				{"metric":{"namespace":"other","persistentvolumeclaim":"db.0"},"value":[0,"4294967296"]}]}}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[
+			{"metric":{"namespace":"shop","persistentvolumeclaim":"db.0"},"values":[[600,"3221225472"],[1200,"1073741824"]]},
+			{"metric":{"namespace":"other","persistentvolumeclaim":"db.0"},"values":[[600,"1"]]}]}}`)
+	}))
+	got, err := NewPrometheus(srv.URL).LastVolumes(context.Background(), []string{"shop/db.0", "shop/short", "shop/never"})
+	if err != nil || len(got) != 2 || !near(got["shop/db.0"].UsedGiB, 1) || !near(got["shop/db.0"].SizeGiB, 4) || got["shop/db.0"].At.Unix() != 1200 || !got["shop/short"].At.IsZero() {
+		t.Errorf("LastVolumes() = %+v, %v", got, err)
+	}
+	if len(asked) != 2 || !strings.Contains(asked[0], `{persistentvolumeclaim=~"db\\.0|short|never"}`) {
+		t.Errorf("asked %q", asked)
+	}
+	srv.Close()
+	if _, err := NewPrometheus(srv.URL).LastVolumes(context.Background(), []string{"shop/db"}); err == nil {
+		t.Error("no error without Prometheus")
+	}
+}

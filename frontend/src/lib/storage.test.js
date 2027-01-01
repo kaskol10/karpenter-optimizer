@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { byWaste, emptyCost, formatGiB, growthText, groupByNamespace, isRoomy, matches, stateText, usedText, volumeKey } from './storage';
+import { byWaste, emptyCost, formatGiB, growthText, groupByNamespace, isFull, isRoomy, lastText, matches, stateText, usedText, volumeKey } from './storage';
 
 const db = { namespace: 'shop', name: 'db', pv: 'pv-1', sizeGiB: 100, state: 'in-use', workloads: ['postgres'], usedPercent: 10, usedGiB: 10, costPerMonth: 10 };
 const logs = { namespace: 'ops', name: 'logs', pv: 'pv-2', sizeGiB: 20, state: 'in-use', workloads: ['loki'], usedPercent: 92, usedGiB: 18.4, costPerMonth: 2 };
@@ -41,6 +41,7 @@ describe('storage', () => {
     const now = new Date('2026-01-11T00:00:00Z').getTime();
     expect(stateText(db)).toBe('Used by postgres');
     expect(stateText({ state: 'unused' })).toBe('No pod uses it now');
+    expect(stateText({ state: 'unused', notMountedDays: 6 })).toBe('No pod uses it now, and Prometheus saw none with it in the last 6 days');
     expect(stateText({ ...lost, releasedAt: '2026-01-01T00:00:00Z' }, now)).toBe('Its claim was deleted 10 days ago, the disk was kept');
     expect(stateText({ ...lost, releasedAt: '2026-01-10T00:00:00Z' }, now)).toMatch('1 day ago');
     expect(stateText(lost)).toBe('Its claim was deleted, the disk was kept');
@@ -52,6 +53,9 @@ describe('storage', () => {
     expect(usedText(db)).toBe('10 GiB (10%)');
     expect(usedText({ ...db, usedPercent: 0.2, usedGiB: 0.2 })).toBe('205 MiB (<1%)');
     expect(usedText(lost)).toBe('not mounted');
+    const at = (measuredAt) => lastText({ measuredAt }, new Date('2026-01-11T00:00:00Z').getTime());
+    expect([undefined, '2026-01-10T23:50:00Z', '2026-01-10T23:00:00Z', '2026-01-10T18:00:00Z', '2026-01-08T00:00:00Z'].map(at)).toEqual([null, ...['less than an hour', '1 hour', '6 hours', '3 days'].map((t) => `How full it is was read ${t} ago, when a pod last had it mounted`)]);
+    expect([isFull({ state: 'in-use', usedPercent: 91 }), isFull({ state: 'unused', usedPercent: 91 })]).toEqual([true, false]);
     expect(usedText(share)).toBe('not measured');
     expect(volumeKey({ namespace: 'a', name: 'b' })).toBe('a/b');
   });
