@@ -107,6 +107,29 @@ func dearest(lines map[moveKey]*SpentLine) []SpentLine {
 	return out
 }
 
+// mostOfIt is the share from which a namespace is shown as its workloads, as in
+// the charts (MOST_OF_IT in frontend/src/lib/costs.js).
+const mostOfIt = 0.6
+
+// oneNamespace is true when one namespace is most of what the days cost, and
+// has more than one workload to tell apart.
+func (s *SpentSeries) oneNamespace(days []SpentDay) bool {
+	if len(s.Namespaces) == 0 {
+		return false
+	}
+	all, held, inside := 0.0, 0.0, 0
+	for i, d := range days {
+		all += d.Cost
+		held += s.Namespaces[0].Days[i]
+	}
+	for _, w := range s.Workloads {
+		if w.Namespace == s.Namespaces[0].Namespace {
+			inside++
+		}
+	}
+	return inside > 1 && held >= all*mostOfIt
+}
+
 const (
 	spentTextDays = 31 // the last ones, a line each
 	spentTextWho  = 3  // named for each of them
@@ -114,14 +137,14 @@ const (
 
 // spentDaysText says what each day cost and who cost the most on that day, which
 // need not be who cost the most over all of them. By workload when the filter
-// already says the namespace or the names.
+// already says the namespace or the names, or when one namespace is most of it.
 func spentDaysText(rows []costhistory.Row, f spentFilter, days []SpentDay, today string, money func(float64) string) string {
 	s := spentLines(rows, f, days)
 	if s == nil {
 		return ""
 	}
 	lines := s.Namespaces
-	if f.namespace != "" || f.find != nil {
+	if f.namespace != "" || f.find != nil || s.oneNamespace(days) {
 		lines = s.Workloads
 	}
 	type part struct {

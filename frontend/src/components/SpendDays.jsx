@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { longDay, shortDay } from '../lib/costHistory';
 import { highest } from '../lib/spend';
-import { dayLegend, dayStack } from '../lib/spendDays';
+import { dayLegend, dayStack, largestOfDays } from '../lib/spendDays';
+import { percent } from '../lib/costs';
 import { cn } from '../lib/utils';
 import { FILL } from './CostBill';
 
@@ -12,7 +13,7 @@ const swatch = (p) => ({ className: p.free ? FILL.free : '', style: p.free ? und
 
 // Legend names the parts of the bars, with what they cost on the day that is
 // pointed at, or on all of them.
-function Legend({ stack, days, index, money, namespace }) {
+function Legend({ stack, days, index, money, namespace, large }) {
   const day = days[index];
   const total = day ? day.cost : days.reduce((sum, d) => sum + d.cost, 0);
   return (
@@ -32,6 +33,7 @@ function Legend({ stack, days, index, money, namespace }) {
           </li>
         ))}
       </ul>
+      {large && <p className="mt-2 text-xs text-muted-foreground">{large.namespace} is {percent(large.held, large.all)} of all the days, so they are split by workload.</p>}
     </div>
   );
 }
@@ -42,7 +44,8 @@ function Legend({ stack, days, index, money, namespace }) {
 export function SpendDays({ days, series, group, namespace, money, chosen, onChoose }) {
   const [over, setOver] = useState('');
   const top = Math.max(...days.map((d) => d.cost));
-  const stack = dayStack({ days, series }, group);
+  const large = group === 'namespace' ? largestOfDays({ days, series }) : null;
+  const stack = dayStack({ days, series }, large ? 'workload' : group);
   const index = days.findIndex((d) => d.day === (over || chosen) && d.hours > 0);
   return (
     <div className="flex flex-col gap-x-10 gap-y-4 lg:flex-row lg:items-start">
@@ -80,7 +83,7 @@ export function SpendDays({ days, series, group, namespace, money, chosen, onCho
           {highest(days, money)} {days.some((d) => d.filled) && 'Outlined: worked out from Prometheus, not recorded.'} {days.some((d) => !d.filled && d.hours > 0 && d.hours < 23) && 'Lighter: recorded for part of the day.'} Select a day to see what it went to.
         </p>
       </div>
-      {stack.length > 0 && <Legend stack={stack} days={days} index={index} money={money} namespace={namespace} />}
+      {stack.length > 0 && <Legend stack={stack} days={days} index={index} money={money} namespace={namespace} large={large} />}
     </div>
   );
 }
