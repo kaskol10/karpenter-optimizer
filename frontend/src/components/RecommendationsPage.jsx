@@ -26,13 +26,23 @@ const RISKS = {
 
 const share = (part, whole) => (whole > 0 ? ` (${Math.round((part / whole) * 100)}% requested)` : '');
 
+// savesPerMonth is for the nodes a NodePool had on average when they come and
+// go, such as those for CI jobs, and else for the nodes of now.
+const savesPerMonth = (rec) => rec.average?.savePerMonth ?? rec.costSavings * HOURS_PER_MONTH;
+
+// averageCost is what the nodes a NodePool had on average cost a month, null
+// when its saving is for the nodes of now.
+const averageCost = (rec) => (rec.average?.savePercent > 0 ? (rec.average.savePerMonth / rec.average.savePercent) * 100 : null);
+
 function BeforeAfter({ rec, currency }) {
+  const average = averageCost(rec);
   const rows = [
     ['Nodes', rec.currentNodes, rec.recommendedNodes],
     ['Type', (rec.currentInstanceTypes || []).join(', '), (rec.recommendedInstanceTypes || []).join(', ')],
     ['CPU for pods', `${rec.currentCPUCapacity.toFixed(1)} cores${share(rec.currentCPUUsed, rec.currentCPUCapacity)}`, `${rec.recommendedTotalCPU.toFixed(1)} cores${share(rec.currentCPUUsed, rec.recommendedTotalCPU)}`],
     ['Memory for pods', `${rec.currentMemoryCapacity.toFixed(1)} GiB${share(rec.currentMemoryUsed, rec.currentMemoryCapacity)}`, `${rec.recommendedTotalMemory.toFixed(1)} GiB${share(rec.currentMemoryUsed, rec.recommendedTotalMemory)}`],
-    ['Cost', `${currency(rec.currentCost)}/h`, `${currency(rec.recommendedCost)}/h`],
+    ['Cost a month', currency(rec.currentCost * HOURS_PER_MONTH), currency(rec.recommendedCost * HOURS_PER_MONTH)],
+    ...(average === null ? [] : [['Cost a month, on average', currency(average), currency(average - savesPerMonth(rec))]]),
   ];
   return (
     <div className="overflow-x-auto">
@@ -99,10 +109,6 @@ function PatchDiff({ patch }) {
   );
 }
 
-// savesPerMonth is for the nodes a NodePool had on average when they come and
-// go, such as those for CI jobs, and else for the nodes of now.
-const savesPerMonth = (rec) => rec.average?.savePerMonth ?? rec.costSavings * HOURS_PER_MONTH;
-
 function RecommendationCard({ rec, explanation, focused }) {
   const currency = useCurrencyFormatter();
   const ref = useRef(null);
@@ -125,9 +131,7 @@ function RecommendationCard({ rec, explanation, focused }) {
         {rec.average && (
           <p className="text-sm">
             {rec.average.some ? 'Some of its nodes came in the last day' : 'Its nodes come and go'}: {Number(rec.average.nodes.toPrecision(2))} on average {ranText(rec.average)}, {rec.currentNodes} now.{' '}
-            {rec.average.some
-              ? 'The amount is what that average costs, less nodes that hold all its pods of now. The table is for now.'
-              : 'The amount is for that average, the table is for now.'}
+            The amount is for that average, the last line of the table{rec.average.some && ', less nodes that hold all its pods of now'}. The rest of the table is for now.
           </p>
         )}
       </CardHeader>
@@ -230,6 +234,9 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
   const empty = pools.filter((r) => !r.hasRecommendation && r.nearlyEmpty);
   const rest = pools.filter((r) => !r.hasRecommendation && !r.nearlyEmpty);
   const cost = data?.cost;
+  const saves = found.reduce((sum, r) => sum + savesPerMonth(r), 0);
+  const averaged = found.filter((r) => averageCost(r) !== null);
+  const total = averaged.reduce((sum, r) => sum + averageCost(r) - r.currentCost * HOURS_PER_MONTH, (cost?.current || 0) * HOURS_PER_MONTH);
 
   return (
     <div className="space-y-6">
@@ -265,13 +272,13 @@ export default function RecommendationsPage({ canExplain = false, onOpenPath }) 
           {data && (
             <>
               <p className="text-2xl font-semibold">
-                {cost.savings > 0 ? `${currency(found.reduce((sum, r) => sum + savesPerMonth(r), 0))} less a month` : early ? 'No cheaper setup found yet' : 'No cheaper setup found'}
+                {cost.savings > 0 ? `${currency(saves)} less a month` : early ? 'No cheaper setup found yet' : 'No cheaper setup found'}
               </p>
               {early && <p className="text-sm">The list of instance types is still being downloaded, and only a few common ones were compared. This page looks again by itself.</p>}
               <MetaLine
                 items={[
-                  `${currency(cost.current)}/h now`,
-                  cost.savings > 0 && `${currency(cost.recommended)}/h recommended`,
+                  `NodePools cost ${currency(total)} a month${averaged.length > 0 ? ', with the nodes they had on average' : ' now'}`,
+                  cost.savings > 0 && `${currency(total - saves)} with these nodes`,
                   cost.costUnknown && 'some nodes have no price',
                   `worked out at ${new Date(data.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
                   data.spotMarket && `Spot data: ${data.spotMarket.source}`,

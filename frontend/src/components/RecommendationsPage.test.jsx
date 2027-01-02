@@ -28,6 +28,9 @@ describe('RecommendationsPage', () => {
     render(<RecommendationsPage />);
     expect(await screen.findByText('general')).toBeInTheDocument();
     expect(screen.getAllByText('$146.00 less a month')).toHaveLength(2);
+    expect(screen.getByText(/NodePools cost \$1,095 a month now/)).toBeInTheDocument();
+    expect(screen.getByText(/\$949.00 with these nodes/)).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^Cost a month/ })).toHaveTextContent('$730.00$584.00'); // $146 apart
     expect(screen.getByText('Medium risk')).toBeInTheDocument();
     expect(within(screen.getByRole('row', { name: /^Nodes/ })).getByText('5')).toBeInTheDocument();
     expect(screen.getByRole('row', { name: /^CPU/ })).toHaveTextContent('20.0 cores (50% requested)12.5 cores (80% requested)');
@@ -55,6 +58,9 @@ describe('RecommendationsPage', () => {
     expect(await screen.findByText('$31.50 less a month', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('(13%)')).toBeInTheDocument();
     expect(screen.getByText(/Some of its nodes came in the last day: 5 on average from Jan 1 to Jan 2, 6 now/)).toHaveTextContent('less nodes that hold all its pods of now');
+    expect(screen.getByRole('row', { name: /^Cost a month, on average/ })).toHaveTextContent('$242.31$210.81'); // $31.50 apart
+    expect(screen.getByText(/NodePools cost \$607.31 a month, with the nodes they had on average/)).toBeInTheDocument(); // 1095 - 730 + 242.31
+    expect(screen.getByText(/\$575.81 with these nodes/)).toBeInTheDocument();
   });
 
   test('the NodePool change can be read as a diff and copied', async () => {

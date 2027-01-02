@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Days that are mostly one namespace**: when a namespace is 60% of the cost or more, such as the one with the models on a GPU cluster, the days of Spend were one colour, and a model that replaced another was not to be seen. They are now split by workload, and the page says so; the list under it stays by namespace. `explain_costs` over MCP does the same
 
 ### Fixed
+- **Costs next to a saving that did not add up to it**: for a NodePool whose nodes come and go, Recommendations counts the saving for the nodes it had on average, but showed only the cost per hour of the nodes of now, so the difference was another amount. Costs are now a month, like the saving, and the table has a line for the average: the saving is the difference between its two amounts
 - **A day on Spend without the days around it**: a link to one day, or a namespace chosen while a day was selected, showed no chart, so there was nothing to compare the day with. The chart is now always there: the chosen period, or the month of the day when that is longer ago
 - **Pods missing from the traffic without a word**: when a busy Prometheus did not answer for some hours, what the pods that came and went in them received was left out, so the amount could be half. Those hours are now asked for again, and until they are there Costs, "What needs attention" and the MCP server say how many are missing
 - **A month of internet traffic had 30 days**, where a month of nodes has 730 hours: it was 1.4% too low
