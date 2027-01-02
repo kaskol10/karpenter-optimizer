@@ -265,3 +265,10 @@ export function unitsText(row) {
   const n = row.units >= 10 ? Math.round(row.units) : Number(row.units.toFixed(row.units < 0.1 ? 2 : 1));
   return n > 0 ? `${n} ${n === 1 ? one : many} on average` : `rarely a ${one}`;
 }
+
+// monthAround is the month of a day that is not in the last days, '' when it is
+// one of them. Days are UTC.
+export function monthAround(day, days, now = Date.now()) {
+  const first = new Date(now - (days - 1) * 86400000).toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day < first ? day.slice(0, 7) : '';
+}

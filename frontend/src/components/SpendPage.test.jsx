@@ -208,6 +208,33 @@ describe('SpendPage', () => {
     vi.useRealTimers();
   });
 
+  test('a link to a day shows it among the days around it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-07T12:00:00Z') });
+    const one = { ...data, cost: 14, days: data.days.slice(1, 2) };
+    axios.get.mockImplementation(async (url, { params }) => ({ data: params.day ? one : data }));
+    const asked = () => axios.get.mock.calls.map((c) => c[1].params);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/cluster/spend?day=2026-01-06');
+    const { unmount } = render(<SpendPage />);
+    expect(await screen.findByRole('button', { name: /^Wed, Jan 7/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Tue, Jan 6/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('$14.00 on Tue, Jan 6')).toBeInTheDocument(); // still the day
+    expect(asked()).toEqual([{ day: '2026-01-06' }, { days: '7' }]);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Namespace' }), 'shop'); // the day and its chart stay
+    await waitFor(() => expect(asked().slice(2)).toEqual([{ day: '2026-01-06', namespace: 'shop' }, { days: '7', namespace: 'shop' }]));
+    expect(await screen.findByRole('button', { name: /^Wed, Jan 7/ })).toBeInTheDocument();
+    unmount();
+
+    axios.get.mockClear();
+    window.history.replaceState(null, '', '/cluster/spend?day=2025-11-20'); // not in the last 7 days
+    render(<SpendPage />);
+    await waitFor(() => expect(asked()).toEqual([{ day: '2025-11-20' }, { month: '2025-11' }]));
+    await user.click(await screen.findByRole('button', { name: 'Show all the days' }));
+    expect(window.location.search).toBe('?month=2025-11');
+    vi.useRealTimers();
+  });
+
   test('who each day went to, for the day that is pointed at', async () => {
     const series = {
       free: [0, 5, 3],
