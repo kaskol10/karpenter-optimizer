@@ -129,7 +129,7 @@ export function readableMap(tiles, width, height, named) {
 
 // From this part of the map on, a namespace is drawn as its workloads: one box
 // for most of the money says nothing.
-const MOST_OF_IT = 0.6;
+export const MOST_OF_IT = 0.6;
 
 // largestOpen is the namespace that the map draws as its workloads, null when
 // there is none so large or it has nothing to split.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { dayLegend, dayStack } from './spendDays';
+import { dayLegend, dayStack, largestOfDays } from './spendDays';
 
 const days = [{ day: '2026-01-06', hours: 24, cost: 10 }, { day: '2026-01-07', hours: 12, cost: 7 }];
 const series = {
@@ -25,6 +25,15 @@ describe('dayStack', () => {
     expect(dayStack({ days }, 'namespace')).toEqual([]); // one day, or an older backend
     expect(dayStack({ days, series: { namespaces: [{ namespace: 'shop', days: [10, 7] }], workloads: [] } }, 'namespace')).toEqual([]);
   });
+});
+
+test('largestOfDays is a namespace that would be one colour for most of the bars', () => {
+  const gpu = { namespace: 'models', days: [6, 5] };
+  const workloads = [{ kind: 'workload', namespace: 'models', name: 'chat', days: [6, 1] }, { kind: 'workload', namespace: 'models', name: 'images', days: [0, 4] }];
+  expect(largestOfDays({ days, series: { namespaces: [gpu], workloads } })).toEqual({ namespace: 'models', held: 11, all: 17 });
+  expect(largestOfDays({ days, series: { namespaces: [gpu], workloads: workloads.slice(0, 1) } })).toBeNull(); // nothing to tell apart
+  expect(largestOfDays({ days, series })).toBeNull(); // 8 of 17
+  expect(largestOfDays({ days })).toBeNull();
 });
 
 test('dayLegend is of one day, or of all', () => {

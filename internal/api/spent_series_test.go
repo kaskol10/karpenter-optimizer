@@ -69,6 +69,15 @@ func TestSpentDaysText(t *testing.T) {
 	if one := text(f, 7); strings.Contains(one, "shop/web") || !strings.Contains(one, "2030-01-06: $3.00") {
 		t.Errorf("a single workload is named by the question already: %s", one)
 	}
+	gpu := costhistory.Row{Day: "2030-01-06", Kind: costhistory.Workload, Namespace: "models", Name: "chat", Cost: 200}
+	rows = append(rows, gpu)
+	if one := text(spentFilter{}, 7); !strings.Contains(one, "(models $200") {
+		t.Errorf("nothing to tell apart in it: %s", one)
+	}
+	gpu.Name, gpu.Cost = "images", 90
+	rows = append(rows, gpu)
+	wantAll(t, text(spentFilter{}, 7), "models/chat $200, models/images $90, ")
+	rows = rows[:len(rows)-2]
 	if one := text(spentFilter{}, 1); one != "" {
 		t.Errorf("one day: %s", one)
 	}

@@ -228,6 +228,18 @@ describe('SpendPage', () => {
     expect(legend()).toEqual(['web shop$7.00', 'Everything else$6.00', 'Free room on nodes$8.00']);
   });
 
+  test('days that are mostly one namespace are split by its workloads', async () => {
+    const series = {
+      namespaces: [{ namespace: 'models', days: [0, 12, 6] }, { namespace: 'search', days: [0, 1, 1] }],
+      workloads: [{ kind: 'workload', namespace: 'models', name: 'chat', days: [0, 10, 1] }, { kind: 'workload', namespace: 'models', name: 'images', days: [0, 2, 5] }],
+    };
+    axios.get.mockResolvedValue({ data: { ...data, series } });
+    render(<SpendPage />);
+    const list = await screen.findByRole('list', { name: 'Who the days went to' });
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['chat models$11.00', 'images models$7.00', 'Everything else$3.00']);
+    expect(screen.getByText('models is 86% of all the days, so they are split by workload.')).toBeInTheDocument();
+  });
+
   test('no period that is longer than what is kept', async () => {
     axios.get.mockResolvedValue({ data: { ...data, retentionDays: 4, retentionBytes: 50 * 1024 ** 3 } });
     const { unmount } = render(<SpendPage />);

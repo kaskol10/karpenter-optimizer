@@ -53,7 +53,7 @@ Without them the days can only be filled as long as every node of that day is st
 | A namespace, over 7, 30 or 90 days, a month or a day | **Cluster → Spend** |
 | If that is more than in the 7 or 30 days before, or the month before, and because of what | the same page, once both periods were recorded |
 | Whether the cost went up a lot, without looking for it | the Overview: "What needs attention" says it when the cluster or a namespace cost at least 20% more in the last 7 whole days than in the 7 before, with what went up the most. For a namespace, that has to be 5% of the cost of the cluster too; under 20 a month nothing is said |
-| Which namespace or workload made one day cost more than another | the days on Spend: each bar is split into the five that cost the most, the free room on nodes and everything else. Point at a day to see its amounts |
+| Which namespace or workload made one day cost more than another | the days on Spend: each bar is split into the five that cost the most, the free room on nodes and everything else. Point at a day to see its amounts. When one namespace is 60% of the cost or more they are split by workload |
 | Workloads by a regular expression, such as `^web\|worker$` or `shop/.*` | the search box on Spend. It looks at the name of the workload and at `namespace/name`, upper and lower case alike |
 | How much of what they held was really used in those days | the same page: a share for each, and the order "Most not used" |
 | Why: what they really use, what they could request, the nodes they run on, their volumes | the links on Spend once it is narrowed down. Workloads, Requests, Nodes, Topology and Storage take the same regular expressions |
