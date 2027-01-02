@@ -47,6 +47,10 @@ func TestTransferPrices(t *testing.T) {
 	if got, err := c.TransferPrices(context.Background()); err != nil || *got != want {
 		t.Errorf("got %+v, %v", got, err)
 	}
+	c.catalog, want.NAT = &instanceCatalog{nat: 0.05}, 0.05
+	if got, err := c.TransferPrices(context.Background()); err != nil || *got != want {
+		t.Errorf("with the catalog: %+v, %v", got, err)
+	}
 	answer, c.transfer.readAt = "", time.Now().Add(-2*catalogTTL)
 	if got, err := c.TransferPrices(context.Background()); err != nil || *got != want {
 		t.Errorf("old prices are not kept: %+v, %v", got, err)

@@ -18,13 +18,13 @@ import (
 const (
 	networkTTL     = time.Hour
 	networkRetry   = 5 * time.Minute
-	networkTimeout = 2 * time.Minute
+	networkTimeout = 10 * time.Minute
 	daysPerMonth   = hoursPerMonth / 24
 	bytesPerGB     = 1 << 30 // as AWS bills them
 	goneName       = "pods that are gone"
 )
 
-// NetworkSender is a workload and what its pods send.
+// NetworkSender is a workload and what its pods send, or receive.
 type NetworkSender struct {
 	Namespace string  `json:"namespace"`
 	Name      string  `json:"name"`
@@ -45,6 +45,15 @@ type RouteCost struct {
 type NetworkCost struct {
 	GBPerDay float64         `json:"gbPerDay"` // sent by all pods
 	Senders  []NetworkSender `json:"senders"`  // the most first
+	// Receivers is what came in, from anywhere.
+	Receivers      []NetworkSender `json:"receivers"`
+	ReceivedPerDay float64         `json:"receivedGBPerDay"`
+	// OutsidePerDay is the least that came from outside the cluster: what the
+	// nodes received and no node sent. 0 when nodes are not measured.
+	OutsidePerDay float64 `json:"outsideGBPerDay,omitempty"`
+	// OutsideNAT is a month of that through a NAT gateway. The metrics do not
+	// say if there is one. Not in any total.
+	OutsideNAT float64 `json:"outsideNATPerMonth,omitempty"`
 	// Routes are those of gateways that the internet can reach.
 	Routes         []RouteCost `json:"routes"`
 	InternetPerDay float64     `json:"internetGBPerDay"`
@@ -162,21 +171,32 @@ func buildNetwork(day *usage.NetworkDay, nodes []TopologyNode, balancers []kuber
 		n.Routes = append(n.Routes, c)
 	}
 
-	sent, exposed := map[[2]string]float64{}, map[[2]string]float64{}
-	for key, bytes := range day.Sent {
-		same := template(key)
-		if onHost[key] || onHost[same] || bytes <= 0 {
-			continue
-		}
-		namespace, _, _ := strings.Cut(key, "/")
-		k := [2]string{namespace, cmp.Or(workload[key], workload[same], goneName)}
-		sent[k] += bytes / bytesPerGB
-		n.GBPerDay += bytes / bytesPerGB
-		if isPublic(key) && !routed[key] && !routed[same] {
-			exposed[k] += bytes / bytesPerGB
+	// each calls add with the workload of each pod that is not on the network of
+	// its node.
+	each := func(pods map[string]float64, add func(key string, of [2]string, gb float64)) {
+		for key, bytes := range pods {
+			same := template(key)
+			if onHost[key] || onHost[same] || bytes <= 0 {
+				continue
+			}
+			namespace, _, _ := strings.Cut(key, "/")
+			add(key, [2]string{namespace, cmp.Or(workload[key], workload[same], goneName)}, bytes/bytesPerGB)
 		}
 	}
-	n.Senders = sendersOf(sent)
+	sent, exposed, received := map[[2]string]float64{}, map[[2]string]float64{}, map[[2]string]float64{}
+	each(day.Sent, func(key string, of [2]string, gb float64) {
+		sent[of] += gb
+		n.GBPerDay += gb
+		if isPublic(key) && !routed[key] && !routed[template(key)] {
+			exposed[of] += gb
+		}
+	})
+	each(day.Received, func(_ string, of [2]string, gb float64) {
+		received[of] += gb
+		n.ReceivedPerDay += gb
+	})
+	n.Senders, n.Receivers = sendersOf(sent), sendersOf(received)
+	n.OutsidePerDay = max(0, day.NodesReceived-day.NodesSent) / bytesPerGB
 	var open float64
 	for _, gb := range exposed {
 		open += gb
@@ -186,8 +206,13 @@ func buildNetwork(day *usage.NetworkDay, nodes []TopologyNode, balancers []kuber
 	}
 	if prices != nil {
 		n.ExposedAtMost = open * daysPerMonth * prices.Internet
+		n.OutsideNAT = n.OutsidePerDay * daysPerMonth * prices.NAT
 		if n.Zones > 1 {
-			n.ZonesAtMost = n.GBPerDay * daysPerMonth * prices.Zone * 2 // both sides pay
+			left := n.GBPerDay
+			if day.NodesSent > 0 {
+				left = day.NodesSent / bytesPerGB // not what stayed on a node
+			}
+			n.ZonesAtMost = left * daysPerMonth * prices.Zone * 2 // both sides pay
 		}
 	}
 	slices.SortFunc(n.Routes, func(a, b RouteCost) int {
@@ -250,18 +275,32 @@ func networkText(b *strings.Builder, n *NetworkCost, namespace string, money fun
 		}
 		return out
 	}
-	senders := of(n.Senders)
-	if len(senders) == 0 {
+	list := func(what string, rows []NetworkSender) {
+		if len(rows) == 0 {
+			return
+		}
+		total := 0.0
+		for _, s := range rows {
+			total += s.GBPerDay
+		}
+		fmt.Fprintf(b, "Network, measured in the last 24 hours: pods %s %s GB. %s is not measured. The most:\n", what, gbText(total), map[string]string{"sent": "Where to", "received": "Where from"}[what])
+		for _, s := range rows[:min(len(rows), networkTextLines)] {
+			fmt.Fprintf(b, "- %s/%s: %s GB a day\n", s.Namespace, s.Name, gbText(s.GBPerDay))
+		}
+	}
+	senders, receivers := of(n.Senders), of(n.Receivers)
+	if len(senders)+len(receivers) == 0 {
 		return
 	}
-	total := 0.0
-	for _, s := range senders {
-		total += s.GBPerDay
+	list("received", receivers)
+	if namespace == "" && n.OutsidePerDay > 0 {
+		fmt.Fprintf(b, "At least %s GB a day came from outside the cluster, such as images and downloads: nodes received that much more than all nodes sent.", gbText(n.OutsidePerDay))
+		if n.OutsideNAT > 0 {
+			fmt.Fprintf(b, " If nodes reach the internet through a NAT gateway and nothing came by a VPC endpoint, a month like that costs %s. In no total.", money(n.OutsideNAT))
+		}
+		b.WriteString("\n")
 	}
-	fmt.Fprintf(b, "Network, measured in the last 24 hours: pods sent %s GB. Where to is not measured. The most:\n", gbText(total))
-	for _, s := range senders[:min(len(senders), networkTextLines)] {
-		fmt.Fprintf(b, "- %s/%s: %s GB a day\n", s.Namespace, s.Name, gbText(s.GBPerDay))
-	}
+	list("sent", senders)
 	if n.Prices == nil {
 		b.WriteString("The price list in use has no price for traffic, so it is in no amount.\n")
 		return
@@ -275,7 +314,7 @@ func networkText(b *strings.Builder, n *NetworkCost, namespace string, money fun
 	}
 	if namespace == "" {
 		if n.ZonesAtMost > 0 {
-			fmt.Fprintf(b, "If all that pods sent went to another zone it would be %s a month more: a limit, not an estimate, and in no total.\n", money(n.ZonesAtMost))
+			fmt.Fprintf(b, "If all that left a node went to another zone it would be %s a month more: a limit, not an estimate, and in no total.\n", money(n.ZonesAtMost))
 		}
 		if n.ExposedAtMost > 0 {
 			fmt.Fprintf(b, "Workloads right behind a public load balancer sent more, at most %s a month if all of it went to the internet. Not in any total.\n", money(n.ExposedAtMost))

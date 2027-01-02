@@ -83,6 +83,8 @@ Prices are public list prices, so no cloud key is needed for the amounts.
 
 What pods send is measured, but the metrics do not say where it went. So traffic only has a cost where a gateway says what it answered to the internet: **Envoy Gateway** and **ingress-nginx**. For pods right behind an ALB or NLB, and for traffic between zones, the Costs page shows the most that it can be, outside of every total. The Scaleway price list has no price for traffic.
 
+What pods receive is measured too, with the pods of Jobs that ran for a minute. Something that downloads the same images over and over shows up there, under "pods that are gone" of its namespace. What the nodes received and no node sent came from outside the cluster: the Costs page says how much at least, and on AWS what that costs a month if nodes reach the internet through a NAT gateway. The metrics do not say if there is one, or what came by a VPC endpoint instead, so it is in no total.
+
 ### Metrics
 
 | Metric | From | For |
@@ -102,7 +104,7 @@ The first three rows are there with the usual kube-prometheus-stack. **Show Sett
 It is an estimate to compare namespaces, workloads and days, not the bill:
 
 - discounts: Savings Plans, reserved instances, credits and prices agreed with the provider
-- the control plane, NAT gateways, snapshots, public IPv4 addresses and the capacity units (LCU) of load balancers
+- the control plane, NAT gateways (see [Traffic](#traffic)), snapshots, public IPv4 addresses and the capacity units (LCU) of load balancers
 - traffic between zones, and internet traffic that no gateway above measures
 - anything outside of the cluster, such as managed databases or buckets
 - other clusters: each one has its own installation

@@ -39,10 +39,11 @@ func testIndex() string {
 		`"GP3M":{"sku":"GP3M","productFamily":"Storage","attributes":{"location":"EU (Ireland)","volumeApiName":"gp3","usagetype":"EU-EBS:VolumeUsage.MULTI_AZ_1.gp3"}}`,
 		`"GP3A":{"sku":"GP3A","productFamily":"Storage","attributes":{"location":"EU (Ireland)","volumeApiName":"gp3a","usagetype":"EU-EBS:VolumeConsumedUsage.gp3a"}}`,
 		`"SC1":{"sku":"SC1","productFamily":"Storage","attributes":{"location":"US East (N. Virginia)","volumeApiName":"sc1","usagetype":"EBS:VolumeUsage.sc1"}}`,
-		`"NAT":{"sku":"NAT","productFamily":"NAT Gateway","attributes":{"location":"EU (Ireland)"}}`,
+		`"NAT":{"sku":"NAT","productFamily":"NAT Gateway","attributes":{"location":"EU (Ireland)","usagetype":"EU-NatGateway-Bytes"}}`,
+		`"NATH":{"sku":"NATH","productFamily":"NAT Gateway","attributes":{"location":"EU (Ireland)","usagetype":"EU-NatGateway-Hours"}}`,
 	}, ",") + `},"terms":{"OnDemand":{` + strings.Join([]string{
 		term("WIN", "USD", "0.398"), term("M6I", "USD", "0.214"), term("C7G", "USD", "1.86"),
-		term("GP3", "USD", "0.088"), term("GP3M", "USD", "0.176"), term("GP3A", "USD", "0.09"), term("SC1", "USD", "0.015"),
+		term("GP3", "USD", "0.088"), term("GP3M", "USD", "0.176"), term("GP3A", "USD", "0.09"), term("SC1", "USD", "0.015"), term("NAT", "USD", "0.045"), term("NATH", "USD", "0.05"),
 	}, ",") + `},"Reserved":{`
 	// Cut here on purpose: the reserved prices must never be read.
 }
@@ -143,5 +144,8 @@ func TestVolumePricesFromTheIndex(t *testing.T) {
 	}
 	if want := map[string]float64{"gp3": 0.088}; !reflect.DeepEqual(prices, want) {
 		t.Errorf("prices = %v, want %v", prices, want)
+	}
+	if nat := c.loadedCatalog().nat; nat != 0.045 {
+		t.Errorf("a GB through a NAT gateway = %v", nat)
 	}
 }
