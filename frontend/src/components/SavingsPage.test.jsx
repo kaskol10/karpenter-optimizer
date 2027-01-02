@@ -32,6 +32,15 @@ describe('SavingsPage', () => {
     expect(onOpenPath).toHaveBeenCalledWith('/cluster/storage?show=unused');
   });
 
+  test('what may not be paid at all is no share of the cost', async () => {
+    const downloads = { kind: 'downloads', title: 'Pods received 300 GB', perMonth: 300, upTo: true, onlyIf: 'if it came through a NAT gateway', how: 'Stop it.', mind: [], action: 'See who', path: '/cluster/costs' };
+    axios.get.mockResolvedValue({ data: { ...data, savings: [downloads] } });
+    render(<SavingsPage />);
+    const row = within(await screen.findByRole('list', { name: 'Savings' })).getByRole('listitem');
+    expect(row).toHaveTextContent('up to $300.00if it came through a NAT gateway');
+    expect(row).not.toHaveTextContent('of the cost');
+  });
+
   test('shares are of what it really ran at when now is far from that', async () => {
     axios.get.mockResolvedValue({ data: { ...data, recorded: { from: '2030-01-01', to: '2030-01-07', days: 7, costPerMonth: 7000 } } });
     render(<SavingsPage />);

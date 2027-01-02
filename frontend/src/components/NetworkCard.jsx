@@ -37,9 +37,9 @@ export default function NetworkCard({ data, namespace, money }) {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-lg">Network: {n.perMonth > 0 ? `${money(n.perMonth)} a month to the internet` : `${gbText(n.gbPerDay)} a day`}</CardTitle>
+        <CardTitle className="text-lg">Network: {n.perMonth > 0 ? `${money(n.perMonth)} a month to the internet` : `${gbText(n.receivedGBPerDay)} received and ${gbText(n.gbPerDay)} sent in a day`}</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Pods received {gbText(n.receivedGBPerDay)} and sent {gbText(n.gbPerDay)} in the last 24 hours. That is measured; where it came from and went is not{n.routes.length > 0 && ', except for the answers of routes'}.
+          {n.perMonth > 0 ? `Pods received ${gbText(n.receivedGBPerDay)} and sent ${gbText(n.gbPerDay)} in the last 24 hours. That` : 'By its pods, in the last 24 hours. That'} is measured; where it came from and went is not{n.routes.length > 0 && ', except for the answers of routes'}.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">

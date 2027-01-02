@@ -9,9 +9,10 @@ import { percent, ranText, realMonth } from '../lib/costs';
 import { formatCurrency } from '../lib/currency';
 import { usePolling } from '../hooks/usePolling';
 
-const CHECKED = 'GPUs that nobody uses or that hardly work, hours in which no GPU works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes, models that nobody asks, requests that fit, workloads that hardly get any traffic, load balancers without a pod or that could be one, volumes no pod uses, and volumes far larger than their data';
+const CHECKED = 'GPUs that nobody uses or that hardly work, hours in which no GPU works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes, models that nobody asks, requests that fit, workloads that hardly get any traffic, load balancers without a pod or that could be one, downloads that start over and over, volumes no pod uses, and volumes far larger than their data';
 
-function Row({ saving, cost, money, onOpenPath }) {
+function Row({ saving, cost: all, money, onOpenPath }) {
+  const cost = saving.onlyIf ? 0 : all; // it is no part of it
   const open = (e) => {
     if (!onOpenPath || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
@@ -22,6 +23,7 @@ function Row({ saving, cost, money, onOpenPath }) {
       <p className="min-w-0 break-words font-medium">{saving.title}</p>
       <div className="text-right tabular-nums">
         <p className="font-semibold">{saving.upTo && <span className="text-xs font-normal text-muted-foreground">up to </span>}{money(saving.perMonth)}</p>
+        {saving.onlyIf && <p className="ml-auto max-w-28 text-xs sm:max-w-none text-muted-foreground">{saving.onlyIf}</p>}
         {cost > 0 && <p className="text-xs text-muted-foreground">{percent(saving.perMonth, cost)} of the cost</p>}
       </div>
       {cost > 0 && (

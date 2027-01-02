@@ -113,6 +113,13 @@ func (h *networkHistory) get(now time.Time) (day *usage.NetworkDay, loading bool
 	return h.day, h.day == nil && h.err == nil
 }
 
+// failed says that nothing is known because the last reading failed.
+func (h *networkHistory) failed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.day == nil && h.err != nil
+}
+
 func (h *networkHistory) read() {
 	ctx, cancel := context.WithTimeout(context.Background(), networkTimeout)
 	defer cancel()

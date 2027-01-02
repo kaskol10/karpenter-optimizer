@@ -34,6 +34,19 @@ func savingsExample() savingsInput {
 	}
 }
 
+func TestDownloadsAreASaving(t *testing.T) {
+	item := AttentionItem{Kind: "downloads", Title: "Pods that came and went in scan received 300 GB in a day", Evidence: []string{"1,200 pods."}, Path: "/costs", worth: 300}
+	got := listSavings(savingsInput{attention: &AttentionReport{Items: []AttentionItem{item}}})
+	if len(got) != 1 || got[0].Kind != "downloads" || got[0].PerMonth != 300 || !got[0].UpTo || got[0].OnlyIf == "" || len(got[0].Mind) != 2 || len(item.Evidence) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	wantAll(t, allSavingsText(&AllSavings{Savings: got}, "$", noLink), "up to $300 a month, if it came through a NAT gateway (not known, and in no cost of the cluster).")
+	item.worth = 0 // no price of a NAT gateway
+	if got := listSavings(savingsInput{attention: &AttentionReport{Items: []AttentionItem{item}}}); len(got) != 0 {
+		t.Errorf("without a price: %+v", got)
+	}
+}
+
 func TestListSavings(t *testing.T) {
 	got := listSavings(savingsExample())
 	want := []struct {

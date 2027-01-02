@@ -135,7 +135,7 @@ func TestNetworkHistory(t *testing.T) {
 	}
 	f := &fakeNetwork{day: &usage.NetworkDay{Sent: map[string]float64{"shop/web-1": testGB}}}
 	h := &networkHistory{reader: f, running: true}
-	if day, loading := h.get(time.Now()); day != nil || !loading {
+	if day, loading := h.get(time.Now()); day != nil || !loading || h.failed() {
 		t.Error("it is still being read")
 	}
 	h.read()
@@ -161,7 +161,7 @@ func TestNetworkHistory(t *testing.T) {
 	}
 	h = &networkHistory{reader: f}
 	h.read()
-	if n, loading := (&Server{network: h}).networkCost(context.Background(), nil, nil); n != nil || loading {
+	if n, loading := (&Server{network: h}).networkCost(context.Background(), nil, nil); n != nil || loading || !h.failed() {
 		t.Error("a reading that failed is not waited for")
 	}
 }
