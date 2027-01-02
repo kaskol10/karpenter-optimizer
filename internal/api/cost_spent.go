@@ -83,6 +83,8 @@ type CostSpent struct {
 	Rows        []SpentRow `json:"rows"` // the most expensive first
 	// Series is who made each of Days cost what it did, nil for a single day.
 	Series *SpentSeries `json:"series,omitempty"`
+	// daysText is Days and who made them in words, for spentText.
+	daysText string
 	// VolumesFrom is the first day that tells the volumes of workloads from their
 	// nodes, empty when none does. Before it VolumesCost is not known.
 	VolumesFrom string `json:"volumesFrom,omitempty"`
@@ -587,6 +589,7 @@ func spentText(s *CostSpent, asked, currency, path string) string {
 		b.WriteString("The free room on nodes is in the amounts below, " + s.sharedText() + "\n")
 	}
 	b.WriteString(s.usedText(money))
+	b.WriteString(s.daysText)
 	byNamespace, usedIn := map[string]float64{}, map[string]*spentKnown{}
 	var order []string
 	for _, r := range s.Rows {

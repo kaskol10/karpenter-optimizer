@@ -1,7 +1,11 @@
 package api
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/karpenter-optimizer/internal/costhistory"
 )
@@ -28,6 +32,16 @@ type SpentSeries struct {
 
 // spentSeries is nil for a single day: the rows say it all.
 func spentSeries(rows []costhistory.Row, f spentFilter, days []SpentDay) *SpentSeries {
+	s := spentLines(rows, f, days)
+	if s != nil {
+		s.Namespaces = s.Namespaces[:min(len(s.Namespaces), spentSeriesMax)]
+		s.Workloads = s.Workloads[:min(len(s.Workloads), spentSeriesMax)]
+	}
+	return s
+}
+
+// spentLines is spentSeries with everyone in it.
+func spentLines(rows []costhistory.Row, f spentFilter, days []SpentDay) *SpentSeries {
 	if len(days) < 2 {
 		return nil
 	}
@@ -65,8 +79,7 @@ func spentSeries(rows []costhistory.Row, f spentFilter, days []SpentDay) *SpentS
 	return s
 }
 
-// dearest is the lines that cost the most over all the days, the first one the
-// most.
+// dearest is all lines, those that cost the most over all the days first.
 func dearest(lines map[moveKey]*SpentLine) []SpentLine {
 	type ranked struct {
 		line SpentLine
@@ -87,9 +100,91 @@ func dearest(lines map[moveKey]*SpentLine) []SpentLine {
 		}
 		return a.line.Kind+"/"+a.line.Namespace+"/"+a.line.Name < b.line.Kind+"/"+b.line.Namespace+"/"+b.line.Name
 	})
-	out := make([]SpentLine, min(len(all), spentSeriesMax))
+	out := make([]SpentLine, len(all))
 	for i := range out {
 		out[i] = all[i].line
 	}
 	return out
+}
+
+const (
+	spentTextDays = 31 // the last ones, a line each
+	spentTextWho  = 3  // named for each of them
+)
+
+// spentDaysText says what each day cost and who cost the most on that day, which
+// need not be who cost the most over all of them. By workload when the filter
+// already says the namespace or the names.
+func spentDaysText(rows []costhistory.Row, f spentFilter, days []SpentDay, today string, money func(float64) string) string {
+	s := spentLines(rows, f, days)
+	if s == nil {
+		return ""
+	}
+	lines := s.Namespaces
+	if f.namespace != "" || f.find != nil {
+		lines = s.Workloads
+	}
+	type part struct {
+		name string
+		cost float64
+	}
+	var b strings.Builder
+	shown, empty, older := 0, 0, 0
+	for i := len(days) - 1; i >= 0; i-- {
+		d := days[i]
+		if d.Hours <= 0 {
+			empty++
+			continue
+		}
+		if shown == spentTextDays {
+			older++
+			continue
+		}
+		shown++
+		fmt.Fprintf(&b, "- %s: %s", d.Day, money(d.Cost))
+		switch {
+		case d.Day == today:
+			fmt.Fprintf(&b, " so far, %.0f hours recorded", d.Hours)
+		case d.Hours < 23.5:
+			fmt.Fprintf(&b, " in the %.0f hours recorded", d.Hours)
+		}
+		var parts []part
+		for _, l := range lines {
+			name := l.Namespace
+			if l.Name != "" || l.Kind != "" {
+				name = spentName(SpentRow{Kind: l.Kind, Namespace: l.Namespace, Name: l.Name})
+			}
+			parts = append(parts, part{name, l.Days[i]})
+		}
+		if s.Free != nil {
+			parts = append(parts, part{"free room on nodes", s.Free[i]})
+		}
+		if len(parts) > 1 {
+			slices.SortStableFunc(parts, func(a, b part) int { return cmp.Compare(b.cost, a.cost) })
+			rest, said := d.Cost, []string{}
+			for _, p := range parts[:min(len(parts), spentTextWho)] {
+				if p.cost >= 0.005 {
+					said = append(said, p.name+" "+money(p.cost))
+					rest -= p.cost
+				}
+			}
+			if rest >= 0.005 && len(said) > 0 {
+				said = append(said, "everything else "+money(rest))
+			}
+			if len(said) > 0 {
+				b.WriteString(" (" + strings.Join(said, ", ") + ")")
+			}
+		}
+		b.WriteString("\n")
+	}
+	if shown == 0 {
+		return ""
+	}
+	if older > 0 {
+		fmt.Fprintf(&b, "...and %s before them\n", count(older, "day"))
+	}
+	if empty > 0 {
+		fmt.Fprintf(&b, "Nothing was recorded on %s.\n", count(empty, "other day"))
+	}
+	return "Day by day in UTC, the last one first, with who cost the most on it:\n" + b.String()
 }
