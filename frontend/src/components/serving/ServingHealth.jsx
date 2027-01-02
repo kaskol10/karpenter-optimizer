@@ -21,6 +21,7 @@ import { ModelRow } from './ModelRow';
 import { gatewayLineFor } from '../../lib/gatewayOperator';
 import { ServingCard, servingCardId } from './ServingCard';
 import { TriageList } from './TriageList';
+import { StoppedModels } from './StoppedModels';
 
 const SERVING_SORTS = ['attention', 'throughput', 'requests', 'queue', 'name'];
 
@@ -37,6 +38,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
   const [pods, setPods] = useState(null);
   const [waiting, setWaiting] = useState([]); // servers that do not run yet
   const [weeks, setWeeks] = useState({ models: [], loading: false }); // what each model did in the last 7 days
+  const [stopped, setStopped] = useState([]); // models that no server serves now
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   // Default: worst first, so a struggling replica is never at the bottom of
@@ -57,6 +59,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
       const response = await axios.get(`${API_URL}/api/v1/serving`);
       setPods(response.data.pods || []);
       setWaiting(response.data.waiting || []);
+      setStopped(response.data.stopped || []);
       setWeeks({ models: response.data.models || [], loading: Boolean(response.data.modelsLoading) });
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Failed to fetch serving health');
@@ -324,6 +327,7 @@ function ServingHealth({ onOpenTopology, onOpenLogs, onOpenGateway, focusPod }) 
                 )}
               </>
             )}
+            {pods !== null && <StoppedModels models={stopped} loading={weeks.loading && pods.length === 0} />}
           </div>
         )}
       </CardContent>

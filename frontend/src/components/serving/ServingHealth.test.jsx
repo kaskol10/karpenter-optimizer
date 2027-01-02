@@ -164,6 +164,22 @@ describe('ServingHealth', () => {
     expect(screen.queryByText(/No LLM serving pods detected/)).not.toBeInTheDocument();
   });
 
+  test('what the models did while none of them runs', async () => {
+    const model = (name, rest) => ({ namespace: 'llm', model: name, days: 5, replicaHours: 60, inputTokens: 0, outputTokens: 0, requests: 0, counted: true, workloads: [name], ...rest });
+    axios.get.mockImplementation((url) => Promise.resolve({ data: url.includes('/api/v1/serving/') ? {} : url.endsWith('/api/v1/serving') ? {
+      pods: [], waiting: [{ namespace: 'llm', name: 'big-1', noNode: true }],
+      stopped: [model('big', { requests: 2100, inputTokens: 9e7, outputTokens: 4e6, cost: 240, costSince: '2030-01-05', currency: 'USD' }), model('small', { cost: 12, costSince: '2030-01-05', currency: 'USD' }), model('video', { requests: 1 }), model('/models/odd', { counted: false, workloads: [] })],
+    } : {} }));
+    render(<ServingHealth />);
+    const list = await screen.findByRole('list', { name: 'Models that do not run now' });
+    const [big, small, video, odd] = [...list.children];
+    expect(big).toHaveTextContent('llm/big · ran 60 hours on 5 days2,100 requests, 90.0M tokens in, 4.00M out$240since Jan 5');
+    expect(small).toHaveTextContent('no requests$12.00');
+    expect(video).toHaveTextContent('1 request, no tokenscost not known');
+    expect(odd).toHaveTextContent(/^oddllm · .*requests not counted/);
+    expect(screen.getByText('No LLM server runs now')).toBeInTheDocument();
+  });
+
   test('one that is being started shows above those that run', async () => {
     withWaiting(RESPONSES['/api/v1/serving'].pods, [{ namespace: 'llm', name: 'next', noNode: false }]);
     render(<ServingHealth />);

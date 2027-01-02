@@ -22,7 +22,8 @@ var (
 // getServing lists LLM serving pods (vLLM/sglang) and probes each for
 // inference health. Results are cached for 15s to bound probe load. models is
 // what each did in the last 7 days and what a token cost (Prometheus), and
-// waiting the servers that do not run yet.
+// waiting the servers that do not run yet. stopped is what the models that no
+// server serves now did in those days.
 func (s *Server) getServing(c *gin.Context) {
 	if s.k8sClient == nil {
 		c.JSON(503, gin.H{"error": "Kubernetes client not configured"})
@@ -40,7 +41,8 @@ func (s *Server) getServing(c *gin.Context) {
 	models, loading := s.modelUsage(health)
 	// Without it the page still has everything about the servers that run.
 	waiting, _ := s.k8sClient.WaitingLLMPods(ctx)
-	c.JSON(200, gin.H{"pods": health, "models": models, "modelsLoading": loading, "waiting": waiting})
+	stopped, later := s.stoppedModels(health, waiting)
+	c.JSON(200, gin.H{"pods": health, "models": models, "modelsLoading": loading || later, "waiting": waiting, "stopped": stopped})
 }
 
 // servingHealth probes the LLM serving pods with everything the Serving page

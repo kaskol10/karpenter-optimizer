@@ -595,8 +595,9 @@ func (s *Server) mcpInferenceStatus(ctx context.Context, in inferenceStatusArgs)
 		waiting, _ := s.k8sClient.WaitingLLMPods(ctx)
 		text = waitingText(waiting, in.Model) + text
 		models, loading := s.modelUsage(pods)
-		text += modelUsageText(models, currency, in.Model)
-		if loading {
+		stopped, later := s.stoppedModels(pods, waiting)
+		text += modelUsageText(models, currency, in.Model) + stoppedText(stopped, currency, in.Model)
+		if loading || later {
 			text += "What the models did in the last days is still being read: ask again in a minute.\n"
 		}
 	}
