@@ -208,6 +208,26 @@ describe('SpendPage', () => {
     vi.useRealTimers();
   });
 
+  test('who each day went to, for the day that is pointed at', async () => {
+    const series = {
+      free: [0, 5, 3],
+      namespaces: [{ namespace: 'shop', days: [0, 6, 3] }, { namespace: 'search', days: [0, 3, 1] }],
+      workloads: [{ kind: 'workload', namespace: 'shop', name: 'web', days: [0, 5, 2] }],
+    };
+    axios.get.mockResolvedValue({ data: { ...data, series } });
+    const user = userEvent.setup();
+    render(<SpendPage />);
+    const list = await screen.findByRole('list', { name: 'Who the days went to' });
+    const legend = () => within(list).getAllByRole('listitem').map((li) => li.textContent);
+    expect(legend()).toEqual(['shop$9.00', 'search$4.00', 'Free room on nodes$8.00']);
+    await user.hover(screen.getByRole('button', { name: /^Tue, Jan 6/ }));
+    expect(legend()).toEqual(['shop$6.00', 'search$3.00', 'Free room on nodes$5.00']);
+    expect(screen.getByText('Tue, Jan 6')).toBeInTheDocument();
+    await user.unhover(screen.getByRole('list', { name: 'Cost per day' }));
+    await user.click(screen.getByRole('button', { name: 'Workload' }));
+    expect(legend()).toEqual(['web shop$7.00', 'Everything else$6.00', 'Free room on nodes$8.00']);
+  });
+
   test('no period that is longer than what is kept', async () => {
     axios.get.mockResolvedValue({ data: { ...data, retentionDays: 4, retentionBytes: 50 * 1024 ** 3 } });
     const { unmount } = render(<SpendPage />);

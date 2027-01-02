@@ -81,6 +81,8 @@ type CostSpent struct {
 	ClusterCost float64    `json:"clusterCost"`
 	Days        []SpentDay `json:"days"`
 	Rows        []SpentRow `json:"rows"` // the most expensive first
+	// Series is who made each of Days cost what it did, nil for a single day.
+	Series *SpentSeries `json:"series,omitempty"`
 	// VolumesFrom is the first day that tells the volumes of workloads from their
 	// nodes, empty when none does. Before it VolumesCost is not known.
 	VolumesFrom string `json:"volumesFrom,omitempty"`
@@ -307,7 +309,7 @@ func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 
 // getCostSpent godoc
 // @Summary      What some days cost, by namespace and workload
-// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. A day with filled was before this was installed, and worked out from Prometheus. Pods count under their workload. before is the same of the period before, as long as this one, when enough of both was recorded. With format=csv there is one line per day and workload.
+// @Description  Money for the recorded hours of the last days, today included, or of a month or a day (UTC): not a rate per month, and hours that were not recorded are not in it. A day with filled was before this was installed, and worked out from Prometheus. Pods count under their workload. series has the free room and the five namespaces and workloads that cost the most, day by day, in the order of days; what is left of a day is everything else. before is the same of the period before, as long as this one, when enough of both was recorded. With format=csv there is one line per day and workload.
 // @Tags         cluster
 // @Produce      json
 // @Produce      text/csv
@@ -364,6 +366,7 @@ func (s *Server) getCostSpent(c *gin.Context) {
 	}
 	spent := s.spent(rows, filter, now, period)
 	spent.FreeShared, spent.PodOf = share != "", podOf
+	spent.Series = spentSeries(rows, filter, spent.Days)
 	s.addBefore(spent, rows, filter, now, period, c.Query("month") != "")
 	c.JSON(200, spent)
 }
