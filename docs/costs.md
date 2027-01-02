@@ -60,7 +60,7 @@ Without them the days can only be filled as long as every node of that day is st
 | What a team cost in all, its part of the free room included | "Share the free room on nodes" on Spend |
 | A spreadsheet, with a line per day and workload | the CSV button on Spend |
 | The same from a script | `GET /api/v1/costs/spent?days=30&namespace=shop&find=worker&share=free&format=csv` |
-| The same from an AI assistant | `explain_costs` of the [MCP server](../README.md#connect-an-ai-assistant-mcp) |
+| The same from an AI assistant | `explain_costs` of the [MCP server](../README.md#connect-an-ai-assistant-mcp). Asked for some days, it also says who cost the most on each of them |
 | What a month costs at today's size, and how much of it is really used | **Cluster → Costs** |
 | What to do about it | **Optimize → Savings** and **Requests** |
 

@@ -89,7 +89,11 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 	spent := s.spent(rows, filter, now, period)
 	spent.FreeShared = in.ShareFree
 	s.addBefore(spent, rows, filter, now, period, strings.TrimSpace(in.Month) != "")
-	return spentText(spent, strings.Join(asked, ", "), recommender.CurrencySymbol(s.config), s.link("/cluster/spend?"+q.Encode())), nil
+	currency := recommender.CurrencySymbol(s.config)
+	if len(spent.Rows) > 0 {
+		spent.daysText = spentDaysText(rows, filter, spent.Days, now.UTC().Format(costhistory.DayLayout), func(v float64) string { return moneyText(currency, v) })
+	}
+	return spentText(spent, strings.Join(asked, ", "), currency, s.link("/cluster/spend?"+q.Encode())), nil
 }
 
 func costsText(r *CostReport, h *CostHistory, namespace, currency string, link func(string) string) (string, error) {
