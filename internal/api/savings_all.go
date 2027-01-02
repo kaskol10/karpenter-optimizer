@@ -21,6 +21,7 @@ const (
 	allSavingsTimeout = 90 * time.Second
 	minSaving         = 1.0 // a month; less is noise
 	largePart         = "volumes far larger than their data"
+	downloadsPart     = "downloads that start over and over"
 
 	// onlyRunsOn and onlyRunOn mark the evidence that says what ties a workload to a node.
 	onlyRunsOn = " only runs on nodes with "
@@ -31,13 +32,16 @@ const (
 
 // Saving is one way to pay less.
 type Saving struct {
-	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, right-size-pool, unused-volumes, large-volumes, quiet-workloads, unasked-model, empty-balancers, shared-balancers
+	Kind  string `json:"kind"` // idle-gpu, quiet-gpu, gpu-hours, empty-node, spare-node, cheaper-nodes, right-size, right-size-pool, unused-volumes, large-volumes, quiet-workloads, unasked-model, empty-balancers, shared-balancers, downloads
 	Title string `json:"title"`
 	// PerMonth is an estimate at today's prices. With UpTo it is what the thing
 	// costs now, and how much of it can go is for the owner to say.
 	PerMonth float64 `json:"perMonth"`
 	UpTo     bool    `json:"upTo,omitempty"`
-	How      string  `json:"how"`
+	// OnlyIf is what has to be true for it to cost anything, when that is not
+	// known. Such a cost is in no amount of the cluster.
+	OnlyIf string `json:"onlyIf,omitempty"`
+	How    string `json:"how"`
 	// Mind is what stands in the way or could go wrong.
 	Mind   []string `json:"mind"`
 	Action string   `json:"action"` // label of the link
@@ -88,7 +92,7 @@ type savingsInput struct {
 
 // getAllSavings godoc
 // @Summary      Every way found to pay less
-// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, models nobody asks, load balancers without a pod behind them or that could be one, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
+// @Description  GPU nodes that hardly work, hours in which no GPU ever works, nearly empty nodes, nodes whose pods fit on the others, cheaper nodes per NodePool, requests that fit what is used, workloads that hardly get any traffic, models nobody asks, load balancers without a pod behind them or that could be one, downloads that start over and over, volumes no pod uses and volumes far larger than their data, with what each is worth a month (estimated), what to do and what stands in the way. The largest first, without a total: they overlap.
 // @Tags         recommendations
 // @Produce      json
 // @Success      200  {object}  AllSavings
@@ -179,6 +183,13 @@ func (s *Server) allSavings(ctx context.Context) *AllSavings {
 	if in.storage != nil && in.storage.GrowthUnknown {
 		missing = append(missing, largePart+" ("+askedAgain+")")
 	}
+	if s.network != nil && in.costs != nil && in.costs.Network == nil {
+		if s.network.failed() {
+			missing = append(missing, downloadsPart+" ("+askedAgain+")")
+		} else {
+			pending = append(pending, downloadsPart)
+		}
+	}
 	if in.costs != nil && in.costs.balancersUnknown {
 		missing = append(missing, "some load balancers")
 	}
@@ -236,6 +247,11 @@ func listSavings(in savingsInput) []Saving {
 					x.How = "Change what ties its pods to it, the node selector of the workloads below, so they can run on other nodes; Karpenter then removes it."
 				}
 				x.Mind = append(x.Mind, "If jobs come and go there, they need a node while they run, and wait for it to start.")
+			case "downloads":
+				x.Kind, x.PerMonth = "downloads", item.worth
+				x.OnlyIf = "if it came through a NAT gateway"
+				x.How = "Find out why they start again and stop that, or keep what they download in a registry or a cache in your network."
+				x.Mind = append(slices.Clone(item.Evidence), "What comes by a VPC endpoint or to a node with a public address does not pay for a NAT gateway.")
 			default:
 				continue
 			}
@@ -660,7 +676,11 @@ func allSavingsText(r *AllSavings, symbol string, link func(string) string) stri
 		if x.UpTo {
 			upTo = "up to "
 		}
-		fmt.Fprintf(&b, "%d. %s: %s%s%s a month. %s %s %s: %s\n", i+1, x.Title, upTo, symbol, whole(x.PerMonth), x.How, strings.Join(x.Mind, " "), x.Action, link(x.Path))
+		onlyIf := ""
+		if x.OnlyIf != "" {
+			onlyIf = ", " + x.OnlyIf + " (not known, and in no cost of the cluster)"
+		}
+		fmt.Fprintf(&b, "%d. %s: %s%s%s a month%s. %s %s %s: %s\n", i+1, x.Title, upTo, symbol, whole(x.PerMonth), onlyIf, x.How, strings.Join(x.Mind, " "), x.Action, link(x.Path))
 	}
 	if len(r.Pending) > 0 {
 		fmt.Fprintf(&b, "Still being worked out: %s. Ask again in a minute.\n", strings.Join(r.Pending, ", "))
