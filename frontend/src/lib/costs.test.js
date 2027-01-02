@@ -40,7 +40,9 @@ describe('costs', () => {
     const named = (t) => t.w >= 60 && t.h >= 30;
     const boxes = readableMap(tiles, 300, 400, named);
     expect(boxes.every(named)).toBe(true);
-    expect(boxes.length).toBeGreaterThan(5);
+    expect(boxes.length).toBeGreaterThan(20); // square ones are 16
+    const all = boxes.reduce((sum, t) => sum + t.value, 0);
+    boxes.forEach((t) => expect((t.w * t.h) / (300 * 400)).toBeCloseTo(t.value / all, 6)); // still as large as it costs
     expect(boxes.at(-1).small).toHaveLength(41 - boxes.length);
     expect(readableMap(tiles.slice(0, 3), 300, 400, named)).toHaveLength(3);
     expect(readableMap(tiles, 300, 400, () => false)).toHaveLength(4);

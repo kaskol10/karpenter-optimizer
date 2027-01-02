@@ -104,7 +104,7 @@ function Tile({ tile, money, onOpen }) {
 function CostMap({ data, namespace, money, onOpen }) {
   const [ref, width] = useWidth();
   const [skip, setSkip] = useState([]); // how many larger ones each step left out
-  const height = width < 520 ? 460 : 420;
+  const height = width < 520 ? 560 : 420;
   const out = skip.at(-1) || 0;
   const tiles = tilesOf(data, namespace).slice(out);
   const boxes = mapBoxes(data, tiles, width, height, named);
