@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
-import { gbText, networkLimits, networkOf } from './network';
+import { gbText, networkLimits, networkOf, outsideText } from './network';
 
 const money = (v) => `$${v.toFixed(2)}`;
 const network = {
   gbPerDay: 12, zones: 3, zonesAtMostPerMonth: 7, exposedAtMostPerMonth: 3, prices: { internet: 0.09, zone: 0.01 },
   senders: [{ namespace: 'shop', name: 'web', gbPerDay: 10 }, { namespace: 'search', name: 'index', gbPerDay: 2 }],
+  receivers: [{ namespace: 'scan', name: 'pods that are gone', gbPerDay: 30 }], outsideGBPerDay: 25, outsideNATPerMonth: 36,
   routes: [{ namespace: 'shop', name: 'public', gbPerDay: 4, costPerMonth: 11 }],
   exposed: ['a', 'b', 'c', 'd'].map((name) => ({ namespace: 'x', name, gbPerDay: 1 })),
 };
@@ -18,6 +19,17 @@ test('the network of the cluster and of a namespace', () => {
   expect(networkOf({ network }, 'none')).toBeNull();
   expect(networkOf({ network }, '')).toMatchObject({ gbPerDay: 12, perMonth: 11, whole: true });
   expect(networkOf({ network }, 'search')).toMatchObject({ gbPerDay: 2, perMonth: 0, whole: false, routes: [] });
+});
+
+test('what came from outside the cluster', () => {
+  const all = networkOf({ network }, '');
+  expect(all.receivedGBPerDay).toBe(30);
+  expect(networkOf({ network }, 'scan')).toMatchObject({ gbPerDay: 0, receivedGBPerDay: 30 });
+  expect(outsideText(all, money).title).toBe('At least 25 GB a day came from outside the cluster');
+  expect(outsideText(all, money).detail).toContain('NAT gateway, a month like the last 24 hours costs about $36.00');
+  expect(outsideText({ ...all, outsideNATPerMonth: 0 }, money).detail).not.toContain('NAT');
+  expect(outsideText({ ...all, outsideGBPerDay: undefined }, money)).toBeNull();
+  expect(outsideText(networkOf({ network }, 'scan'), money)).toBeNull();
 });
 
 test('what is not in the amounts', () => {

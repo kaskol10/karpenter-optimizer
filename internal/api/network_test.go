@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,11 @@ func networkFixture(prices *awspricing.TransferPrices) *NetworkCost {
 			"kube-system/proxy-aaa": 900 * testGB, "kube-system/proxy-old": 900 * testGB, // the whole node
 			"gateway/envoy-out-5f-aaa": 5 * testGB, "gateway/envoy-in-5f-aaa": testGB, "vpn/door-0": 3 * testGB,
 		},
+		Received: map[string]float64{
+			"shop/web-7d-aaa": 4 * testGB, "scan/scan-1": 30 * testGB, // a Job that is gone
+			"kube-system/proxy-aaa": 900 * testGB,
+		},
+		NodesSent: 12 * testGB, NodesReceived: 42 * testGB,
 		Routes: []usage.RouteTraffic{
 			{Namespace: "shop", Name: "public", Gateway: "gateway/envoy-out-5f-aaa", Bytes: testGB},
 			{Namespace: "shop", Name: "public", Gateway: "gateway/envoy-out-5f-old", Bytes: testGB}, // a pod that is gone
@@ -42,7 +48,7 @@ func networkFixture(prices *awspricing.TransferPrices) *NetworkCost {
 }
 
 func TestBuildNetwork(t *testing.T) {
-	n := networkFixture(&awspricing.TransferPrices{Internet: 0.1, Zone: 0.01})
+	n := networkFixture(&awspricing.TransferPrices{Internet: 0.1, Zone: 0.01, NAT: 0.05})
 	if !near(n.GBPerDay, 18) || n.Senders[0] != (NetworkSender{"shop", "web", 8}) || n.Zones != 2 {
 		t.Errorf("sent %v in %d zones: %+v", n.GBPerDay, n.Zones, n.Senders)
 	}
@@ -52,8 +58,16 @@ func TestBuildNetwork(t *testing.T) {
 	if len(n.Routes) != 1 || n.Routes[0].Name != "public" || !near(n.Routes[0].CostPerMonth, 2*daysPerMonth*0.1) || !near(n.InternetPerDay, 2) {
 		t.Errorf("routes %+v", n.Routes)
 	}
-	if len(n.Exposed) != 1 || n.Exposed[0].Name != "door" || !near(n.ExposedAtMost, 3*daysPerMonth*0.1) || !near(n.ZonesAtMost, 18*daysPerMonth*0.02) {
+	if len(n.Exposed) != 1 || n.Exposed[0].Name != "door" || !near(n.ExposedAtMost, 3*daysPerMonth*0.1) || !near(n.ZonesAtMost, 12*daysPerMonth*0.02) {
 		t.Errorf("exposed %+v at most %v, zones at most %v", n.Exposed, n.ExposedAtMost, n.ZonesAtMost)
+	}
+	if len(n.Receivers) != 2 || n.Receivers[0] != (NetworkSender{"scan", goneName, 30}) || !near(n.ReceivedPerDay, 34) || !near(n.OutsidePerDay, 30) || !near(n.OutsideNAT, 30*daysPerMonth*0.05) {
+		t.Errorf("received %v, from outside %v at %v: %+v", n.ReceivedPerDay, n.OutsidePerDay, n.OutsideNAT, n.Receivers)
+	}
+	// Without the traffic of the nodes, all that pods sent may have left them.
+	day := &usage.NetworkDay{Sent: map[string]float64{"shop/web-1": testGB}}
+	if n := buildNetwork(day, []TopologyNode{{Zone: "a"}, {Zone: "b"}}, nil, &awspricing.TransferPrices{Zone: 0.01, NAT: 0.05}); !near(n.ZonesAtMost, daysPerMonth*0.02) || n.OutsidePerDay+n.OutsideNAT != 0 || n.Receivers == nil {
+		t.Errorf("without nodes: %+v", n)
 	}
 	if n := networkFixture(nil); n.Prices != nil || n.Routes[0].CostPerMonth != 0 || n.ZonesAtMost+n.ExposedAtMost != 0 || !near(n.GBPerDay, 18) {
 		t.Errorf("without prices: %+v", n)
@@ -62,7 +76,7 @@ func TestBuildNetwork(t *testing.T) {
 
 func TestNetworkInTheCosts(t *testing.T) {
 	r := buildCosts([]TopologyNode{costNode("general", 100, costPod("shop", "web", 5, 50, nil))}, nil)
-	addNetwork(r, networkFixture(&awspricing.TransferPrices{Internet: 0.1, Zone: 0.01}))
+	addNetwork(r, networkFixture(&awspricing.TransferPrices{Internet: 0.1, Zone: 0.01, NAT: 0.05}))
 	want := 2 * daysPerMonth * 0.1
 	sum := r.FreePerMonth
 	for _, ns := range r.Namespaces {
@@ -87,9 +101,12 @@ func TestNetworkInTheCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, text, "pods sent 18 GB. Where to is not measured", "- shop/web: 8 GB a day", "route shop/public answered 2 GB a day to the internet", "a limit, not an estimate", "right behind a public load balancer")
+	wantAll(t, text, "pods sent 18 GB. Where to is not measured", "- shop/web: 8 GB a day", "pods received 34 GB. Where from is not measured", "- scan/"+goneName+": 30 GB a day", "At least 30 GB a day came from outside the cluster", "NAT gateway", "route shop/public answered 2 GB a day to the internet", "a limit, not an estimate", "right behind a public load balancer")
 	text, _ = costsText(r, nil, "shop", "$", noLink)
-	wantAll(t, text, "pods sent 9 GB", "route shop/public")
+	wantAll(t, text, "pods sent 9 GB", "pods received 4 GB", "route shop/public")
+	if strings.Contains(text, "outside the cluster") {
+		t.Error("what came from outside is of no namespace")
+	}
 	r.Network = networkFixture(nil)
 	text, _ = costsText(r, nil, "", "$", noLink)
 	wantAll(t, text, "no price for traffic")

@@ -43,7 +43,9 @@ type InstanceSpec struct {
 type instanceCatalog struct {
 	specs map[string]InstanceSpec
 	// volumes is the price of a GiB of EBS storage for a month, by type (gp3).
-	volumes   map[string]float64
+	volumes map[string]float64
+	// nat is the price of a GB through a NAT gateway.
+	nat       float64
 	expiresAt time.Time
 }
 
@@ -117,7 +119,7 @@ func (c *Client) getCatalog(ctx context.Context) (*instanceCatalog, error) {
 func (c *Client) runCatalogLoad(load *catalogLoad) {
 	ctx, cancel := context.WithTimeout(context.Background(), catalogLoadTimeout)
 	defer cancel()
-	specs, volumes, err := c.downloadCatalog(ctx)
+	cat, err := c.downloadCatalog(ctx)
 
 	c.catalogMu.Lock()
 	defer c.catalogMu.Unlock()
@@ -127,35 +129,36 @@ func (c *Client) runCatalogLoad(load *catalogLoad) {
 		c.catalogRetryAt = time.Now().Add(catalogRetryAfter)
 		log.Printf("Warning: could not load the EC2 instance catalog: %v", err)
 	} else {
-		c.catalog = &instanceCatalog{specs: specs, volumes: volumes, expiresAt: time.Now().Add(catalogTTL)}
-		log.Printf("Loaded %d EC2 instance types for %s in %s", len(specs), c.region, time.Since(load.started).Round(time.Second))
+		cat.expiresAt = time.Now().Add(catalogTTL)
+		c.catalog = cat
+		log.Printf("Loaded %d EC2 instance types for %s in %s", len(cat.specs), c.region, time.Since(load.started).Round(time.Second))
 	}
 	c.catalogLoad = nil
 	close(load.done)
 }
 
-func (c *Client) downloadCatalog(ctx context.Context) (map[string]InstanceSpec, map[string]float64, error) {
+func (c *Client) downloadCatalog(ctx context.Context) (*instanceCatalog, error) {
 	url := fmt.Sprintf("%s/offers/v1.0/aws/AmazonEC2/current/%s/index.json", c.baseURL, c.region)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	resp, err := c.longHttpClient.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to download the price index: %w", err)
+		return nil, fmt.Errorf("failed to download the price index: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("price index returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("price index returned status %d", resp.StatusCode)
 	}
-	specs, volumes, err := parseCatalog(resp.Body, getLocationForRegion(c.region), PricingCurrencyForRegion(c.region))
+	cat, err := parseCatalog(resp.Body, getLocationForRegion(c.region), PricingCurrencyForRegion(c.region))
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to parse the price index: %w", err)
+		return nil, fmt.Errorf("failed to parse the price index: %w", err)
 	}
-	if len(specs) == 0 {
-		return nil, nil, fmt.Errorf("price index has no Linux instance types for %s", c.region)
+	if len(cat.specs) == 0 {
+		return nil, fmt.Errorf("price index has no Linux instance types for %s", c.region)
 	}
-	return specs, volumes, nil
+	return cat, nil
 }
 
 type indexProduct struct {
@@ -187,12 +190,13 @@ type indexTerm struct {
 // time: decoded whole, the index needs over 1 GiB. It relies on the order AWS
 // writes it in (products, then terms with OnDemand before Reserved) to stop
 // before the reserved prices, which are 40% of the file.
-func parseCatalog(r io.Reader, location, currency string) (map[string]InstanceSpec, map[string]float64, error) {
+func parseCatalog(r io.Reader, location, currency string) (*instanceCatalog, error) {
 	dec := json.NewDecoder(r)
 	specs := make(map[string]InstanceSpec)
 	typeBySKU := make(map[string]string)
 	volumes := make(map[string]float64)
 	volumeBySKU := make(map[string]string)
+	natSKU, nat := make(map[string]bool), 0.0
 
 	err := eachKey(dec, func(section string) error {
 		switch section {
@@ -208,6 +212,10 @@ func parseCatalog(r io.Reader, location, currency string) (map[string]InstanceSp
 				// copied to a second zone, which have the same name and cost double.
 				if p.ProductFamily == "Storage" && a.Location == location && a.VolumeAPIName != "" && strings.Contains(a.UsageType, "EBS:VolumeUsage") && !strings.Contains(a.UsageType, "MULTI_AZ") {
 					volumeBySKU[sku] = strings.ToLower(a.VolumeAPIName)
+					return nil
+				}
+				if p.ProductFamily == "NAT Gateway" && a.Location == location && natUsage.MatchString(a.UsageType) {
+					natSKU[sku] = true
 					return nil
 				}
 				// The same SKU filters as queryGetProducts: plain Linux, shared
@@ -246,7 +254,7 @@ func parseCatalog(r io.Reader, location, currency string) (map[string]InstanceSp
 				return eachKey(dec, func(sku string) error {
 					it, wanted := typeBySKU[sku]
 					volume, isVolume := volumeBySKU[sku]
-					if !wanted && !isVolume {
+					if !wanted && !isVolume && !natSKU[sku] {
 						return skipValue(dec)
 					}
 					var terms map[string]indexTerm
@@ -256,6 +264,10 @@ func parseCatalog(r io.Reader, location, currency string) (map[string]InstanceSp
 					for _, term := range terms {
 						for _, dim := range term.PriceDimensions {
 							if price, err := strconv.ParseFloat(dim.PricePerUnit[currency], 64); err == nil && price > 0 {
+								if natSKU[sku] {
+									nat = max(nat, price)
+									continue
+								}
 								if isVolume {
 									volumes[volume] = max(volumes[volume], price)
 									continue
@@ -274,9 +286,9 @@ func parseCatalog(r io.Reader, location, currency string) (map[string]InstanceSp
 		}
 	})
 	if err != nil && !errors.Is(err, errStopParsing) {
-		return nil, nil, err
+		return nil, err
 	}
-	return specs, volumes, nil
+	return &instanceCatalog{specs: specs, volumes: volumes, nat: nat}, nil
 }
 
 var errStopParsing = errors.New("stop parsing")

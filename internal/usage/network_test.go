@@ -42,6 +42,18 @@ func TestPrometheusNetwork(t *testing.T) {
 			row(`"namespace":"shop","ingress":"api","controller_namespace":"ingress","controller_pod":"nginx-1"`, 500-10*ago)
 			row(`"exported_namespace":"search","namespace":"ingress","ingress":"find","controller_namespace":"ingress","controller_pod":"nginx-1"`, 500-20*ago)
 			row(`"namespace":"shop","ingress":"quiet","controller_namespace":"ingress","controller_pod":"nginx-1"`, 7)
+		case strings.Contains(q, `id="/"`) && strings.Contains(q, "max_over_time"):
+			v := 700 - 10*ago // sent
+			if strings.Contains(q, "receive") {
+				v = 2000 - 50*ago
+			}
+			row(`"instance":"node-1","interface":"eth0"`, v)
+			row(`"instance":"node-1","interface":"ens6"`, 3)
+		case strings.Contains(q, "receive") && strings.Contains(q, "max_over_time"):
+			row(`"namespace":"shop","pod":"web-1"`, 1000-20*ago)
+			if ago == 6 { // came and went between two readings
+				row(`"namespace":"shop","pod":"job-1"`, 300)
+			}
 		default:
 			row(`"namespace":"shop","pod":"web-1"`, 1000-10*ago)
 			if ago < 4 {
@@ -60,15 +72,16 @@ func TestPrometheusNetwork(t *testing.T) {
 	if got != nil {
 		slices.SortFunc(got.Routes, func(a, b RouteTraffic) int { return strings.Compare(a.Name, b.Name) })
 	}
-	want := &NetworkDay{Sent: map[string]float64{"shop/web-1": 240, "shop/new-1": 50, "shop/again-0": 5}, Routes: []RouteTraffic{
-		{Namespace: "shop", Name: "api", Gateway: "ingress/nginx-1", Bytes: 240},
-		{Namespace: "search", Name: "find", Gateway: "ingress/nginx-1", Bytes: 480},
-		{Namespace: "shop", Name: "web", Gateway: "gateway/envoy-1", Bytes: 240},
-	}}
+	want := &NetworkDay{Sent: map[string]float64{"shop/web-1": 240, "shop/new-1": 50, "shop/again-0": 5},
+		Received: map[string]float64{"shop/web-1": 480, "shop/job-1": 300}, NodesSent: 240, NodesReceived: 1200, Routes: []RouteTraffic{
+			{Namespace: "shop", Name: "api", Gateway: "ingress/nginx-1", Bytes: 240},
+			{Namespace: "search", Name: "find", Gateway: "ingress/nginx-1", Bytes: 480},
+			{Namespace: "shop", Name: "web", Gateway: "gateway/envoy-1", Bytes: 240},
+		}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v", got, err)
 	}
-	for _, fail = range []string{"container_network", "envoy_cluster", "nginx_ingress"} {
+	for _, fail = range []string{"container_network_transmit_bytes_total{pod", "container_network_receive_bytes_total{pod", `transmit_bytes_total{id="/"`, `receive_bytes_total{id="/"`, "envoy_cluster", "nginx_ingress"} {
 		if _, err := NewPrometheus(srv.URL).Network(context.Background()); err == nil {
 			t.Errorf("%s: no error", fail)
 		}

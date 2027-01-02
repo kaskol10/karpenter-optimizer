@@ -20,10 +20,14 @@ type TransferPrices struct {
 	Internet float64 `json:"internet"`
 	// Zone is of what goes to another zone, for each of the two sides.
 	Zone float64 `json:"zone"`
+	// NAT is of what goes through a NAT gateway, in or out. It comes with the
+	// instance catalog: 0 while that is not loaded.
+	NAT float64 `json:"nat,omitempty"`
 }
 
 var (
 	internetUsage = regexp.MustCompile(`^([A-Z0-9]+-)?DataTransfer-Out-Bytes$`)
+	natUsage      = regexp.MustCompile(`^([A-Z0-9]+-)?NatGateway-Bytes$`)
 	zoneUsage     = regexp.MustCompile(`^([A-Z0-9]+-)?DataTransfer-Regional-Bytes$`)
 )
 
@@ -62,7 +66,11 @@ func (c *Client) TransferPrices(context.Context) (*TransferPrices, error) {
 	if t.prices == nil {
 		return nil, t.err
 	}
-	return t.prices, nil
+	prices := *t.prices
+	if cat := c.loadedCatalog(); cat != nil {
+		prices.NAT = cat.nat
+	}
+	return &prices, nil
 }
 
 func (c *Client) readTransferPrices(ctx context.Context) (*TransferPrices, error) {
