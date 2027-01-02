@@ -49,7 +49,7 @@ func networkFixture(prices *awspricing.TransferPrices) *NetworkCost {
 
 func TestBuildNetwork(t *testing.T) {
 	n := networkFixture(&awspricing.TransferPrices{Internet: 0.1, Zone: 0.01, NAT: 0.05})
-	if !near(n.GBPerDay, 18) || n.Senders[0] != (NetworkSender{"shop", "web", 8}) || n.Zones != 2 {
+	if !near(n.GBPerDay, 18) || n.Senders[0] != (NetworkSender{Namespace: "shop", Name: "web", GBPerDay: 8}) || n.Zones != 2 {
 		t.Errorf("sent %v in %d zones: %+v", n.GBPerDay, n.Zones, n.Senders)
 	}
 	if last := n.Senders[len(n.Senders)-1]; last.Name != "envoy-in" && last.Name != goneName {
@@ -61,7 +61,7 @@ func TestBuildNetwork(t *testing.T) {
 	if len(n.Exposed) != 1 || n.Exposed[0].Name != "door" || !near(n.ExposedAtMost, 3*daysPerMonth*0.1) || !near(n.ZonesAtMost, 12*daysPerMonth*0.02) {
 		t.Errorf("exposed %+v at most %v, zones at most %v", n.Exposed, n.ExposedAtMost, n.ZonesAtMost)
 	}
-	if len(n.Receivers) != 2 || n.Receivers[0] != (NetworkSender{"scan", goneName, 30}) || !near(n.ReceivedPerDay, 34) || !near(n.OutsidePerDay, 30) || !near(n.OutsideNAT, 30*daysPerMonth*0.05) {
+	if len(n.Receivers) != 2 || n.Receivers[0] != (NetworkSender{Namespace: "scan", Name: goneName, GBPerDay: 30, Pods: 1, LargestGB: 30}) || !near(n.ReceivedPerDay, 34) || !near(n.OutsidePerDay, 30) || !near(n.OutsideNAT, 30*daysPerMonth*0.05) {
 		t.Errorf("received %v, from outside %v at %v: %+v", n.ReceivedPerDay, n.OutsidePerDay, n.OutsideNAT, n.Receivers)
 	}
 	// Without the traffic of the nodes, all that pods sent may have left them.

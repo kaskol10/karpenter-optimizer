@@ -20,8 +20,12 @@ export function FocusBanner({ focus, nodes, loading, onBack, onClear }) {
       <Crosshair className="h-4 w-4" />
       <AlertTitle className="flex flex-wrap items-center gap-x-2">
         Focused on
-        {focus.pod && <span className="font-mono">{focus.pod}</span>}
-        <span className="text-muted-foreground font-normal">on</span>
+        {focus.pod && (
+          <>
+            <span className="font-mono">{focus.pod}</span>
+            <span className="text-muted-foreground font-normal">on</span>
+          </>
+        )}
         <span className="font-mono">{focus.node}</span>
       </AlertTitle>
       <AlertDescription className="space-y-2">

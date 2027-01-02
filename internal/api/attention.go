@@ -75,6 +75,8 @@ type AttentionItem struct {
 	CostPerHour float64 `json:"costPerHour,omitempty"`
 	Action      string  `json:"action"` // label of the link
 	Path        string  `json:"path"`   // the page of this app to open
+	// worth is what a month may cost when that is not certain: it only ranks.
+	worth float64
 }
 
 // AttentionCheck is one thing that was looked at. An empty list only means
@@ -118,6 +120,7 @@ type attentionInput struct {
 	gpuPerHour  float64                         // what a GPU costs, 0 while not known
 	priceRises  []priceRise
 	costRises   *costRises
+	network     *NetworkCost // nil while not known
 }
 
 type attentionCache struct {
@@ -186,7 +189,7 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	}
 
 	// Each one only waits for the cluster, so they run side by side.
-	var nodesErr, pendingErr, restartsErr, disruptionsErr, storageErr, servingErr, gatewayErr error
+	var nodesErr, pendingErr, restartsErr, disruptionsErr, storageErr, servingErr, gatewayErr, networkErr error
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if in.nodes, nodesErr = s.k8sClient.GetAllNodesWithUsage(ctx); nodesErr == nil {
@@ -208,6 +211,9 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 			in.gpuBusy, in.podUse = snap.GPUBusy, snap.Pods
 		}
 	})
+	if s.network != nil {
+		wg.Go(func() { in.network, networkErr = s.recentNetwork(ctx) })
+	}
 	wg.Wait()
 	in.gpuHours, in.gpuPerHour, _, _ = s.gpuHistory.get(in.now)
 	in.priceRises = s.readPriceRises(in.now, in.price)
@@ -220,6 +226,9 @@ func (s *Server) gatherAttention(ctx context.Context) (attentionInput, []Attenti
 	check("Volumes", storageErr)
 	if in.costRises != nil {
 		check("Cost against the week before", nil)
+	}
+	if s.network != nil {
+		check("Network traffic", networkErr)
 	}
 	if servingErr != nil || len(in.serving) > 0 {
 		check("Model servers", servingErr)
@@ -312,6 +321,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 	items = append(items, nearlyEmptyItems(in)...)
 	items = append(items, storageItems(in)...)
 	items = append(items, savingItems(in)...)
+	items = append(items, downloadItems(in)...)
 	items = append(items, costRiseItems(in)...)
 	items = append(items, priceRiseItems(in)...)
 
@@ -321,7 +331,7 @@ func buildAttention(in attentionInput) []AttentionItem {
 		if a.Severity != b.Severity {
 			return rank[a.Severity] < rank[b.Severity]
 		}
-		return a.Severity == severitySaving && a.CostPerHour > b.CostPerHour
+		return a.Severity == severitySaving && max(a.CostPerHour*hoursPerMonth, a.worth) > max(b.CostPerHour*hoursPerMonth, b.worth)
 	})
 	return items
 }
