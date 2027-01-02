@@ -12,7 +12,7 @@ import { MetaLine } from './NodeBits';
 import { RightsizeNote, Room } from './RightsizeNote';
 import { API_URL } from '../lib/api';
 import { formatCurrency } from '../lib/currency';
-import { PARTS, SORTS, balancersOf, gpuNote, notUsed, nowNote, outOf100, paceNotes, percent, ranNote, ranText, readableMap, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
+import { PARTS, SORTS, balancersOf, gpuNote, largestOpen, mapBoxes, notUsed, nowNote, outOf100, paceNotes, percent, ranNote, ranText, realMonth, recordedCosts, tilesOf, totalOf, workloadRows, spotGuessNote } from '../lib/costs';
 import { range } from '../lib/costHistory';
 import { poolLabel } from '../lib/nodes';
 import { carbonCosts, formatCarbon } from '../lib/footprint';
@@ -61,7 +61,7 @@ function Tile({ tile, money, onOpen }) {
   const w = Math.max(tile.w - GAP, 1);
   const h = Math.max(tile.h - GAP, 1);
   const label = [
-    tile.label,
+    tile.within ? `${tile.label} in ${tile.within}` : tile.label,
     `${money(tile.value)} a month`,
     tile.used > 0 && `${percent(tile.used, tile.value)} really used`,
     tile.gpuIdle > 0 && `${percent(tile.gpuIdle, tile.value)} for GPUs that did nothing`,
@@ -92,6 +92,7 @@ function Tile({ tile, money, onOpen }) {
         <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] rounded-sm bg-card/90 px-1.5 py-0.5 text-xs leading-tight text-foreground">
           <TileName tile={tile} amount={amount} />
           {amount && <span className="block truncate tabular-nums">{money(tile.value)}{tile.short && ' free'}</span>}
+          {tile.within && h >= 62 && <span className="block truncate text-muted-foreground">{tile.within}</span>}
         </span>
       )}
     </Box>
@@ -105,9 +106,11 @@ function CostMap({ data, namespace, money, onOpen }) {
   const [skip, setSkip] = useState([]); // how many larger ones each step left out
   const height = width < 520 ? 460 : 420;
   const out = skip.at(-1) || 0;
-  const boxes = readableMap(tilesOf(data, namespace).slice(out), width, height, named);
+  const tiles = tilesOf(data, namespace).slice(out);
+  const boxes = mapBoxes(data, tiles, width, height, named);
+  const large = largestOpen(data, tiles);
   const open = (t) => {
-    if (t.small) return () => setSkip([...skip, out + boxes.length - 1]);
+    if (t.small) return () => setSkip([...skip, out + tiles.length - t.small.length]);
     return t.namespace ? () => onOpen(t.namespace) : undefined;
   };
   return (
@@ -118,6 +121,12 @@ function CostMap({ data, namespace, money, onOpen }) {
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />Larger ones
           </button>
           <span className="text-muted-foreground">Without the {out} largest</span>
+        </p>
+      )}
+      {large && (
+        <p className="mb-2 text-sm">
+          <button type="button" className="font-medium text-primary hover:underline" onClick={() => onOpen(large.tile.namespace)}>{large.tile.label}</button>
+          {` is ${percent(large.tile.value, large.tile.value / large.share)} of this map, ${money(large.tile.value)} a month, so it is split into its workloads.`}
         </p>
       )}
       <div ref={ref} className="relative w-full" style={{ height }}>

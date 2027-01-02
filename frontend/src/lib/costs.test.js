@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { foldSmall, gpuNote, outOf100, nowNote, paceNotes, ranNote, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth, restText } from './costs';
+import { foldSmall, gpuNote, largestOpen, mapBoxes, outOf100, nowNote, paceNotes, ranNote, percent, readableMap, sharedStarts, slices, spotGuessNote, tilesOf, treemap, workloadRows, holderCosts, realMonth, restText } from './costs';
 
 const w = (name, used, idle, unmeasured = 0) => ({ name, usedPerMonth: used, idlePerMonth: idle, unmeasuredPerMonth: unmeasured, costPerMonth: used + idle + unmeasured });
 const data = {
@@ -65,6 +65,27 @@ describe('costs', () => {
     }
     expect(treemap([], 100, 100)).toEqual([]);
     expect(treemap(tiles, 0, 100)).toEqual([]);
+  });
+
+  test('a namespace that is most of the map is drawn as its workloads, in its place', () => {
+    const named = (t) => t.w >= 60 && t.h >= 30;
+    expect(largestOpen(data, tilesOf(data, ''))).toBeNull(); // 45 of 100
+    const most = { ...data, freeRoom: [] };
+    const tiles = tilesOf(most, '');
+    expect(largestOpen(most, tiles)).toMatchObject({ tile: { namespace: 'shop' }, share: 45 / 70 });
+    const [whole, other] = readableMap(tiles, 700, 400, named);
+    const boxes = mapBoxes(most, tiles, 700, 400, named);
+    expect(boxes.map((b) => [b.label, b.within])).toEqual([['web', 'shop'], ['db', 'shop'], ['Volumes no pod uses', 'shop'], ['No namespace', undefined]]);
+    expect(boxes.at(-1)).toEqual(other);
+    const inside = boxes.slice(0, 3);
+    expect(inside.reduce((sum, b) => sum + b.w * b.h, 0)).toBeCloseTo(whole.w * whole.h);
+    inside.forEach((b) => {
+      expect(b.namespace).toBe('shop');
+      expect((b.w * b.h) / b.value).toBeCloseTo((other.w * other.h) / other.value); // still as large as it costs
+      expect(b.x >= whole.x - 1e-6 && b.x + b.w <= whole.x + whole.w + 1e-6).toBe(true);
+    });
+    const one = { ...most, namespaces: [{ ...most.namespaces[0], unusedVolumesPerMonth: 0, workloads: [w('web', 30, 10)] }] };
+    expect(largestOpen(one, tilesOf(one, ''))).toBeNull(); // nothing to split
   });
 
   test('workloads by cost or by what is not used, of a namespace or by text', () => {
