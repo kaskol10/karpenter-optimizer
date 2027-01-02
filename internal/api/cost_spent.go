@@ -302,7 +302,7 @@ func buildSpent(rows []costhistory.Row, f spentFilter, now time.Time, p spentPer
 
 func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 	rows, err := s.costHistory.Rows(p.from.Format(costhistory.DayLayout), p.to.Format(costhistory.DayLayout))
-	return splitFree(rows), err
+	return joinMadeUp(splitFree(rows)), err
 }
 
 // getCostSpent godoc
