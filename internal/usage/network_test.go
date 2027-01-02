@@ -13,11 +13,12 @@ import (
 
 func TestPrometheusNetwork(t *testing.T) {
 	t.Parallel()
-	fail := ""
+	fail, busy, reads := "", 0, 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		q := r.Form.Get("query")
-		if fail != "" && strings.Contains(q, fail) || strings.Contains(q, "offset 16h") {
+		if fail != "" && strings.Contains(q, fail) || strings.Contains(q, "offset 16h") || strings.Contains(q, "offset 6h") && reads < busy {
+			reads++
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -73,7 +74,7 @@ func TestPrometheusNetwork(t *testing.T) {
 		slices.SortFunc(got.Routes, func(a, b RouteTraffic) int { return strings.Compare(a.Name, b.Name) })
 	}
 	want := &NetworkDay{Sent: map[string]float64{"shop/web-1": 240, "shop/new-1": 50, "shop/again-0": 5},
-		Received: map[string]float64{"shop/web-1": 480, "shop/job-1": 300}, NodesSent: 240, NodesReceived: 1200, Routes: []RouteTraffic{
+		Received: map[string]float64{"shop/web-1": 480, "shop/job-1": 300}, MissedHours: 2, NodesSent: 240, NodesReceived: 1200, Routes: []RouteTraffic{
 			{Namespace: "shop", Name: "api", Gateway: "ingress/nginx-1", Bytes: 240},
 			{Namespace: "search", Name: "find", Gateway: "ingress/nginx-1", Bytes: 480},
 			{Namespace: "shop", Name: "web", Gateway: "gateway/envoy-1", Bytes: 240},
@@ -81,6 +82,16 @@ func TestPrometheusNetwork(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v", got, err)
 	}
+	// The reading in which job-1 came and went fails once, and then always.
+	busy = 1
+	if got, err = NewPrometheus(srv.URL).Network(context.Background()); err != nil || got.Received["shop/job-1"] != 300 || got.MissedHours != 2 {
+		t.Errorf("a busy Prometheus: %+v, %v", got, err)
+	}
+	busy = 1000
+	if got, err = NewPrometheus(srv.URL).Network(context.Background()); err != nil || got.Received["shop/job-1"] != 0 || got.Received["shop/web-1"] != 480 || got.MissedHours != 4 {
+		t.Errorf("a reading that always fails: %+v, %v", got, err)
+	}
+	busy = 0
 	for _, fail = range []string{"container_network_transmit_bytes_total{pod", "container_network_receive_bytes_total{pod", `transmit_bytes_total{id="/"`, `receive_bytes_total{id="/"`, "envoy_cluster", "nginx_ingress"} {
 		if _, err := NewPrometheus(srv.URL).Network(context.Background()); err == nil {
 			t.Errorf("%s: no error", fail)

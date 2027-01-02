@@ -61,8 +61,14 @@ func TestBuildNetwork(t *testing.T) {
 	if len(n.Exposed) != 1 || n.Exposed[0].Name != "door" || !near(n.ExposedAtMost, 3*daysPerMonth*0.1) || !near(n.ZonesAtMost, 12*daysPerMonth*0.02) {
 		t.Errorf("exposed %+v at most %v, zones at most %v", n.Exposed, n.ExposedAtMost, n.ZonesAtMost)
 	}
-	if len(n.Receivers) != 2 || n.Receivers[0] != (NetworkSender{Namespace: "scan", Name: goneName, GBPerDay: 30, Pods: 1, LargestGB: 30}) || !near(n.ReceivedPerDay, 34) || !near(n.OutsidePerDay, 30) || !near(n.OutsideNAT, 30*daysPerMonth*0.05) {
+	if len(n.Receivers) != 2 || n.Receivers[0] != (NetworkSender{Namespace: "scan", Name: goneName, GBPerDay: 30}) || !near(n.ReceivedPerDay, 34) || !near(n.OutsidePerDay, 30) || !near(n.OutsideNAT, 30*daysPerMonth*0.05) {
 		t.Errorf("received %v, from outside %v at %v: %+v", n.ReceivedPerDay, n.OutsidePerDay, n.OutsideNAT, n.Receivers)
+	}
+	// A Job that is still trying: its pods have its name, and only one runs.
+	again := buildNetwork(&usage.NetworkDay{Received: map[string]float64{"scan/job-5c-a": testGB, "scan/job-5c-b": 2 * testGB, "scan/job-5c-c": 3 * testGB}},
+		[]TopologyNode{{Pods: []TopologyPod{{Namespace: "scan", Name: "job-5c-c", WorkloadName: "job-5c"}}}}, nil, nil)
+	if want := (NetworkSender{Namespace: "scan", Name: "job-5c", GBPerDay: 3, pods: 2, largestGB: 2}); len(again.gone) != 1 || again.gone[0] != want || !near(again.Receivers[0].GBPerDay, 6) {
+		t.Errorf("gone %+v of %+v", again.gone, again.Receivers)
 	}
 	// Without the traffic of the nodes, all that pods sent may have left them.
 	day := &usage.NetworkDay{Sent: map[string]float64{"shop/web-1": testGB}}
@@ -107,6 +113,9 @@ func TestNetworkInTheCosts(t *testing.T) {
 	if strings.Contains(text, "outside the cluster") {
 		t.Error("what came from outside is of no namespace")
 	}
+	r.Network.MissedHours = 4
+	text, _ = costsText(r, nil, "", "$", noLink)
+	wantAll(t, text, "4 of the last 24 hours could not be read yet")
 	r.Network = networkFixture(nil)
 	text, _ = costsText(r, nil, "", "$", noLink)
 	wantAll(t, text, "no price for traffic")
@@ -133,6 +142,17 @@ func TestNetworkHistory(t *testing.T) {
 	s := &Server{network: h}
 	if n, loading := s.networkCost(context.Background(), nil, nil); loading || n == nil || !near(n.GBPerDay, 1) || n.Senders[0].Name != goneName {
 		t.Errorf("%+v, %v", n, loading)
+	}
+	// A newer one with hours missing does not replace it, and is read again soon.
+	f.day = &usage.NetworkDay{Sent: map[string]float64{"shop/web-1": 2 * testGB}, MissedHours: 4}
+	h.read()
+	if day, _ := h.get(time.Now()); day.MissedHours != 0 || time.Until(h.next) > networkRetry {
+		t.Errorf("kept %+v until %v", day, h.next)
+	}
+	h.at = time.Now().Add(-2 * networkKept)
+	h.read()
+	if n, _ := s.networkCost(context.Background(), nil, nil); n.MissedHours != 4 || !near(n.GBPerDay, 2) {
+		t.Errorf("an old one is kept: %+v", n)
 	}
 	f.err = errors.New("down")
 	h.read()

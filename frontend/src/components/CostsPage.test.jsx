@@ -206,7 +206,7 @@ describe('CostsPage', () => {
       ...data, costPerMonth: data.costPerMonth + 11, internetPerMonth: 11,
       network: {
         gbPerDay: 14, zones: 3, zonesAtMostPerMonth: 8, exposedAtMostPerMonth: 0, prices: { internet: 0.09, zone: 0.01 },
-        receivers: [{ namespace: 'scan', name: 'pods that are gone', gbPerDay: 30 }], outsideGBPerDay: 25, outsideNATPerMonth: 36,
+        receivers: [{ namespace: 'scan', name: 'pods that are gone', gbPerDay: 30 }], outsideGBPerDay: 25, outsideNATPerMonth: 36, missedHours: 2,
         senders: Array.from({ length: 10 }, (_, i) => ({ namespace: 'shop', name: `web-${i}`, gbPerDay: 1.4 })),
         routes: [{ namespace: 'shop', name: 'public', gbPerDay: 4, costPerMonth: 11 }],
       },
@@ -216,6 +216,7 @@ describe('CostsPage', () => {
     expect(within(screen.getByRole('list', { name: 'Routes that answer the internet' })).getByRole('listitem')).toHaveTextContent('public shop4 GB a day, $11.00 a month');
     expect(within(screen.getByRole('list', { name: 'Received the most' })).getByRole('listitem')).toHaveTextContent('pods that are gone scan30 GB a day');
     expect(screen.getByText('At least 25 GB a day came from outside the cluster')).toBeInTheDocument();
+    expect(screen.getByText(/^2 of the 24 hours could not be read yet/)).toBeInTheDocument();
     const sent = screen.getByRole('list', { name: 'Sent the most' });
     expect(within(sent).getAllByRole('listitem')).toHaveLength(8);
     await userEvent.click(screen.getByRole('button', { name: 'Show all 10' }));
