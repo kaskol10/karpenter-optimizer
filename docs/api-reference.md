@@ -499,13 +499,22 @@ Discovers in-cluster LLM serving pods (vLLM/sglang, matched by image or command)
     }
   ],
   "modelsLoading": false,
-  "waiting": [{ "namespace": "prod", "name": "llama-70b-0", "noNode": true }]
+  "waiting": [{ "namespace": "prod", "name": "llama-70b-0", "noNode": true }],
+  "stopped": [
+    {
+      "namespace": "prod", "model": "meta-llama/Llama-3-70B", "days": 5, "replicaHours": 60,
+      "inputTokens": 90000000, "cachedTokens": 0, "outputTokens": 4000000, "requests": 21000, "counted": true,
+      "workloads": ["llama-70b"], "cost": 240, "costSince": "2026-01-05", "currency": "USD"
+    }
+  ]
 }
 ```
 
 `waiting` are the LLM servers that do not run yet. `noNode` is true while no node has taken the pod, which is normal when GPU nodes only run in working hours; otherwise it is being started on its node.
 
 `models` is what each model that runs now did in the last 7 days, from the counters of its servers in Prometheus (`PROMETHEUS_URL`, with vLLM, vLLM-Omni or SGLang scraped; empty without). Tokens, requests and hours are measured. `cost` is estimated: the price of its replicas now for the hours they ran; it is left out when a replica has no price, and `costPerMTok` also without tokens. `inputTokens` include `cachedTokens`, those found in the prefix cache. It is read every 30 minutes; `modelsLoading` is true until the first time.
+
+`stopped` is the same for the models that no server serves now, such as those on GPU nodes that are off at night, the most expensive first. Their `cost` is another one: what the cost history recorded for their `workloads` in the last 7 UTC days, today included, from `costSince` on. It is left out when nothing was recorded, or when a workload served more than one model in those days. `counted` is false when a server did not count its requests on every day it ran: no requests says nothing then.
 
 Placement fields (`node`, `nodeInstanceType`, `gpuModel`, `gpuCapacity`) are filled from node labels and may be empty when the node lacks them. `nodeHostname` is the node's `kubernetes.io/hostname` label (falls back to the node name); it is the friendly identifier shown on the serving cards, while `node` stays the raw node name used by `kubectl`. `gpuDevices` lists the specific physical GPU cards a pod occupies (from the HAMi/KAI `hami.io/vgpu-devices-allocated` annotation) and is only present on HAMi/KAI clusters — it is omitted for standard whole-GPU pods.
 
