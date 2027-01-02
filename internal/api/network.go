@@ -19,7 +19,7 @@ const (
 	networkTTL     = time.Hour
 	networkRetry   = 5 * time.Minute
 	networkTimeout = 10 * time.Minute
-	daysPerMonth   = hoursPerMonth / 24
+	daysPerMonth   = hoursPerMonth / 24.0 // 30.4, as hours are counted
 	bytesPerGB     = 1 << 30 // as AWS bills them
 	goneName       = "pods that are gone"
 )
@@ -29,6 +29,10 @@ type NetworkSender struct {
 	Namespace string  `json:"namespace"`
 	Name      string  `json:"name"`
 	GBPerDay  float64 `json:"gbPerDay"`
+	// Pods is how many pods received it, and LargestGB the most that one did.
+	// Only of receivers.
+	Pods      int     `json:"pods,omitempty"`
+	LargestGB float64 `json:"largestGB,omitempty"`
 }
 
 // RouteCost is an HTTPRoute or Ingress and what it answers to the internet.
@@ -191,11 +195,19 @@ func buildNetwork(day *usage.NetworkDay, nodes []TopologyNode, balancers []kuber
 			exposed[of] += gb
 		}
 	})
+	pods, largest := map[[2]string]int{}, map[[2]string]float64{}
 	each(day.Received, func(_ string, of [2]string, gb float64) {
 		received[of] += gb
+		pods[of]++
+		largest[of] = max(largest[of], gb)
 		n.ReceivedPerDay += gb
 	})
 	n.Senders, n.Receivers = sendersOf(sent), sendersOf(received)
+	for i := range n.Receivers {
+		r := &n.Receivers[i]
+		of := [2]string{r.Namespace, r.Name}
+		r.Pods, r.LargestGB = pods[of], largest[of]
+	}
 	n.OutsidePerDay = max(0, day.NodesReceived-day.NodesSent) / bytesPerGB
 	var open float64
 	for _, gb := range exposed {
