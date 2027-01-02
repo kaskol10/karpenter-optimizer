@@ -127,6 +127,31 @@ export function readableMap(tiles, width, height, named) {
   }
 }
 
+// From this part of the map on, a namespace is drawn as its workloads: one box
+// for most of the money says nothing.
+const MOST_OF_IT = 0.6;
+
+// largestOpen is the namespace that the map draws as its workloads, null when
+// there is none so large or it has nothing to split.
+export function largestOpen(data, tiles) {
+  const [first] = tiles;
+  const all = tiles.reduce((sum, t) => sum + t.value, 0);
+  if (!first?.namespace || first.value < all * MOST_OF_IT) return null;
+  const parts = tilesOf(data, first.namespace);
+  return parts.length > 1 ? { tile: first, parts, share: first.value / all } : null;
+}
+
+// mapBoxes is the map: the boxes of readableMap, with the workloads of the
+// largest namespace in the place of its box when that is most of the map.
+export function mapBoxes(data, tiles, width, height, named) {
+  const boxes = readableMap(tiles, width, height, named);
+  const large = largestOpen(data, tiles);
+  return boxes.flatMap((b) => {
+    if (b.id !== large?.tile.id) return [b];
+    return readableMap(large.parts, b.w, b.h, named).map(({ small, ...t }) => ({ ...t, id: `${b.id}/${t.id}`, x: b.x + t.x, y: b.y + t.y, namespace: b.namespace, within: b.namespace }));
+  });
+}
+
 export const SORTS = [
   { id: 'cost', label: 'Costs the most' },
   { id: 'idle', label: 'Most requested and not used' },

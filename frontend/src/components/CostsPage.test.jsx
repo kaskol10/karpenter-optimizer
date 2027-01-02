@@ -76,7 +76,10 @@ describe('CostsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Footprint' }));
     expect(screen.getByRole('img', { name: /^Free room on nodes, ≈ 2/ })).toBeInTheDocument();
     expect(screen.getByText(/1 of the 3 nodes left out/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^shop, ≈ 8.* a month, 38% really used/ }));
+    // shop is 80% of it, so its workloads are on the map already.
+    expect(screen.getByRole('button', { name: /^web in shop, ≈ 5/ })).toBeInTheDocument();
+    expect(screen.getByText(/is 80% of this map, ≈ 8.* a month, so it is split into its workloads/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^orders-db in shop, / }));
     expect(screen.getByText(/^shop: ≈ 8.*CO₂e a month/)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /^web, ≈ 5/ })).toBeInTheDocument();
     // A namespace without a footprint shows its cost.
