@@ -117,12 +117,18 @@ export function treemap(tiles, width, height) {
 
 const MOST_BOXES = 60;
 const LEAST_BOXES = 4;
+// A name is wide and low, so boxes of about this many times their height carry
+// more names than square ones.
+const WIDE = 2;
+
+// wideMap is the treemap of a map that much higher, pressed flat.
+const wideMap = (tiles, width, height) => treemap(tiles, width, height * WIDE).map((t) => ({ ...t, y: t.y / WIDE, h: t.h / WIDE }));
 
 // readableMap is the treemap with as many boxes as can carry their name; the
 // smaller ones share one.
 export function readableMap(tiles, width, height, named) {
   for (let most = Math.min(tiles.length, MOST_BOXES); ; most -= 1) {
-    const boxes = treemap(foldSmall(tiles, most), width, height);
+    const boxes = wideMap(foldSmall(tiles, most), width, height);
     if (most <= LEAST_BOXES || boxes.every(named)) return boxes;
   }
 }
