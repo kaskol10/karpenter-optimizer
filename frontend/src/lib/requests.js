@@ -1,4 +1,4 @@
-import { findsWorkload, finder } from './find';
+import { workloadsFound } from './find';
 
 // Helpers for the Requests page (GET /requests): what workloads request next
 // to what they used, and what would fit.
@@ -11,9 +11,8 @@ export const VIEWS = [
 export const workloadKey = (w) => `${w.namespace}/${w.type}/${w.name}`;
 
 export function rowsOf(workloads, view, text = '') {
-  const found = finder(text);
   const { test } = VIEWS.find((v) => v.id === view) || VIEWS[0];
-  const rows = workloads.filter((w) => test(w) && findsWorkload(found, w));
+  const rows = workloadsFound(workloads, text).filter(test);
   if (view !== 'raise') return rows; // the backend's order: most room first
   return rows.sort((a, b) => urgency(b) - urgency(a) || workloadKey(a).localeCompare(workloadKey(b)));
 }

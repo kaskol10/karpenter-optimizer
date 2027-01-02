@@ -213,7 +213,7 @@ export function monthsKept(data, chosen) {
 }
 
 export function headline(data, money, { month, day } = {}) {
-  const cost = money(data.cost);
+  const cost = data.rows.length > 0 ? money(data.cost) : 'Nothing found';
   const soFar = data.running ? ' so far' : '';
   if (day) return `${cost} on ${longDay(day)}${soFar}`;
   return month ? `${cost} in ${monthName(month)}${soFar}` : `${cost} from ${range(data)}`;

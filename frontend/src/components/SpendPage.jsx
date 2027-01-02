@@ -196,8 +196,9 @@ export default function SpendPage({ onOpenPath }) {
           </label>
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}. Shown is what was asked before.</p>}
           <p className="text-xs text-muted-foreground">
-            A regular expression for the name of the workload, or namespace/name. Pods count under their workload: to find the pod web-7d9c5-x2x4z, look for web.
+            A regular expression for the name of the workload, or namespace/name. The name of a pod finds its workload: costs are kept for all its pods together.
           </p>
+          {data.podOf && <p className="text-sm">That is the name of a pod. Shown is its workload, {data.podOf}, with all its pods.</p>}
           {recordedNote(data) && <p className="text-sm text-amber-800 dark:text-amber-300">{recordedNote(data)}</p>}
           {filledNote(data) && <p className="text-sm text-muted-foreground">{filledNote(data)}</p>}
           {(chart?.period === period || !day) && <DayBars days={chart?.period === period ? chart.days : data.days} money={money} chosen={day} onChoose={setDay} />}

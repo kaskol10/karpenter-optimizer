@@ -39,6 +39,18 @@ describe('SpendPage', () => {
     expect(items()[4]).toBe('Volumes no pod usessearch, 1 volume on averageunder $0.01under 1%');
   });
 
+  test('the name of a pod shows its workload, and nothing found is said', async () => {
+    window.history.replaceState(null, '', '/cluster/spend?find=web-7d9c5f6b8-x2x4z');
+    axios.get.mockResolvedValue({ data: { ...data, cost: 7, rows: [data.rows[1]], podOf: 'shop/web' } });
+    const { unmount } = render(<SpendPage />);
+    expect(await screen.findByText('That is the name of a pod. Shown is its workload, shop/web, with all its pods.')).toBeInTheDocument();
+    expect(screen.getByText('$7.00 from Jan 5 to Jan 7')).toBeInTheDocument();
+    unmount();
+    axios.get.mockResolvedValue({ data: { ...data, cost: 0, rows: [] } });
+    render(<SpendPage />);
+    expect(await screen.findByText('Nothing found from Jan 5 to Jan 7')).toBeInTheDocument();
+  });
+
   test('how much of what was held was really used, and who used the least', async () => {
     const rows = [
       { kind: 'workload', namespace: 'shop', name: 'web', cost: 10, units: 2, usedCost: 8, measuredCost: 10 },

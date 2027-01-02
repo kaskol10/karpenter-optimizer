@@ -97,6 +97,9 @@ type CostSpent struct {
 	LateFrom map[string]string `json:"lateFrom,omitempty"`
 	// FreeShared is true when the free room is in the costs of the workloads.
 	FreeShared bool `json:"freeShared,omitempty"`
+	// PodOf is set when find was the name of a pod: the workload it is of, with
+	// its namespace. The costs are those of all its pods.
+	PodOf string `json:"podOf,omitempty"`
 	// Before is the period before, nil when not enough of it was recorded.
 	Before *SpentBefore `json:"before,omitempty"`
 	// Namespaces is all that had a cost in those days, to choose from.
@@ -312,7 +315,7 @@ func (s *Server) spentRows(p spentPeriod) ([]costhistory.Row, error) {
 // @Param        month      query     string  false  "A calendar month instead of the last days, such as 2026-01"
 // @Param        day        query     string  false  "One day instead of the last days, such as 2026-01-31"
 // @Param        namespace  query     string  false  "Only this namespace"
-// @Param        find       query     string  false  "Regular expression (RE2) for the name of the workload, or namespace/name; upper and lower case alike"
+// @Param        find       query     string  false  "Regular expression (RE2) for the name of the workload, or namespace/name; upper and lower case alike. The name of a pod finds its workload"
 // @Param        share      query     string  false  "free puts the free room on nodes into the costs of the workloads, in proportion to what each held that day on the same NodePool or node group"
 // @Param        format     query     string  false  "csv for a file"
 // @Success      200  {object}  CostSpent
@@ -342,6 +345,7 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	filter, podOf := filter.forPod(rows, c.Query("find"))
 	share := c.Query("share")
 	if share != "" && share != "free" {
 		c.JSON(400, gin.H{"error": fmt.Sprintf("share can only be free, not %q", share)})
@@ -359,7 +363,7 @@ func (s *Server) getCostSpent(c *gin.Context) {
 		return
 	}
 	spent := s.spent(rows, filter, now, period)
-	spent.FreeShared = share != ""
+	spent.FreeShared, spent.PodOf = share != "", podOf
 	s.addBefore(spent, rows, filter, now, period, c.Query("month") != "")
 	c.JSON(200, spent)
 }

@@ -14,7 +14,23 @@ export function finder(text = '') {
   return (...names) => names.some((s) => Boolean(s) && test(s));
 }
 
-// findsWorkload looks at the name and at namespace/name.
-export const findsWorkload = (found, w) => found(w.name, `${w.namespace}/${w.name}`);
+// The names Kubernetes gives to pods, as podShapes in internal/api/spent_pod.go.
+const POD_SHAPES = [/^(.+)-[bcdfghjklmnpqrstvwxz2456789]{5}$/, /^(.+)-[a-z0-9]{5,10}-[bcdfghjklmnpqrstvwxz2456789]{5}$/, /^(.+)-\d{1,4}$/];
+
+// workloadsFound is the workloads that the text finds, by their name or by
+// namespace/name. When it finds none and is the name of a pod, such as
+// web-7d9c5f6b8-x2x4z, it is the workload of that pod.
+export function workloadsFound(workloads, text = '') {
+  const found = finder(text);
+  const list = workloads.filter((w) => found(w.name, `${w.namespace}/${w.name}`));
+  if (list.length > 0) return list;
+  const [pod, namespace] = text.trim().toLowerCase().split('/').reverse();
+  for (const shape of POD_SHAPES) {
+    const name = pod.match(shape)?.[1];
+    const of = name ? workloads.filter((w) => w.name === name && (!namespace || w.namespace === namespace)) : [];
+    if (of.length > 0) return of;
+  }
+  return [];
+}
 
 export const FIND_HINT = 'Part of a name, or a regular expression such as ^web|worker$ or ^shop/';
