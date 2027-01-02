@@ -10,13 +10,15 @@ import (
 )
 
 // podShapes are the names Kubernetes gives to pods: of a DaemonSet or a Job, of
-// a Deployment or a CronJob, and of a StatefulSet. What is in parentheses can be
+// a Deployment or a CronJob, and of a StatefulSet; the last is a Job with a hash
+// for a name, which joinMadeUp joins with others. What is in parentheses can be
 // the name of the workload; the longest comes first, as web-index-x2x4z is of
 // web-index and not of web.
 var podShapes = []*regexp.Regexp{
 	regexp.MustCompile(`^(.+)-[bcdfghjklmnpqrstvwxz2456789]{5}$`),
 	regexp.MustCompile(`^(.+)-[a-z0-9]{5,10}-[bcdfghjklmnpqrstvwxz2456789]{5}$`),
 	regexp.MustCompile(`^(.+)-\d{1,4}$`),
+	regexp.MustCompile(`^(.+)-[bcdfghjklmnpqrstvwxz2456789]{8,10}$`),
 }
 
 // forPod is for a find that is the name of a pod, such as web-7d9c5-x2x4z or
