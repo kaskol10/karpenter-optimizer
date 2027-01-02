@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
-import { gbText, networkLimits, networkOf, outsideText } from '../lib/network';
+import { gbText, missedText, networkLimits, networkOf, outsideText } from '../lib/network';
 
 const LIST = 8;
 
@@ -43,6 +43,7 @@ export default function NetworkCard({ data, namespace, money }) {
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
+        {missedText(n) && <p className="text-sm text-amber-800 dark:text-amber-300">{missedText(n)}</p>}
         {outside && (
           <div className="rounded-md border px-3 py-2 text-sm">
             <p className="font-medium">{outside.title}</p>

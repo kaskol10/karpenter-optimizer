@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { gbText, networkLimits, networkOf, outsideText } from './network';
+import { gbText, missedText, networkLimits, networkOf, outsideText } from './network';
 
 const money = (v) => `$${v.toFixed(2)}`;
 const network = {
@@ -30,6 +30,11 @@ test('what came from outside the cluster', () => {
   expect(outsideText({ ...all, outsideNATPerMonth: 0 }, money).detail).not.toContain('NAT');
   expect(outsideText({ ...all, outsideGBPerDay: undefined }, money)).toBeNull();
   expect(outsideText(networkOf({ network }, 'scan'), money)).toBeNull();
+});
+
+test('hours that could not be read', () => {
+  expect(missedText({})).toBeNull();
+  expect(missedText({ missedHours: 4 })).toContain('4 of the 24 hours could not be read yet');
 });
 
 test('what is not in the amounts', () => {

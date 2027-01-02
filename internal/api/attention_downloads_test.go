@@ -12,13 +12,14 @@ import (
 
 func TestDownloadItems(t *testing.T) {
 	gone := func(namespace string, gb float64, pods int) NetworkSender {
-		return NetworkSender{Namespace: namespace, Name: goneName, GBPerDay: gb, Pods: pods, LargestGB: 1.8}
+		return NetworkSender{Namespace: namespace, Name: goneName, GBPerDay: gb, pods: pods, largestGB: 1.8}
 	}
 	in := attentionInput{currency: "$", network: &NetworkCost{
 		OutsidePerDay: 200, Prices: &awspricing.TransferPrices{NAT: 0.05},
-		Receivers: []NetworkSender{
-			{Namespace: "shop", Name: "web", GBPerDay: 900, Pods: 40}, // still runs: Costs has it
-			gone("scan", 300, 1200), gone("backup", 150, 2), gone("batch", 99, 500),
+		Receivers: []NetworkSender{{Namespace: "shop", Name: "web", GBPerDay: 900}}, // still runs: Costs has it
+		gone: []NetworkSender{
+			gone("scan", 200, 700), gone("backup", 150, 2), gone("batch", 99, 500),
+			{Namespace: "scan", Name: "scan-5c", GBPerDay: 100, pods: 500, largestGB: 0.2},
 		},
 	}}
 	items := downloadItems(in)
@@ -26,10 +27,12 @@ func TestDownloadItems(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	// 200 GB came from outside, so not all 300 did.
-	wantAll(t, strings.Join(items[0].Evidence, " "), "1,200 pods in the last 24 hours, up to 1.8 GB each", "At least 200 GB a day came from outside", "about $304")
+	wantAll(t, strings.Join(items[0].Evidence, " "), "1,200 pods in the last 24 hours, up to 1.8 GB each", "Still starting new ones: scan-5c (500 pods, 100 GB).", "At least 200 GB a day came from outside", "about $304")
 
-	in.network.Prices = nil
-	if items = downloadItems(in); len(items) != 1 || len(items[0].Evidence) != 1 {
+	in.network.MissedHours = 4
+	wantAll(t, strings.Join(downloadItems(in)[0].Evidence, " "), "It was more: 4 of the 24 hours")
+	in.network.MissedHours, in.network.Prices = 0, nil
+	if items = downloadItems(in); len(items) != 1 || len(items[0].Evidence) != 2 {
 		t.Errorf("without a price: %+v", items)
 	}
 	if items := downloadItems(attentionInput{}); items != nil {
@@ -41,7 +44,7 @@ func TestDownloadItems(t *testing.T) {
 func TestDownloadsAreRankedByWhatTheyMayCost(t *testing.T) {
 	in := attentionInput{now: time.Now(), currency: "$", network: &NetworkCost{
 		OutsidePerDay: 900, Prices: &awspricing.TransferPrices{NAT: 0.05},
-		Receivers: []NetworkSender{{Namespace: "scan", Name: goneName, GBPerDay: 300, Pods: 50}, {Namespace: "ci", Name: goneName, GBPerDay: 200, Pods: 50}},
+		gone: []NetworkSender{{Namespace: "ci", Name: goneName, GBPerDay: 200, pods: 50}, {Namespace: "scan", Name: goneName, GBPerDay: 300, pods: 50}},
 	}}
 	items := buildAttention(in)
 	if len(items) != 2 || items[0].ID != "downloads/scan" || items[0].worth <= items[1].worth {

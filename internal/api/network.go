@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -18,9 +19,10 @@ import (
 const (
 	networkTTL     = time.Hour
 	networkRetry   = 5 * time.Minute
+	networkKept    = 3 * time.Hour // at most, instead of a newer one with more hours missing
 	networkTimeout = 10 * time.Minute
 	daysPerMonth   = hoursPerMonth / 24.0 // 30.4, as hours are counted
-	bytesPerGB     = 1 << 30 // as AWS bills them
+	bytesPerGB     = 1 << 30              // as AWS bills them
 	goneName       = "pods that are gone"
 )
 
@@ -29,10 +31,10 @@ type NetworkSender struct {
 	Namespace string  `json:"namespace"`
 	Name      string  `json:"name"`
 	GBPerDay  float64 `json:"gbPerDay"`
-	// Pods is how many pods received it, and LargestGB the most that one did.
-	// Only of receivers.
-	Pods      int     `json:"pods,omitempty"`
-	LargestGB float64 `json:"largestGB,omitempty"`
+	// pods is how many pods received it, and largestGB the most that one did.
+	// Only of those that are gone.
+	pods      int
+	largestGB float64
 }
 
 // RouteCost is an HTTPRoute or Ingress and what it answers to the internet.
@@ -52,6 +54,9 @@ type NetworkCost struct {
 	// Receivers is what came in, from anywhere.
 	Receivers      []NetworkSender `json:"receivers"`
 	ReceivedPerDay float64         `json:"receivedGBPerDay"`
+	// MissedHours is how many of the 24 hours could not be read: pods that came
+	// and went in them are missing, so it was more.
+	MissedHours int `json:"missedHours,omitempty"`
 	// OutsidePerDay is the least that came from outside the cluster: what the
 	// nodes received and no node sent. 0 when nodes are not measured.
 	OutsidePerDay float64 `json:"outsideGBPerDay,omitempty"`
@@ -71,6 +76,10 @@ type NetworkCost struct {
 	Zones         int     `json:"zones"` // that the nodes are in
 	// Prices is nil when the list in use has none for traffic.
 	Prices *awspricing.TransferPrices `json:"prices,omitempty"`
+	// gone is what the pods that do not run now received, by workload, the most
+	// first. Those of a Job that starts again and again have its name while one
+	// of them runs.
+	gone []NetworkSender
 }
 
 type networkReader interface {
@@ -83,6 +92,7 @@ type networkHistory struct {
 
 	mu      sync.Mutex
 	day     *usage.NetworkDay
+	at      time.Time // of day
 	next    time.Time
 	running bool
 	err     error
@@ -115,7 +125,14 @@ func (h *networkHistory) read() {
 		h.next = time.Now().Add(networkRetry) // what was read before still holds
 		return
 	}
-	h.day = day
+	if day.MissedHours > 0 {
+		log.Printf("network traffic: %d of 24 hours could not be read, trying again in %s", day.MissedHours, networkRetry)
+		h.next = time.Now().Add(networkRetry)
+		if h.day != nil && h.day.MissedHours < day.MissedHours && time.Since(h.at) < networkKept {
+			return // what was read before says more
+		}
+	}
+	h.day, h.at = day, time.Now()
 }
 
 // template is the name of a pod without its last part, which the pods of one
@@ -131,13 +148,14 @@ func template(pod string) string {
 // out, also those that are gone and had the name of one: each has the traffic
 // of the whole node.
 func buildNetwork(day *usage.NetworkDay, nodes []TopologyNode, balancers []kubernetes.LoadBalancer, prices *awspricing.TransferPrices) *NetworkCost {
-	n := &NetworkCost{Senders: []NetworkSender{}, Routes: []RouteCost{}, Prices: prices}
-	workload, onHost, zones := map[string]string{}, map[string]bool{}, map[string]bool{}
+	n := &NetworkCost{Senders: []NetworkSender{}, Routes: []RouteCost{}, Prices: prices, MissedHours: day.MissedHours}
+	workload, onHost, zones, runs := map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i := range nodes {
 		if nodes[i].Zone != "" {
 			zones[nodes[i].Zone] = true
 		}
 		for _, p := range nodes[i].Pods {
+			runs[p.Namespace+"/"+p.Name] = true
 			for _, name := range []string{p.Name, template(p.Name)} {
 				key := p.Namespace + "/" + name
 				workload[key] = cmp.Or(p.WorkloadName, p.Name)
@@ -195,19 +213,17 @@ func buildNetwork(day *usage.NetworkDay, nodes []TopologyNode, balancers []kuber
 			exposed[of] += gb
 		}
 	})
-	pods, largest := map[[2]string]int{}, map[[2]string]float64{}
-	each(day.Received, func(_ string, of [2]string, gb float64) {
+	gone := map[[2]string]NetworkSender{}
+	each(day.Received, func(key string, of [2]string, gb float64) {
 		received[of] += gb
-		pods[of]++
-		largest[of] = max(largest[of], gb)
+		if !runs[key] {
+			g := gone[of]
+			gone[of] = NetworkSender{Namespace: of[0], Name: of[1], GBPerDay: g.GBPerDay + gb, pods: g.pods + 1, largestGB: max(g.largestGB, gb)}
+		}
 		n.ReceivedPerDay += gb
 	})
 	n.Senders, n.Receivers = sendersOf(sent), sendersOf(received)
-	for i := range n.Receivers {
-		r := &n.Receivers[i]
-		of := [2]string{r.Namespace, r.Name}
-		r.Pods, r.LargestGB = pods[of], largest[of]
-	}
+	n.gone = slices.SortedFunc(maps.Values(gone), mostTraffic)
 	n.OutsidePerDay = max(0, day.NodesReceived-day.NodesSent) / bytesPerGB
 	var open float64
 	for _, gb := range exposed {
@@ -238,10 +254,12 @@ func sendersOf(gb map[[2]string]float64) []NetworkSender {
 	for k, v := range gb {
 		out = append(out, NetworkSender{Namespace: k[0], Name: k[1], GBPerDay: v})
 	}
-	slices.SortFunc(out, func(a, b NetworkSender) int {
-		return cmp.Or(cmp.Compare(b.GBPerDay, a.GBPerDay), cmp.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name))
-	})
+	slices.SortFunc(out, mostTraffic)
 	return out
+}
+
+func mostTraffic(a, b NetworkSender) int {
+	return cmp.Or(cmp.Compare(b.GBPerDay, a.GBPerDay), cmp.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name))
 }
 
 // addNetwork adds the traffic to the report, and what routes answered to the
@@ -303,6 +321,9 @@ func networkText(b *strings.Builder, n *NetworkCost, namespace string, money fun
 	senders, receivers := of(n.Senders), of(n.Receivers)
 	if len(senders)+len(receivers) == 0 {
 		return
+	}
+	if n.MissedHours > 0 {
+		fmt.Fprintf(b, "Network: %d of the last 24 hours could not be read yet. Pods that came and went in them are missing below.\n", n.MissedHours)
 	}
 	list("received", receivers)
 	if namespace == "" && n.OutsidePerDay > 0 {

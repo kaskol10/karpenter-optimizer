@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Downloads that start over and over**: a scanner that fails and starts again can pull hundreds of GB a day, and no running pod shows it. "What needs attention", and `whats_wrong` of the MCP server, now say when the pods that came and went in a namespace received 100 GB or more in a day: how many there were, how much each, and what a month like that may cost through a NAT gateway of AWS
 
 ### Fixed
+- **Pods missing from the traffic without a word**: when a busy Prometheus did not answer for some hours, what the pods that came and went in them received was left out, so the amount could be half. Those hours are now asked for again, and until they are there Costs, "What needs attention" and the MCP server say how many are missing
 - **A month of internet traffic had 30 days**, where a month of nodes has 730 hours: it was 1.4% too low
 - **Traffic between zones at most**: the limit on Costs counted what pods of the same node sent each other, which is never billed. It is now of what left the nodes
 - **A saving from half of the days**: while the days of use were still being read after a start, Requests and Savings could show cheaper nodes worked out from fewer days for up to ten minutes. They are now worked out again when more days are read, and not shown until then

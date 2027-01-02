@@ -31,6 +31,10 @@ export function outsideText(n, money) {
   };
 }
 
+// missedText says that some hours are not in it; null when all are.
+export const missedText = (n) => (n.missedHours > 0
+  ? `${n.missedHours} of the 24 hours could not be read yet. Pods that came and went in them are missing, so it was more.` : null);
+
 // networkLimits says what the amounts leave out, and how much that could be.
 export function networkLimits(n, money) {
   if (!n.prices) return ['The price list in use has no price for traffic, so it is in no amount.'];
