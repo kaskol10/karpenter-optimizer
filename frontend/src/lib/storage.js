@@ -1,4 +1,4 @@
-import { finder } from './find';
+import { finder, workloadsFound } from './find';
 
 // Helpers for the Storage page (GET /storage): volumes with their list price
 // and how full they are.
@@ -62,7 +62,7 @@ export function byRoom(a, b) {
 export function matches(v, filter, text) {
   const found = finder(text);
   const named = found(...[v.name, ...(v.workloads || [])].flatMap((s) => [s, `${v.namespace}/${s}`]));
-  return named && (FILTERS.find((f) => f.id === filter) || FILTERS[0]).test(v);
+  return (named || workloadsFound((v.workloads || []).map((name) => ({ namespace: v.namespace, name })), text).length > 0) && (FILTERS.find((f) => f.id === filter) || FILTERS[0]).test(v);
 }
 
 // groupByNamespace puts the namespaces with the most storage first.

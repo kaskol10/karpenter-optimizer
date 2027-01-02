@@ -58,6 +58,7 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	filter, podOf := filter.forPod(rows, in.Find)
 	var asked []string
 	q := url.Values{}
 	switch month, day := strings.TrimSpace(in.Month), strings.TrimSpace(in.Day); {
@@ -74,7 +75,11 @@ func (s *Server) mcpSpent(in explainCostsArgs) (string, error) {
 	}
 	if filter.find != nil {
 		find := strings.TrimSpace(in.Find)
-		asked = append(asked, fmt.Sprintf("the workloads that match %q", find))
+		if podOf != "" {
+			asked = append(asked, fmt.Sprintf("%s, the workload of the pod %s, with all its pods,", podOf, find))
+		} else {
+			asked = append(asked, fmt.Sprintf("the workloads that match %q", find))
+		}
 		q.Set("find", find)
 	}
 	if in.ShareFree {

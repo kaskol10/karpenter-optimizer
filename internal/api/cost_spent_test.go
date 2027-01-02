@@ -172,6 +172,11 @@ func TestGetCostSpent(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAll(t, text, `the workloads that match "^web" cost $5.00, 48% of the $10 of the whole cluster`, "nothing is added for the others", "only keeps 4 days (COST_HISTORY_RETENTION)", "- shop: $3.00", "- shop/web: $3.00", "not a rate per month", "/cluster/spend?days=7&find=%5Eweb")
+	if w := get("?find=web-7d9c5f6b8-x2x4z&namespace=shop"); json.Unmarshal(w.Body.Bytes(), &got) != nil || !near(got.Cost, 3) || got.PodOf != "shop/web" {
+		t.Errorf("by the name of a pod: %s", w.Body)
+	}
+	text, _ = s.mcpSpent(explainCostsArgs{Find: "shop/web-7d9c5f6b8-x2x4z"})
+	wantAll(t, text, "shop/web, the workload of the pod shop/web-7d9c5f6b8-x2x4z, with all its pods, cost $3.00")
 	text, _ = s.mcpSpent(explainCostsArgs{Days: 30, Namespace: "none"})
 	wantAll(t, text, "namespace none cost $0.00", "Nothing with a cost matches")
 	today := time.Now().UTC().Format(costhistory.DayLayout)

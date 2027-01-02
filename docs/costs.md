@@ -63,7 +63,7 @@ Without them the days can only be filled as long as every node of that day is st
 | What a month costs at today's size, and how much of it is really used | **Cluster → Costs** |
 | What to do about it | **Optimize → Savings** and **Requests** |
 
-Pods count under their workload: for the pod `web-7d9c5-x2x4z`, look for `web`. There is no filter by label.
+Pods count under their workload: the name of a pod, such as `web-7d9c5f6b8-x2x4z`, finds `web`, with the cost of all its pods. There is no filter by label.
 
 ## How each amount is made
 

@@ -2,7 +2,7 @@
 // holds it and what it pays for.
 import { range, roomOf } from './costHistory';
 import { busyText, poolLabel } from './nodes';
-import { findsWorkload, finder } from './find';
+import { workloadsFound } from './find';
 
 // slices splits the whole month into what it pays for. Only what has an amount.
 export function slices(data) {
@@ -136,12 +136,12 @@ export const SORTS = [
 // workloadRows is every workload, of one namespace or all, that has a cost and
 // matches the text.
 export function workloadRows(data, { namespace = '', text = '', sort = 'cost' } = {}) {
-  const found = finder(text);
   const by = { idle: notUsed, room: (w) => w.roomPerMonth || 0 }[sort] || ((w) => w.costPerMonth);
-  return data.namespaces
+  const all = data.namespaces
     .filter((n) => !namespace || n.name === namespace)
-    .flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })))
-    .filter((w) => by(w) > 0 && findsWorkload(found, w))
+    .flatMap((n) => n.workloads.map((w) => ({ ...w, namespace: n.name })));
+  return workloadsFound(all, text)
+    .filter((w) => by(w) > 0)
     .sort((a, b) => by(b) - by(a) || `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`));
 }
 
